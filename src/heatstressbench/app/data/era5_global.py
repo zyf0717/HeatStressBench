@@ -8,6 +8,7 @@ import fcntl
 import importlib.metadata
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -24,7 +25,7 @@ from heatstressbench.app.data.era5 import (
     RETRIEVAL_CLIENT,
     VARIABLES,
 )
-from heatstressbench.errors import BundleError
+from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
     atomic_write,
     canonical_json_bytes,
@@ -87,6 +88,15 @@ class Era5DownloadSummary:
     output: Path
     request_count: int
     total_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedEra5Acquisition:
+    root: Path
+    year: int
+    acquisition_sha256: str
+    total_bytes: int
+    artifacts: dict[str, Path]
 
 
 def _utc_now() -> str:
@@ -276,6 +286,133 @@ def _request_record(year: int, requests: tuple[Era5DownloadRequest, ...]) -> dic
             f"{year}-12-31T23:00:00Z",
         ],
     }
+
+
+def verify_global_era5_acquisition(
+    root: Path,
+    *,
+    validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
+) -> VerifiedEra5Acquisition:
+    """Verify a completed full-year acquisition and every declared NetCDF artifact."""
+
+    if root.is_symlink():
+        raise BundleError(f"ERA5 acquisition root cannot be a symlink: {root}")
+    root = root.resolve()
+    acquisition_path = root / "acquisition.json"
+    progress_path = root / "acquisition-progress.json"
+    requests_path = root / "requests.json"
+    try:
+        acquisition = read_object(acquisition_path)
+        progress = read_object(progress_path)
+        request_record = read_object(requests_path)
+    except (OSError, RecordError) as error:
+        raise BundleError(f"ERA5 acquisition records are invalid: {root}") from error
+    for path, record in (
+        (acquisition_path, acquisition),
+        (progress_path, progress),
+        (requests_path, request_record),
+    ):
+        if path.read_bytes() != canonical_json_bytes(record):
+            raise BundleError(f"ERA5 acquisition record is not canonical JSON: {path.name}")
+    expected_keys = {
+        "artifacts",
+        "completed_at_utc",
+        "dataset",
+        "format_version",
+        "grid",
+        "request_count",
+        "requests_sha256",
+        "retrieval_client",
+        "source",
+        "started_at_utc",
+        "total_bytes",
+        "valid_time_range",
+    }
+    time_range = acquisition.get("valid_time_range")
+    match = (
+        re.fullmatch(r"(\d{4})-01-01T00:00:00Z", str(time_range[0]))
+        if isinstance(time_range, list) and len(time_range) == 2
+        else None
+    )
+    if (
+        set(acquisition) != expected_keys
+        or acquisition.get("dataset") != DATASET_ID
+        or acquisition.get("format_version") != FORMAT_VERSION
+        or acquisition.get("grid") != ["0.25", "0.25"]
+        or match is None
+        or time_range[1] != f"{match.group(1)}-12-31T23:00:00Z"
+    ):
+        raise BundleError("ERA5 acquisition identity differs")
+    year = int(match.group(1))
+    requests = acquisition_requests(year)
+    expected_request_record = _request_record(year, requests)
+    request_bytes = canonical_json_bytes(expected_request_record)
+    if (
+        request_record != expected_request_record
+        or acquisition.get("requests_sha256") != sha256_hex(request_bytes)
+        or acquisition.get("request_count") != len(requests)
+    ):
+        raise BundleError("ERA5 acquisition request identity differs")
+    records = acquisition.get("artifacts")
+    progress_artifacts = progress.get("artifacts")
+    if (
+        not isinstance(records, list)
+        or len(records) != len(requests)
+        or not isinstance(progress_artifacts, dict)
+        or progress.get("dataset") != DATASET_ID
+        or progress.get("format_version") != FORMAT_VERSION
+        or progress.get("year") != year
+        or progress.get("status") != "completed"
+        or progress.get("jobs") != {}
+    ):
+        raise BundleError("ERA5 acquisition completion state differs")
+    paths: dict[str, Path] = {}
+    total_bytes = 0
+    artifact_keys = {
+        "bytes",
+        "completed_at_utc",
+        "group",
+        "job_id",
+        "month",
+        "path",
+        "request_sha256",
+        "sha256",
+        "validation",
+    }
+    for request, record in zip(requests, records, strict=True):
+        if (
+            not isinstance(record, dict)
+            or set(record) != artifact_keys
+            or record.get("path") != request.path
+            or record.get("group") != request.group
+            or record.get("month") != request.month
+            or record.get("request_sha256") != request.request_sha256
+            or progress_artifacts.get(request.path) != record
+            or not isinstance(record.get("bytes"), int)
+            or isinstance(record.get("bytes"), bool)
+            or int(record["bytes"]) < 1
+            or not isinstance(record.get("sha256"), str)
+        ):
+            raise BundleError(f"ERA5 acquisition artifact record differs: {request.path}")
+        path = root / request.path
+        if (
+            not path.is_file()
+            or path.stat().st_size != record["bytes"]
+            or sha256_file(path) != record["sha256"]
+            or validator(path, year, request) != record.get("validation")
+        ):
+            raise BundleError(f"ERA5 acquisition artifact differs: {request.path}")
+        paths[request.path] = path
+        total_bytes += int(record["bytes"])
+    if total_bytes != acquisition.get("total_bytes"):
+        raise BundleError("ERA5 acquisition total byte count differs")
+    return VerifiedEra5Acquisition(
+        root,
+        year,
+        sha256_file(acquisition_path),
+        total_bytes,
+        paths,
+    )
 
 
 def _write_record(path: Path, record: dict[str, object]) -> None:

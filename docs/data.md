@@ -137,31 +137,52 @@ The utility submits at most five asynchronous CDS jobs by default; use
 `--max-active-jobs` to select a value from 1 through 10. The raw responses cover
 the complete 0.25° grid. Land-only selection remains a later local operation.
 
-### Prepared global ERA5 contract
+### Global ERA5 campaign dataset
 
-Sharded campaigns consume schema `hsb-wbgt-era5-global-hourly-sharded-v1`.
-Its canonical manifest declares one two-dimensional `land-mask` NetCDF artifact
-and an ordered list of daily NetCDF artifacts. Every day contains exactly 24
-UTC `valid_time` values and the `t2m`, `d2m`, `u10`, `v10`, `sp`, `ssrd`, and
-`fdir` variables on the same descending-latitude, ascending `[-180, 180)`
-longitude grid. All files are checksum-pinned and the inventory is closed.
+Build the campaign-ready logical dataset without copying or rewriting NetCDF:
 
-The production monthly-to-daily preparation command is not yet implemented.
-The format-v2 verifier and campaign execution path are available as the
-foundation for that preparation step.
+```sh
+uv run --extra era5 hsb data build era5-global-2025 \
+  .hsb/data/era5-global-2025 \
+  --source .hsb/acquired/era5-global-2025
+uv run --extra era5 hsb data verify era5-global-2025 \
+  .hsb/data/era5-global-2025
+```
+
+Schema `hsb-wbgt-era5-global-hourly-monthly-v1` contains only a canonical,
+content-addressed manifest referencing the completed acquisition. Its adapter
+plans logical UTC days and reads the required 24-hour slices from the monthly
+instantaneous and accumulated files. Canonical and target CSVs remain transient
+per shard. The descriptor records the absolute acquisition path and must be
+rebuilt if that source moves; rebuilding does not rewrite source data.
+
+CDS monthly responses may encode longitude as ascending `[0, 360)`. The adapter
+maps values at or above 180° by subtracting 360°, then applies the resulting
+stable column permutation to the land mask and every instantaneous and
+accumulated slice. Downstream longitude is therefore strictly ascending
+`[-180, 180)`, and land selection, shard order, grid-cell IDs, and row IDs all
+use that canonical coordinate order. The source NetCDF files are not rewritten.
+
+The earlier schema `hsb-wbgt-era5-global-hourly-sharded-v1` remains supported
+for physically prepared daily files. Its manifest declares a two-dimensional
+land mask and an ordered list of daily NetCDF artifacts containing all seven
+required variables. Daily-file inputs must already use the canonical ascending
+`[-180, 180)` longitude order.
 
 ## Campaign input
 
-`hsb campaign start` accepts all four built-in bundle formats. It identifies the
-format from `manifest.json`, re-runs the corresponding verifier, and resolves
-the executable artifact from the declaration rather than a filename guess.
-Malformed, duplicate, absolute, traversing, symlinked, or missing executable
-artifact paths are rejected before a campaign directory is created.
+`hsb campaign start` identifies each supported bundle format from
+`manifest.json` and re-runs the corresponding verifier. Non-sharded bundles
+resolve executable artifacts from declarations rather than filename guesses;
+malformed, duplicate, absolute, traversing, symlinked, or missing artifact
+paths are rejected before a campaign directory is created. The monthly global
+ERA5 descriptor instead pins its intentionally external acquisition by absolute
+path and content identity.
 
 Generator N's declared `workload.csv` and local CSV's role-`data` artifact use
 the canonical generated projection. NASA POWER's `workload` declaration and
 ERA5's single role-`data` declaration select their realistic projections.
-Prepared global ERA5 manifests select the format-v2 sharded path instead.
+Both global ERA5 manifests select the format-v2 sharded path instead.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

@@ -20,6 +20,12 @@ era5 = [
   "numpy>=2,<3",
   "pyarrow==25.0.0",
 ]
+analysis = [
+  "numpy>=2,<3",
+  "pandas>=2.2,<3",
+  "pyarrow>=25,<26",
+  "tabulate>=0.9,<1",
+]
 
 [project.scripts]
 hsb = "heatstressbench.app.cli:main"

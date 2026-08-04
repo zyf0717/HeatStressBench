@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
@@ -447,8 +447,15 @@ def start(
     cycles: int,
     timeout: int,
     maximum_rows_per_shard: int | None = None,
+    maximum_workers: int | None = None,
+    diagnostics: bool = False,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns_sharded import DEFAULT_MAXIMUM_ROWS_PER_SHARD
+    from heatstressbench.app.campaigns_sharded import (
+        DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+        DEFAULT_MAXIMUM_WORKERS,
+    )
     from heatstressbench.app.campaigns_sharded import start as start_sharded
     from heatstressbench.app.data.sharded import adapter_for_manifest
 
@@ -464,9 +471,21 @@ def start(
                 if maximum_rows_per_shard is None
                 else maximum_rows_per_shard
             ),
+            maximum_workers=(
+                DEFAULT_MAXIMUM_WORKERS if maximum_workers is None else maximum_workers
+            ),
+            diagnostics=diagnostics,
+            date_from=date_from,
+            date_to=date_to,
         )
     if maximum_rows_per_shard is not None:
         raise CampaignError("--max-rows-per-shard requires a supported sharded dataset")
+    if maximum_workers is not None:
+        raise CampaignError("--workers requires a supported sharded dataset")
+    if diagnostics:
+        raise CampaignError("--diagnostics requires a supported sharded dataset")
+    if date_from is not None or date_to is not None:
+        raise CampaignError("--date-from/--date-to require a supported sharded dataset")
     campaign = _prepare_campaign(dataset.resolve(), output.resolve(), images, cycles, timeout)
     return _execute(output.resolve(), campaign)
 

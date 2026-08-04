@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
@@ -37,6 +38,8 @@ class ShardedDatasetAdapter(Protocol):
 
     def dataset_identity(self, dataset: object) -> dict[str, object]: ...
 
+    def select_dataset(self, dataset: object, start: date, end: date) -> object: ...
+
     def execution_shards(self, dataset: object, maximum_rows: int) -> tuple[object, ...]: ...
 
     def shard_id(self, shard: object) -> str: ...
@@ -59,9 +62,10 @@ class ShardedDatasetAdapter(Protocol):
 def adapter_for_schema(schema_id: str) -> ShardedDatasetAdapter:
     """Resolve one explicitly supported sharded dataset schema."""
 
+    from heatstressbench.app.data.era5_monthly_sharded import ADAPTER as era5_monthly
     from heatstressbench.app.data.era5_sharded import ADAPTER as era5
 
-    adapters: tuple[ShardedDatasetAdapter, ...] = (era5,)
+    adapters: tuple[ShardedDatasetAdapter, ...] = (era5, era5_monthly)
     for adapter in adapters:
         if adapter.schema_id == schema_id:
             return adapter

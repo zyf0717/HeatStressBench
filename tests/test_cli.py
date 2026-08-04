@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,44 @@ def test_data_operations_return_artifact_local_results(tmp_path: Path, capsys) -
 
     assert main(["data", "verify", "generator-n", str(bundle)]) == 0
     assert _payload(capsys)["result"]["row_count"] > 0  # type: ignore[index]
+
+
+def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    source = tmp_path / "acquired"
+    output = tmp_path / "dataset"
+    calls: list[tuple[str, Path, Path | None]] = []
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.build_monthly_era5_bundle",
+        lambda given_source, given_output: (
+            calls.append(("build", given_output, given_source)) or {"output": given_output}
+        ),
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.verify_monthly_era5_bundle",
+        lambda given_output: (
+            calls.append(("verify", given_output, None)) or {"output": given_output}
+        ),
+    )
+
+    assert (
+        main(
+            [
+                "data",
+                "build",
+                "era5-global-2025",
+                str(output),
+                "--source",
+                str(source),
+            ]
+        )
+        == 0
+    )
+    _payload(capsys)
+    assert main(["data", "verify", "era5-global-2025", str(output)]) == 0
+    _payload(capsys)
+    assert calls == [("build", output, source), ("verify", output, None)]
 
 
 def test_failed_operation_has_no_detached_record(tmp_path: Path, capsys) -> None:
@@ -190,11 +229,22 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
                 "target=tag",
                 "--max-rows-per-shard",
                 "240",
+                "--workers",
+                "4",
+                "--diagnostics",
+                "--date-from",
+                "2025-01-02",
+                "--date-to",
+                "2025-01-03",
             ]
         )
         == 0
     )
     assert captured["maximum_rows_per_shard"] == 240
+    assert captured["maximum_workers"] == 4
+    assert captured["diagnostics"] is True
+    assert captured["date_from"] == date(2025, 1, 2)
+    assert captured["date_to"] == date(2025, 1, 3)
 
     rebound: list[tuple[Path, Path]] = []
     monkeypatch.setattr(
@@ -214,3 +264,30 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
         == 0
     )
     assert rebound == [(tmp_path / "campaign", tmp_path / "moved")]
+
+
+@pytest.mark.parametrize("workers", ["0", "-1"])
+def test_campaign_cli_rejects_nonpositive_workers(
+    tmp_path: Path, capsys, monkeypatch, workers: str
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.resolve_images",
+        lambda values: pytest.fail("images must not be resolved"),
+    )
+
+    assert (
+        main(
+            [
+                "campaign",
+                "start",
+                str(tmp_path / "dataset"),
+                str(tmp_path / "campaign"),
+                "--image",
+                "target=tag",
+                "--workers",
+                workers,
+            ]
+        )
+        == 2
+    )
+    assert _payload(capsys)["error"] == "--workers must be a positive integer"

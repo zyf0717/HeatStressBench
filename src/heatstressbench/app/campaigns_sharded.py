@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
@@ -38,6 +40,39 @@ from heatstressbench.framework.records import (
 
 FORMAT_VERSION = 2
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_000_000
+DEFAULT_MAXIMUM_WORKERS = 1
+
+
+def _date_range(start: date | None, end: date | None) -> dict[str, str] | None:
+    if start is None and end is None:
+        return None
+    if (
+        not isinstance(start, date)
+        or isinstance(start, datetime)
+        or not isinstance(end, date)
+        or isinstance(end, datetime)
+        or start > end
+    ):
+        raise CampaignError("campaign date range must have ordered start and end dates")
+    return {"end": end.isoformat(), "start": start.isoformat()}
+
+
+def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: object) -> object:
+    if value is None:
+        return dataset
+    if not isinstance(value, dict) or set(value) != {"end", "start"}:
+        raise CampaignError("sharded campaign date range differs")
+    try:
+        start = date.fromisoformat(str(value["start"]))
+        end = date.fromisoformat(str(value["end"]))
+    except ValueError as error:
+        raise CampaignError("sharded campaign date range differs") from error
+    if value != {"end": end.isoformat(), "start": start.isoformat()} or start > end:
+        raise CampaignError("sharded campaign date range differs")
+    try:
+        return adapter.select_dataset(dataset, start, end)
+    except AttributeError as error:
+        raise CampaignError("sharded dataset does not support date selection") from error
 
 
 def _now() -> str:
@@ -163,12 +198,24 @@ def _prepare(
     cycles: int,
     timeout: int,
     maximum_rows_per_shard: int,
+    maximum_workers: int,
+    diagnostics: bool,
+    date_from: date | None,
+    date_to: date | None,
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
     source_identity = resolve_source_identity()
     if source_identity["source_state"] == "dirty":
         raise CampaignError("HeatStressBench source tree is dirty")
     if output.exists() or output.is_symlink():
         raise CampaignError(f"campaign output already exists: {output}")
+    if not isinstance(diagnostics, bool):
+        raise CampaignError("campaign diagnostics setting must be boolean")
+    if (
+        not isinstance(maximum_workers, int)
+        or isinstance(maximum_workers, bool)
+        or maximum_workers < 1
+    ):
+        raise CampaignError("campaign maximum workers must be positive")
     if (
         not isinstance(cycles, int)
         or isinstance(cycles, bool)
@@ -178,8 +225,10 @@ def _prepare(
         or timeout < 1
     ):
         raise CampaignError("campaign cycles and timeout must be positive")
+    selection = _date_range(date_from, date_to)
     try:
-        dataset = adapter.verify_dataset(dataset_path)
+        source_dataset = adapter.verify_dataset(dataset_path)
+        dataset = _select_dataset(adapter, source_dataset, selection)
         shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
     except Exception as error:
         if isinstance(error, CampaignError):
@@ -198,9 +247,11 @@ def _prepare(
         campaign: dict[str, object] = {
             "completed_at_utc": None,
             "created_at_utc": created,
-            "dataset": adapter.dataset_identity(dataset),
+            "dataset": adapter.dataset_identity(source_dataset),
             "execution": {
                 "cycles": cycles,
+                "date_range": selection,
+                "diagnostics": diagnostics,
                 "maximum_rows_per_shard": maximum_rows_per_shard,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(TARGETS),
@@ -210,6 +261,11 @@ def _prepare(
             "format_version": FORMAT_VERSION,
             "heatstressbench": source_identity,
             "id": f"campaign-{uuid.uuid4().hex}",
+            "scheduler": {
+                "maximum_workers": maximum_workers,
+                "mode": "shard-affine-v1",
+                "timings": "operational-only",
+            },
             "status": "running",
             "targets": target_records,
             "updated_at_utc": created,
@@ -336,6 +392,9 @@ def _execute_unit(
         return True
     workload = temporary / f"{target}.csv"
     projected = adapter.project_target_shard(canonical, workload, target)
+    if projected.path != workload:
+        raise CampaignError("target shard projection path differs")
+    workload.chmod(0o444)
     adopted = _adopt_orphan(
         destination,
         previous,
@@ -354,7 +413,8 @@ def _execute_unit(
     state["projection"] = _projection_record(canonical, projected)
     _write(state_path, state)
     adapter_output = temporary / f"adapter-{target}"
-    adapter_output.mkdir()
+    adapter_output.mkdir(mode=0o777)
+    adapter_output.chmod(0o777)
     converted = temporary / f"converted-{target}"
     name = f"hsb-campaign-{target}-{uuid.uuid4().hex[:8]}"
     try:
@@ -368,6 +428,11 @@ def _execute_unit(
                 cycles=int(execution["cycles"]),
                 name=name,
                 cpu=None,
+                environment=(
+                    {"HSB_DIAGNOSTICS": "1"}
+                    if target == "heatstress-jl" and execution["diagnostics"] is True
+                    else None
+                ),
             ),
             int(execution["timeout_seconds"]),
             name,
@@ -385,6 +450,10 @@ def _execute_unit(
             image_id=str(image["resolved_id"]),
             workload_sha256=projected.sha256,
         )
+        if target == "heatstress-jl" and (
+            (result.get("diagnostics") is not None) is not execution["diagnostics"]
+        ):
+            raise CampaignError("HeatStress.jl diagnostics execution differs")
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
             shutil.rmtree(destination)
@@ -403,6 +472,46 @@ def _execute_unit(
         _write(state_path, state)
 
 
+def _execute_shard(
+    root: Path,
+    campaign: dict[str, object],
+    adapter: ShardedDatasetAdapter,
+    dataset: object,
+    shard: object,
+    materialize_lock: threading.Lock,
+) -> bool:
+    shard_id = adapter.shard_id(shard)
+    temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
+    temporary.chmod(0o777)
+    succeeded = True
+    try:
+        with materialize_lock:
+            canonical = adapter.materialize_canonical_shard(
+                dataset, shard, temporary / "canonical.csv"
+            )
+        for target in TARGETS:
+            if not _execute_unit(root, campaign, adapter, shard, target, canonical, temporary):
+                succeeded = False
+        return succeeded
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+
+
+def _scheduler_workers(campaign: dict[str, object]) -> int:
+    scheduler = campaign.get("scheduler")
+    if (
+        not isinstance(scheduler, dict)
+        or set(scheduler) != {"maximum_workers", "mode", "timings"}
+        or scheduler.get("mode") != "shard-affine-v1"
+        or scheduler.get("timings") != "operational-only"
+        or not isinstance(scheduler.get("maximum_workers"), int)
+        or isinstance(scheduler.get("maximum_workers"), bool)
+        or int(scheduler["maximum_workers"]) < 1
+    ):
+        raise CampaignError("sharded campaign scheduler definition differs")
+    return int(scheduler["maximum_workers"])
+
+
 def _execute(
     root: Path,
     campaign: dict[str, object],
@@ -411,18 +520,29 @@ def _execute(
     shards: tuple[object, ...],
 ) -> dict[str, object]:
     succeeded = True
-    for shard in shards:
-        shard_id = adapter.shard_id(shard)
-        temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
-        try:
-            canonical = adapter.materialize_canonical_shard(
-                dataset, shard, temporary / "canonical.csv"
+    materialize_lock = threading.Lock()
+    maximum_workers = _scheduler_workers(campaign)
+    with ThreadPoolExecutor(max_workers=maximum_workers) as executor:
+        futures = [
+            executor.submit(
+                _execute_shard,
+                root,
+                campaign,
+                adapter,
+                dataset,
+                shard,
+                materialize_lock,
             )
-            for target in TARGETS:
-                if not _execute_unit(root, campaign, adapter, shard, target, canonical, temporary):
+            for shard in shards
+        ]
+        try:
+            for future in as_completed(futures):
+                if not future.result():
                     succeeded = False
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
     campaign["status"] = "succeeded" if succeeded else "failed"
     campaign["completed_at_utc"] = _now()
     campaign["updated_at_utc"] = _now()
@@ -440,6 +560,10 @@ def start(
     cycles: int,
     timeout: int,
     maximum_rows_per_shard: int = DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+    maximum_workers: int = DEFAULT_MAXIMUM_WORKERS,
+    diagnostics: bool = False,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> dict[str, object]:
     adapter = adapter_for_manifest(dataset.resolve() / "manifest.json")
     if adapter is None:
@@ -452,6 +576,10 @@ def start(
         cycles=cycles,
         timeout=timeout,
         maximum_rows_per_shard=maximum_rows_per_shard,
+        maximum_workers=maximum_workers,
+        diagnostics=diagnostics,
+        date_from=date_from,
+        date_to=date_to,
     )
     return _execute(output.absolute(), campaign, adapter, verified, shards)
 
@@ -474,6 +602,7 @@ def _load_campaign(root: Path, *, terminal: bool) -> dict[str, object]:
             "format_version",
             "heatstressbench",
             "id",
+            "scheduler",
             "status",
             "targets",
             "updated_at_utc",
@@ -512,13 +641,15 @@ def _current_dataset(
         if not isinstance(schema_id, str):
             raise CampaignError("sharded campaign dataset identity differs")
         adapter = adapter_for_schema(schema_id)
-        dataset = adapter.verify_dataset(path)
+        source_dataset = adapter.verify_dataset(path)
     except Exception as error:
         raise CampaignError(str(error)) from error
     expected_identity = {**record, "source_path": str(path)}
-    if adapter.dataset_identity(dataset) != expected_identity:
+    if adapter.dataset_identity(source_dataset) != expected_identity:
         raise CampaignError("sharded campaign dataset identity differs")
-    return adapter, dataset
+    execution = campaign.get("execution")
+    selection = execution.get("date_range") if isinstance(execution, dict) else object()
+    return adapter, _select_dataset(adapter, source_dataset, selection)
 
 
 def _require_current_source(campaign: dict[str, object]) -> None:
@@ -537,18 +668,22 @@ def _require_current_source(campaign: dict[str, object]) -> None:
 def _campaign_shards(
     campaign: dict[str, object], adapter: ShardedDatasetAdapter, dataset: object
 ) -> tuple[object, ...]:
+    _scheduler_workers(campaign)
     execution = campaign.get("execution")
     if (
         not isinstance(execution, dict)
         or set(execution)
         != {
             "cycles",
+            "date_range",
+            "diagnostics",
             "maximum_rows_per_shard",
             "shard_order",
             "target_order",
             "timeout_seconds",
         }
         or execution.get("target_order") != list(TARGETS)
+        or not isinstance(execution.get("diagnostics"), bool)
         or not isinstance(execution.get("cycles"), int)
         or isinstance(execution.get("cycles"), bool)
         or int(execution["cycles"]) < 1

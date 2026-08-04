@@ -7,10 +7,13 @@ import hashlib
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
+from typing import Protocol
 
 from heatstressbench.app.data.era5 import (
     DATA_HEADER,
@@ -36,6 +39,22 @@ SCHEMA_ID = "hsb-wbgt-era5-global-hourly-sharded-v1"
 FORMAT_VERSION = 2
 VARIABLES = ("t2m", "d2m", "u10", "v10", "sp", "ssrd", "fdir")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+Era5ArrayLoader = Callable[[int], dict[str, object]]
+
+
+class Era5CampaignDataset(Protocol):
+    root: Path
+    bundle_id: str
+    manifest_sha256: str
+    latitude: tuple[float, ...]
+    longitude: tuple[float, ...]
+    land_cells: tuple[tuple[int, int, float], ...]
+    days: tuple[object, ...]
+
+    @property
+    def schema_id(self) -> str: ...
+
+    def open_day(self, day: object) -> AbstractContextManager[Era5ArrayLoader]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,11 +76,25 @@ class Era5ShardedDataset:
     land_cells: tuple[tuple[int, int, float], ...]
     days: tuple[Era5Day, ...]
 
+    @property
+    def schema_id(self) -> str:
+        return SCHEMA_ID
+
+    @contextmanager
+    def open_day(self, day: object):
+        if not isinstance(day, Era5Day):
+            raise BundleError("daily ERA5 source day type differs")
+        with _open_netcdf(day.path) as source:  # type: ignore[attr-defined]
+            yield lambda lat_index: {
+                name: source.variables[name][:, lat_index, :]  # type: ignore[attr-defined]
+                for name in VARIABLES
+            }
+
 
 @dataclass(frozen=True, slots=True)
 class Era5ExecutionShard:
     id: str
-    day: Era5Day
+    day: object
     ordinal: int
     cell_start: int
     cell_stop: int
@@ -327,7 +360,7 @@ def sharded_bundle_id(land_mask_sha256: str, days: tuple[tuple[str, str], ...]) 
 
 
 def execution_shards(
-    dataset: Era5ShardedDataset, maximum_rows: int
+    dataset: Era5CampaignDataset, maximum_rows: int
 ) -> tuple[Era5ExecutionShard, ...]:
     """Create deterministic day/cell shards within the configured row bound."""
 
@@ -336,11 +369,14 @@ def execution_shards(
     cells_per_shard = maximum_rows // 24
     shards = []
     for day in dataset.days:
+        day_date = getattr(day, "date", None)
+        if not isinstance(day_date, date) or isinstance(day_date, datetime):
+            raise BundleError("ERA5 logical day identity differs")
         for ordinal, start in enumerate(range(0, len(dataset.land_cells), cells_per_shard), 1):
             stop = min(start + cells_per_shard, len(dataset.land_cells))
             shards.append(
                 Era5ExecutionShard(
-                    f"{day.date.isoformat()}-{ordinal:04d}",
+                    f"{day_date.isoformat()}-{ordinal:04d}",
                     day,
                     ordinal,
                     start,
@@ -363,13 +399,22 @@ def _source_value(value: object) -> float:
     return result
 
 
-def materialize_canonical_shard(
-    dataset: Era5ShardedDataset, shard: Era5ExecutionShard, output: Path
+def _materialize_canonical_rows(
+    latitude_values: tuple[float, ...],
+    longitude_values: tuple[float, ...],
+    land_cells: tuple[tuple[int, int, float], ...],
+    cell_start: int,
+    cell_stop: int,
+    candidate_rows: int,
+    valid_times: tuple[datetime, ...],
+    shard_id: str,
+    output: Path,
+    load_arrays: Era5ArrayLoader,
 ) -> CanonicalShard:
-    """Normalize one logical ERA5 shard into a bounded transient canonical CSV."""
+    """Normalize one logical ERA5 source view into a bounded transient CSV."""
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    selected = dataset.land_cells[shard.cell_start : shard.cell_stop]
+    selected = land_cells[cell_start:cell_stop]
     row_digest = hashlib.sha256()
     rejected = Counter[str]()
     accepted = 0
@@ -378,7 +423,7 @@ def materialize_canonical_shard(
     except OSError as error:
         raise BundleError(f"ERA5 transient shard cannot be created: {output}") from error
     try:
-        with stream, _open_netcdf(shard.day.path) as source:  # type: ignore[attr-defined]
+        with stream:
             writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(DATA_HEADER)
             position = 0
@@ -388,20 +433,23 @@ def materialize_canonical_shard(
                 while end < len(selected) and selected[end][0] == lat_index:
                     end += 1
                 try:
-                    arrays = {
-                        name: source.variables[name][:, lat_index, :]  # type: ignore[attr-defined]
+                    arrays = load_arrays(lat_index)
+                    if set(arrays) != set(VARIABLES) or any(
+                        getattr(arrays[name], "shape", None)
+                        != (len(valid_times), len(longitude_values))
                         for name in VARIABLES
-                    }
+                    ):
+                        raise BundleError(f"ERA5 shard source slice shape differs: {shard_id}")
                 except (IndexError, KeyError, OSError) as error:
                     raise BundleError(
-                        f"ERA5 shard source slice is unavailable: {shard.id}"
+                        f"ERA5 shard source slice is unavailable: {shard_id}"
                     ) from error
-                latitude = dataset.latitude[lat_index]
+                latitude = latitude_values[lat_index]
                 for _, lon_index, land_fraction in selected[position:end]:
-                    longitude = dataset.longitude[lon_index]
+                    longitude = longitude_values[lon_index]
                     token = coordinate_token(latitude, longitude)
                     grid_cell_id = f"global-{token}"
-                    for time_index, valid_time in enumerate(shard.day.times):
+                    for time_index, valid_time in enumerate(valid_times):
                         row_id = f"era5-global-{token}-{valid_time:%Y%m%d%H}"
                         try:
                             t2m = _source_value(arrays["t2m"][time_index, lon_index])
@@ -473,9 +521,9 @@ def materialize_canonical_shard(
     except BaseException:
         output.unlink(missing_ok=True)
         raise
-    if accepted < 1 or accepted + sum(rejected.values()) != shard.candidate_rows:
+    if accepted < 1 or accepted + sum(rejected.values()) != candidate_rows:
         output.unlink(missing_ok=True)
-        raise BundleError(f"ERA5 shard normalization coverage differs: {shard.id}")
+        raise BundleError(f"ERA5 shard normalization coverage differs: {shard_id}")
     return CanonicalShard(
         output,
         accepted,
@@ -484,6 +532,33 @@ def materialize_canonical_shard(
         row_digest.hexdigest(),
         dict(sorted(rejected.items())),
     )
+
+
+def materialize_canonical_shard(
+    dataset: Era5CampaignDataset, shard: Era5ExecutionShard, output: Path
+) -> CanonicalShard:
+    """Normalize one source-agnostic logical ERA5 shard into canonical CSV."""
+
+    valid_times = getattr(shard.day, "times", None)
+    if (
+        not isinstance(valid_times, tuple)
+        or len(valid_times) != 24
+        or any(not isinstance(value, datetime) for value in valid_times)
+    ):
+        raise BundleError(f"ERA5 shard time view differs: {shard.id}")
+    with dataset.open_day(shard.day) as load_arrays:
+        return _materialize_canonical_rows(
+            dataset.latitude,
+            dataset.longitude,
+            dataset.land_cells,
+            shard.cell_start,
+            shard.cell_stop,
+            shard.candidate_rows,
+            valid_times,
+            shard.id,
+            output,
+            load_arrays,
+        )
 
 
 def project_target_shard(source: CanonicalShard, output: Path, target: str) -> TargetShard:
@@ -552,45 +627,66 @@ def project_target_shard(source: CanonicalShard, output: Path, target: str) -> T
 
 
 class Era5ShardedAdapter:
-    """ERA5 source implementation for the generic sharded campaign contract."""
+    """Common ERA5 implementation of the generic sharded campaign contract."""
 
-    schema_id = SCHEMA_ID
     configuration_variant = "era5"
 
-    def verify_dataset(self, root: Path) -> Era5ShardedDataset:
-        return verify_sharded_era5_dataset(root)
+    def __init__(self, schema_id: str, verifier: Callable[[Path], Era5CampaignDataset]) -> None:
+        self.schema_id = schema_id
+        self._verifier = verifier
+
+    def verify_dataset(self, root: Path) -> Era5CampaignDataset:
+        dataset = self._verifier(root)
+        return self._dataset(dataset)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:
-        if not isinstance(dataset, Era5ShardedDataset):
-            raise BundleError("sharded ERA5 dataset type differs")
+        value = self._dataset(dataset)
         return {
-            "bundle_id": dataset.bundle_id,
-            "manifest_sha256": dataset.manifest_sha256,
+            "bundle_id": value.bundle_id,
+            "manifest_sha256": value.manifest_sha256,
             "schema_id": self.schema_id,
-            "source_path": str(dataset.root),
+            "source_path": str(value.root),
         }
 
+    def select_dataset(self, dataset: object, start: date, end: date) -> Era5CampaignDataset:
+        value = self._dataset(dataset)
+        selected = tuple(
+            day for day in value.days if start <= getattr(day, "date", date.min) <= end
+        )
+        expected_days = (end - start).days + 1
+        if (
+            len(selected) != expected_days
+            or getattr(selected[0], "date", None) != start
+            or getattr(selected[-1], "date", None) != end
+        ):
+            raise BundleError("ERA5 campaign date range is unavailable or incomplete")
+        return replace(value, days=selected)  # type: ignore[arg-type,return-value]
+
     def execution_shards(self, dataset: object, maximum_rows: int) -> tuple[object, ...]:
-        if not isinstance(dataset, Era5ShardedDataset):
-            raise BundleError("sharded ERA5 dataset type differs")
-        return execution_shards(dataset, maximum_rows)
+        return execution_shards(self._dataset(dataset), maximum_rows)
 
     def shard_id(self, shard: object) -> str:
         return self._shard(shard).id
 
     def shard_partition(self, shard: object) -> str:
-        return self._shard(shard).day.date.isoformat()
+        day_date = getattr(self._shard(shard).day, "date", None)
+        if not isinstance(day_date, date):
+            raise BundleError("ERA5 logical day identity differs")
+        return day_date.isoformat()
 
     def shard_ordinal(self, shard: object) -> int:
         return self._shard(shard).ordinal
 
     def shard_record(self, shard: object) -> dict[str, object]:
         value = self._shard(shard)
+        day_date = getattr(value.day, "date", None)
+        if not isinstance(day_date, date):
+            raise BundleError("ERA5 logical day identity differs")
         return {
             "candidate_rows": value.candidate_rows,
             "cell_start": value.cell_start,
             "cell_stop": value.cell_stop,
-            "date": value.day.date.isoformat(),
+            "date": day_date.isoformat(),
             "id": value.id,
             "ordinal": value.ordinal,
         }
@@ -598,9 +694,7 @@ class Era5ShardedAdapter:
     def materialize_canonical_shard(
         self, dataset: object, shard: object, output: Path
     ) -> CanonicalShard:
-        if not isinstance(dataset, Era5ShardedDataset):
-            raise BundleError("sharded ERA5 dataset type differs")
-        return materialize_canonical_shard(dataset, self._shard(shard), output)
+        return materialize_canonical_shard(self._dataset(dataset), self._shard(shard), output)
 
     def project_target_shard(
         self, source: CanonicalShard, output: Path, target: str
@@ -613,5 +707,10 @@ class Era5ShardedAdapter:
             raise BundleError("sharded ERA5 execution shard type differs")
         return shard
 
+    def _dataset(self, dataset: object) -> Era5CampaignDataset:
+        if getattr(dataset, "schema_id", None) != self.schema_id:
+            raise BundleError("ERA5 campaign dataset type differs")
+        return dataset  # type: ignore[return-value]
 
-ADAPTER = Era5ShardedAdapter()
+
+ADAPTER = Era5ShardedAdapter(SCHEMA_ID, verify_sharded_era5_dataset)

@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from heatstressbench.app.campaign_analysis import (
+    analyze_campaign,
+    default_analysis_output,
+    write_campaign_analysis,
+)
+from heatstressbench.app.cli import main
+from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.errors import CampaignError
+from heatstressbench.framework.records import canonical_json
+
+np = pytest.importorskip("numpy")
+pd = pytest.importorskip("pandas")
+pa = pytest.importorskip("pyarrow")
+pq = pytest.importorskip("pyarrow.parquet")
+
+SCHEMA = pa.schema(
+    [
+        pa.field("cycle_ordinal", pa.uint32(), nullable=False),
+        pa.field("row_id", pa.string(), nullable=False),
+        pa.field("row_ordinal", pa.uint32(), nullable=False),
+        pa.field("status", pa.string(), nullable=False),
+        pa.field("value_c", pa.float64(), nullable=True),
+    ]
+)
+OFFSETS = {
+    "heatstress": 0.0,
+    "heatstress-r": 0.5,
+    "heatstress-jl": 0.25,
+    "liljegren-c": 1.0,
+    "thermofeel": -0.5,
+    "pywbgt": 1.5,
+}
+
+
+def _write_result(
+    directory: Path,
+    target: str,
+    indices: list[int],
+    *,
+    cycles: int = 1,
+    changed_row_id: bool = False,
+    bad_status_value: bool = False,
+) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    expanded = indices * cycles
+    cycle_ordinals = [cycle for cycle in range(1, cycles + 1) for _ in indices]
+    statuses = ["ok"] * len(expanded)
+    values: list[float | None] = [float(index) + OFFSETS[target] for index in expanded]
+    for cycle in range(cycles):
+        if target == "liljegren-c" and 1 in indices:
+            local = cycle * len(indices) + indices.index(1)
+            statuses[local] = "non-convergent"
+            values[local] = None
+        if target == "pywbgt" and 2 in indices:
+            local = cycle * len(indices) + indices.index(2)
+            statuses[local] = "non-convergent"
+            values[local] = None
+    if bad_status_value and target == "heatstress":
+        statuses[0] = "non-convergent"
+    row_ids = [f"row-{index:03d}" for index in expanded]
+    if changed_row_id:
+        row_ids[0] = "different-row"
+    table = pa.Table.from_pydict(
+        {
+            "cycle_ordinal": cycle_ordinals,
+            "row_id": row_ids,
+            "row_ordinal": list(range(1, len(indices) + 1)) * cycles,
+            "status": statuses,
+            "value_c": values,
+        },
+        schema=SCHEMA,
+    )
+    pq.write_table(table, directory / "results.parquet", compression="zstd")
+    (directory / "result-manifest.json").write_bytes(
+        canonical_json(
+            {
+                "format_version": 2,
+                "result_rows": len(expanded),
+                "target_id": target,
+            }
+        )
+    )
+
+
+def _campaign(tmp_path: Path, *, cycles: int = 1) -> Path:
+    root = tmp_path / ".hsb" / "campaigns" / "sample"
+    shards = []
+    for ordinal, indices in enumerate((list(range(6)), list(range(6, 12))), 1):
+        shard_id = f"2025-01-01-{ordinal:04d}"
+        shards.append(
+            {
+                "candidate_rows": len(indices),
+                "date": "2025-01-01",
+                "id": shard_id,
+                "ordinal": ordinal,
+            }
+        )
+        for target in TARGETS:
+            _write_result(
+                root / "results" / "2025-01-01" / f"{ordinal:04d}" / target,
+                target,
+                indices,
+                cycles=cycles,
+            )
+            state = root / "state" / "2025-01-01" / f"{ordinal:04d}" / f"{target}.json"
+            state.parent.mkdir(parents=True, exist_ok=True)
+            state.write_bytes(
+                canonical_json(
+                    {
+                        "attempts": [
+                            {
+                                "measurement": {
+                                    "duration_ns": 1_000_000_000 * ordinal,
+                                }
+                            }
+                        ]
+                    }
+                )
+            )
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "campaign.json").write_bytes(
+        canonical_json(
+            {
+                "completed_at_utc": "2025-01-01T00:10:00Z",
+                "created_at_utc": "2025-01-01T00:00:00Z",
+                "execution": {
+                    "cycles": cycles,
+                    "date_range": {"end": "2025-01-01", "start": "2025-01-01"},
+                    "maximum_rows_per_shard": 10,
+                    "shard_order": shards,
+                    "target_order": list(TARGETS),
+                },
+                "exploratory": True,
+                "format_version": 2,
+                "id": "campaign-test",
+                "scheduler": {"maximum_workers": 2, "timings": "operational-only"},
+                "status": "succeeded",
+            }
+        )
+    )
+    return root
+
+
+def _pair(analysis, left: str, right: str):
+    rows = analysis.frames["pairwise_summary"]
+    return rows[(rows.target_a == left) & (rows.target_b == right)].iloc[0]
+
+
+def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr("heatstressbench.app.campaign_analysis._BATCH_SIZE", 3)
+    root = _campaign(tmp_path)
+    analysis = analyze_campaign(root)
+
+    assert len(analysis.frames["pairwise_summary"]) == 15
+    target = analysis.frames["target_summary"].set_index("target")
+    assert target.loc["heatstress", "total_rows"] == 12
+    assert target.loc["heatstress", "mean_value_c"] == pytest.approx(5.5)
+    assert target.loc["liljegren-c", "ok_rows"] == 11
+    assert target.loc["pywbgt", "non_ok_rows"] == 1
+    assert target.loc["heatstress", "operational_execution_seconds"] == 3.0
+
+    comparison = _pair(analysis, "heatstress", "liljegren-c")
+    assert comparison["total_rows"] == 12
+    assert comparison["mutually_ok_rows"] == 11
+    assert comparison["mean_delta_a_minus_b_c"] == pytest.approx(-1.0)
+    assert comparison["mean_absolute_delta_c"] == pytest.approx(1.0)
+    assert comparison["rmse_c"] == pytest.approx(1.0)
+    assert comparison["within_1_0_c_count"] == 11
+
+    overlap = analysis.frames["pairwise_status_counts"]
+    overlap = overlap[
+        (overlap.target_a == "liljegren-c") & (overlap.target_b == "pywbgt")
+    ].set_index(["target_a_status", "target_b_status"])
+    assert overlap.loc[("ok", "ok"), "count"] == 10
+    assert overlap.loc[("non-convergent", "ok"), "count"] == 1
+    assert overlap.loc[("ok", "non-convergent"), "count"] == 1
+
+    outliers = analysis.frames["pairwise_outliers"]
+    outliers = outliers[(outliers.target_a == "heatstress") & (outliers.target_b == "liljegren-c")]
+    assert outliers["rank"].tolist() == list(range(1, 11))
+    assert outliers["row_id"].tolist() == [
+        "row-000",
+        "row-002",
+        "row-003",
+        "row-004",
+        "row-005",
+        "row-006",
+        "row-007",
+        "row-008",
+        "row-009",
+        "row-010",
+    ]
+
+
+def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
+    analysis = analyze_campaign(_campaign(tmp_path, cycles=2))
+    target = analysis.frames["target_summary"].set_index("target")
+    assert target.loc["heatstress", "total_rows"] == 24
+    assert target.loc["liljegren-c", "ok_rows"] == 22
+    comparison = _pair(analysis, "liljegren-c", "pywbgt")
+    assert comparison["total_rows"] == 24
+    assert comparison["mutually_ok_rows"] == 20
+
+
+def test_analysis_writes_stable_csv_markdown_and_cli_output(tmp_path: Path, capsys) -> None:
+    root = _campaign(tmp_path)
+    analysis = analyze_campaign(root)
+    output = default_analysis_output(root)
+    assert output == tmp_path / ".hsb" / "analyses" / "sample"
+
+    result = write_campaign_analysis(analysis, output)
+    assert result["pairs"] == 15
+    assert sorted(path.name for path in output.iterdir()) == [
+        "campaign-summary.csv",
+        "pairwise-outliers.csv",
+        "pairwise-status-counts.csv",
+        "pairwise-summary.csv",
+        "report.md",
+        "target-status-counts.csv",
+        "target-summary.csv",
+    ]
+    assert "Signed differences are Target A minus Target B" in (output / "report.md").read_text()
+    assert b"\r" not in (output / "pairwise-summary.csv").read_bytes()
+    with pytest.raises(CampaignError, match="already exists"):
+        write_campaign_analysis(analysis, output)
+    write_campaign_analysis(analysis, output, overwrite=True)
+
+    cli_output = tmp_path / "cli-analysis"
+    assert (
+        main(
+            [
+                "campaign",
+                "analyze",
+                str(root),
+                "--output",
+                str(cli_output),
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["result"]["output"] == str(cli_output.resolve())
+
+
+@pytest.mark.parametrize("defect", ["identity", "status-value", "running", "format-v1"])
+def test_analysis_rejects_invalid_campaign_results(tmp_path: Path, defect: str) -> None:
+    root = _campaign(tmp_path)
+    if defect in {"identity", "status-value"}:
+        result = root / "results" / "2025-01-01" / "0001" / "heatstress"
+        _write_result(
+            result,
+            "heatstress",
+            list(range(6)),
+            changed_row_id=defect == "identity",
+            bad_status_value=defect == "status-value",
+        )
+    else:
+        campaign = json.loads((root / "campaign.json").read_text())
+        if defect == "running":
+            campaign["status"] = "running"
+        else:
+            campaign["format_version"] = 1
+        (root / "campaign.json").write_bytes(canonical_json(campaign))
+    with pytest.raises(CampaignError):
+        analyze_campaign(root)
+
+
+def test_analysis_rejects_campaign_and_parent_as_outputs(tmp_path: Path) -> None:
+    root = _campaign(tmp_path)
+    analysis = analyze_campaign(root)
+    with pytest.raises(CampaignError, match="outside"):
+        write_campaign_analysis(analysis, root)
+    with pytest.raises(CampaignError, match="outside"):
+        write_campaign_analysis(analysis, root.parent)
+
+
+def test_analysis_rejects_symlinked_results(tmp_path: Path) -> None:
+    root = _campaign(tmp_path)
+    result = root / "results" / "2025-01-01" / "0001" / "heatstress" / "results.parquet"
+    outside = tmp_path / "outside.parquet"
+    result.replace(outside)
+    result.symlink_to(outside)
+    with pytest.raises(CampaignError, match="unsafe"):
+        analyze_campaign(root)
+
+
+def test_analysis_output_failure_leaves_no_partial_directory(tmp_path: Path, monkeypatch) -> None:
+    analysis = analyze_campaign(_campaign(tmp_path))
+    output = tmp_path / "analysis"
+
+    def fail(*args, **kwargs):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", fail)
+    with pytest.raises(OSError, match="simulated"):
+        write_campaign_analysis(analysis, output)
+    assert not output.exists()
+    assert not list(tmp_path.glob(".analysis.tmp-*"))

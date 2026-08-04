@@ -20,6 +20,7 @@
     "nasa-power-thermofeel": "configurations/hsb-wbgt-nasa-power-2025-native-thermofeel-v2.json"
   },
   "profiles": {
+    "era5-global-2025": "profiles/era5-global-2025.json",
     "era5-land-2025-pilot": "profiles/era5-land-2025-pilot.json",
     "generator-n": "profiles/generator-n.json",
     "local-csv": "profiles/local-csv.json",

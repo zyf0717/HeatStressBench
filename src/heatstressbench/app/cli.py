@@ -7,6 +7,7 @@ import json
 import shutil
 import uuid
 from dataclasses import asdict, is_dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,11 @@ from heatstressbench.app import campaigns, runs
 from heatstressbench.app.catalog import describe, ids, load
 from heatstressbench.app.data.bundle import verify_dataset_bundle
 from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
+from heatstressbench.app.data.era5_global import acquire_global_era5
+from heatstressbench.app.data.era5_monthly_sharded import (
+    build_monthly_era5_bundle,
+    verify_monthly_era5_bundle,
+)
 from heatstressbench.app.data.generator_n import generate_bundle, verify_bundle
 from heatstressbench.app.data.local_csv import build_local_csv_bundle
 from heatstressbench.app.data.nasa_power import (
@@ -25,7 +31,7 @@ from heatstressbench.app.data.nasa_power import (
 from heatstressbench.app.targets import check as check_target
 from heatstressbench.app.targets import prepare as prepare_target
 from heatstressbench.app.wbgt.performance import validate_wbgt_performance_output
-from heatstressbench.errors import HeatStressBenchError, RecordError
+from heatstressbench.errors import CampaignError, HeatStressBenchError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
     resolve_image_identity,
@@ -59,7 +65,7 @@ def _profile(reference: str) -> tuple[str, Path]:
     provider = definition.get("provider")
     if provider is None and definition.get("profile_id") == "hsb-era5-land-2025-pilot-v1":
         provider = "era5"
-    if provider not in {"generated", "local-csv", "nasa-power", "era5"}:
+    if provider not in {"generated", "local-csv", "nasa-power", "era5", "era5-global"}:
         raise RecordError(f"data profile provider is unsupported: {reference}")
     return str(provider), path
 
@@ -75,6 +81,12 @@ def _data(args: argparse.Namespace) -> object:
             result = acquire_nasa_power(output)
         elif provider == "era5":
             result = acquire_era5(profile_path, output)
+        elif provider == "era5-global":
+            definition, _, _ = load("profiles", profile)
+            year = definition.get("year")
+            if not isinstance(year, int) or isinstance(year, bool):
+                raise RecordError(f"global ERA5 profile year is invalid: {profile}")
+            result = acquire_global_era5(year, output)
         else:
             raise RecordError(f"profile does not acquire remote data: {profile}")
         return _response(result)
@@ -98,6 +110,10 @@ def _data(args: argparse.Namespace) -> object:
             if source is None:
                 raise RecordError("ERA5 build requires --source")
             result = build_era5_bundle(source, profile_path, bundle)
+        elif provider == "era5-global":
+            if source is None:
+                raise RecordError("global ERA5 build requires --source")
+            result = build_monthly_era5_bundle(source, bundle)
         else:
             raise RecordError(f"unknown data profile: {profile}")
         return _response(result)
@@ -108,6 +124,8 @@ def _data(args: argparse.Namespace) -> object:
         result = verify_nasa_power_bundle(bundle)
     elif provider == "era5":
         result = verify_era5_bundle(bundle)
+    elif provider == "era5-global":
+        result = verify_monthly_era5_bundle(bundle)
     elif provider == "local-csv":
         result = verify_dataset_bundle(bundle)
     else:
@@ -236,12 +254,36 @@ def _run(args: argparse.Namespace) -> object:
 
 
 def _campaign(args: argparse.Namespace) -> object:
+    if args.action == "analyze":
+        from heatstressbench.app.campaign_analysis import (
+            analyze_campaign,
+            default_analysis_output,
+            write_campaign_analysis,
+        )
+
+        campaign = Path(args.campaign)
+        output = Path(args.output) if args.output else default_analysis_output(campaign)
+        return _response(
+            write_campaign_analysis(
+                analyze_campaign(campaign), output, overwrite=bool(args.overwrite)
+            )
+        )
     output = Path(args.output)
     if args.action == "start":
+        if args.workers is not None and args.workers < 1:
+            raise CampaignError("--workers must be a positive integer")
         images = campaigns.resolve_images(args.image)
         options = {"cycles": args.cycles, "timeout": args.timeout}
+        if args.diagnostics:
+            options["diagnostics"] = True
         if args.max_rows_per_shard is not None:
             options["maximum_rows_per_shard"] = args.max_rows_per_shard
+        if args.workers is not None:
+            options["maximum_workers"] = args.workers
+        if args.date_from is not None:
+            options["date_from"] = args.date_from
+        if args.date_to is not None:
+            options["date_to"] = args.date_to
         result = campaigns.start(Path(args.dataset), output, images, **options)
     elif args.action == "resume":
         result = (
@@ -321,12 +363,20 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument("--cycles", type=int, default=1)
     campaign_start.add_argument("--timeout", type=int, default=300)
     campaign_start.add_argument("--max-rows-per-shard", type=int)
+    campaign_start.add_argument("--workers", type=int, default=None)
+    campaign_start.add_argument("--diagnostics", action="store_true")
+    campaign_start.add_argument("--date-from", type=date.fromisoformat)
+    campaign_start.add_argument("--date-to", type=date.fromisoformat)
     campaign_resume = campaign.add_parser("resume")
     campaign_resume.add_argument("output")
     campaign_resume.add_argument("--dataset")
     campaign_verify = campaign.add_parser("verify")
     campaign_verify.add_argument("output")
     campaign_verify.add_argument("--dataset")
+    campaign_analyze = campaign.add_parser("analyze")
+    campaign_analyze.add_argument("campaign")
+    campaign_analyze.add_argument("--output")
+    campaign_analyze.add_argument("--overwrite", action="store_true")
     return root
 
 

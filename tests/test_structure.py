@@ -19,7 +19,13 @@ def test_resource_index_is_complete() -> None:
         "pywbgt",
         "thermofeel",
     }
-    assert len(ids("profiles")) == 4
+    assert set(ids("profiles")) == {
+        "era5-global-2025",
+        "era5-land-2025-pilot",
+        "generator-n",
+        "local-csv",
+        "nasa-power-2025",
+    }
     assert len(ids("runs")) == 4
     assert len(ids("configurations")) == 17
     assert len(ids("wbgt")) == 2

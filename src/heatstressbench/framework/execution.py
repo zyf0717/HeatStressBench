@@ -120,6 +120,7 @@ def container_command(
     name: str,
     cpu: int | None,
     user: str | None = None,
+    environment: dict[str, str] | None = None,
 ) -> list[str]:
     command = [
         "docker",
@@ -138,6 +139,8 @@ def container_command(
         command += ["--cpuset-cpus", str(cpu)]
     if user:
         command += ["--user", user]
+    for name, value in sorted((environment or {}).items()):
+        command += ["--env", f"{name}={value}"]
     command += [
         "--mount",
         f"type=bind,src={workload.resolve()},dst=/input/workload.csv,readonly",

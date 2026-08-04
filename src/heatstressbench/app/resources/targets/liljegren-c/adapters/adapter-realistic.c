@@ -16,7 +16,7 @@ extern int calc_wbgt(int, int, int, int, int, int, int, double, double, double,
 extern float esat(double, int);
 
 typedef struct {
-    char id[32];
+    char *id;
     float air, dew, wind, solar, lon, lat, pressure;
     int year, month, day, hour, minute;
 } Row;
@@ -85,10 +85,11 @@ static Row *read_rows(const char *path, size_t *count_out)
             rows = grown;
         }
         char *fields[FIELDS];
-        if (split(line, fields) != FIELDS || strlen(fields[0]) >= sizeof(rows[count].id))
+        if (split(line, fields) != FIELDS || !fields[0][0])
             fail("input row differs");
         Row *row = &rows[count];
-        strcpy(row->id, fields[0]);
+        row->id = strdup(fields[0]);
+        if (!row->id) fail("allocation failed");
         row->air = number(fields[1]); row->dew = number(fields[2]);
         row->wind = number(fields[3]); row->solar = number(fields[4]);
         timestamp(fields[5], row);
@@ -138,6 +139,7 @@ int main(int argc, char **argv)
                     status == -1 ? "non-convergent" : "target-error");
     }
     fclose(stream);
+    for (size_t index = 0; index < count; ++index) free(rows[index].id);
     free(rows);
     printf("%zu\n", count * (size_t) cycles);
     return 0;

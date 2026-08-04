@@ -30,6 +30,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
         cycles=2,
         name="hsb-test",
         cpu=3,
+        environment={"HSB_DIAGNOSTICS": "1"},
     )
     joined = " ".join(command)
     assert "--network=none" in command
@@ -37,6 +38,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     assert "--cap-drop=ALL" in command
     assert "--security-opt=no-new-privileges" in command
     assert "--cpuset-cpus 3" in joined
+    assert "HSB_DIAGNOSTICS=1" in command
     assert "dst=/input/workload.csv,readonly" in joined
     assert "dst=/input/run-config.json,readonly" in joined
     assert str(Path.cwd()) not in joined

@@ -8,6 +8,7 @@ from heatstressbench.app.data.era5_global import (
     acquire_global_era5,
     acquisition_requests,
     expected_times,
+    verify_global_era5_acquisition,
 )
 
 
@@ -117,6 +118,10 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     assert progress["jobs"] == {}
     assert len(progress["artifacts"]) == 25
     assert acquisition["request_count"] == 25
+    verified = verify_global_era5_acquisition(tmp_path, validator=_validate)
+    assert verified.year == 2025
+    assert verified.total_bytes == result.total_bytes
+    assert len(verified.artifacts) == 25
 
     orphan_path = "raw/2025/12/accumulated.nc"
     orphan = progress["artifacts"].pop(orphan_path)

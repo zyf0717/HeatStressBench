@@ -95,12 +95,14 @@ canonical rows, and projects each target workload. Source-specific partitioning
 remains in the adapter; execution, checkpoint/resume, and Parquet persistence do
 not depend on NetCDF or ERA5.
 
-Prepared global ERA5 is the first registered adapter. Install the ERA5 extra and
-optionally override the default one-million-row shard bound:
+Global ERA5 can execute directly over the lightweight monthly-source dataset.
+Install the ERA5 extra and optionally override the default one-million-row shard
+bound:
 
 ```sh
-uv run --extra era5 hsb campaign start /shared/era5-prepared \
-  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 \
+uv run --extra era5 hsb campaign start .hsb/data/era5-global-2025 \
+  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 --workers 4 \
+  --date-from 2025-01-01 --date-to 2025-12-31 \
   --image heatstress=hsb/heatstress:era5 \
   --image heatstress-r=hsb/heatstress-r:era5 \
   --image heatstress-jl=hsb/heatstress-jl:era5 \
@@ -109,11 +111,35 @@ uv run --extra era5 hsb campaign start /shared/era5-prepared \
   --image pywbgt=hsb/pywbgt:era5
 ```
 
+`--date-from` and `--date-to` select an inclusive UTC date range and must be
+provided together. The selection is recorded in the campaign and reapplied by
+resume and verification; it does not rewrite or copy source NetCDF files.
+
 The bound must be at least 24; all 24 hours for one land cell remain together.
+Concurrency applies only to format-v2 sharded comparison campaigns and defaults
+to one worker. Each worker owns one shard, materializes its canonical workload,
+runs every target sequentially in the recorded target order, persists the
+results, and then claims another shard. Targets from the same shard never run
+concurrently. Four to six workers require sufficient CPU, RAM, and temporary
+storage for that many active shards.
+
+The worker count is recorded in the campaign manifest and reused by resume.
+Container durations from concurrent campaigns are operational metadata only;
+they are not performance benchmark evidence. Performance runs, target checks,
+and non-sharded campaigns do not use this scheduler.
+
+HeatStress.jl diagnostics are disabled by default because their per-row artifact
+is large. Pass `--diagnostics` to execute its diagnostic API and retain
+`diagnostics.parquet`; the choice is recorded in the campaign execution definition.
 Shards are ordered by UTC day and row-major land-cell position. Normalized and
 target CSV workloads are transient. Each target emits its existing CSV, which
 is validated and converted with pinned PyArrow into authoritative Zstandard
 Parquet:
+
+For monthly ERA5 sources, row-major position is evaluated after the source
+`[0, 360)` longitude columns have been logically rotated into canonical
+ascending `[-180, 180)` order. The same permutation is applied to the land mask
+and all meteorological variables before rows are generated.
 
 ```text
 state/YYYY-MM-DD/NNNN/<target>.json
@@ -134,7 +160,54 @@ has moved without changing identity, provide its new location:
 
 ```sh
 uv run --extra era5 hsb campaign resume .hsb/campaigns/era5-2025 \
-  --dataset /new/shared/era5-prepared
+  --dataset /new/path/to/era5-global-2025
 uv run --extra era5 hsb campaign verify .hsb/campaigns/era5-2025 \
-  --dataset /new/shared/era5-prepared
+  --dataset /new/path/to/era5-global-2025
 ```
+
+## Exploratory comparative analysis
+
+Successful format-v2 campaigns can be streamed into all-pairs CSV summaries and
+a Markdown report without reopening the source dataset:
+
+```sh
+uv run --extra analysis hsb campaign analyze .hsb/campaigns/era5-2025
+```
+
+The default output is `.hsb/analyses/<campaign-name>`, outside the campaign's
+strict verified inventory. Use `--output PATH` to select another location and
+`--overwrite` to replace an existing derived analysis. Each unordered target
+pair is reported once; signed differences are target A minus target B. Numerical
+metrics use only rows where both targets returned `ok`, while separate normalized
+tables retain every status combination. The ten largest successful discrepancies
+per pair are retained; no full row-level comparison is written.
+
+The same implementation can be imported from a notebook running in any Python
+environment that has HeatStressBench's `analysis` extra available:
+
+```python
+from pathlib import Path
+
+from heatstressbench.app.campaign_analysis import (
+    analyze_campaign,
+    default_analysis_output,
+    write_campaign_analysis,
+)
+
+campaign = Path(".hsb/campaigns/era5-2025")
+analysis = analyze_campaign(campaign)
+
+display(analysis.frames["campaign_summary"])
+display(analysis.frames["target_summary"])
+display(analysis.frames["pairwise_summary"])
+display(analysis.frames["pairwise_status_counts"])
+display(analysis.frames["pairwise_outliers"])
+
+write_campaign_analysis(
+    analysis,
+    default_analysis_output(campaign),
+    overwrite=False,
+)
+```
+
+Notebook servers and kernels are intentionally not project dependencies.

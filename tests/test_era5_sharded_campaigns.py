@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import threading
 import warnings
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from heatstressbench.app.data.era5_sharded import (
     verify_sharded_era5_dataset,
 )
 from heatstressbench.app.parquet_results import (
+    DIAGNOSTIC_HEADER,
     PYARROW_VERSION,
     convert_adapter_result,
     verify_parquet_result,
@@ -154,6 +156,7 @@ def _mount(command: list[str], destination: str) -> Path:
 
 def _fake_process(fail_once: set[str] | None = None, calls: list[str] | None = None):
     failures = fail_once if fail_once is not None else set()
+    lock = threading.Lock()
 
     def execute(command: list[str], timeout: int, name: str) -> Measurement:
         del timeout
@@ -162,14 +165,20 @@ def _fake_process(fail_once: set[str] | None = None, calls: list[str] | None = N
             for item in sorted(TARGETS, key=len, reverse=True)
             if name.startswith(f"hsb-campaign-{item}-")
         )
-        if calls is not None:
-            calls.append(target)
-        if target in failures:
-            failures.remove(target)
+        with lock:
+            if calls is not None:
+                calls.append(target)
+            should_fail = target in failures
+            if should_fail:
+                failures.remove(target)
+        if should_fail:
             return Measurement(1, 1, False, 0)
         output = _mount(command, "/output")
         workload = _mount(command, "/input/workload.csv")
         configuration = _mount(command, "/input/run-config.json")
+        assert workload.parent.stat().st_mode & 0o777 == 0o777
+        assert workload.stat().st_mode & 0o777 == 0o444
+        assert output.stat().st_mode & 0o777 == 0o777
         output.mkdir(parents=True, exist_ok=True)
         cycles = int(command[-2])
         with workload.open(encoding="ascii", newline="") as stream:
@@ -194,6 +203,23 @@ def _fake_process(fail_once: set[str] | None = None, calls: list[str] | None = N
             "run_configuration_sha256": sha256_file(configuration),
             "target_id": target,
         }
+        diagnostics_enabled = target == "heatstress-jl" and "HSB_DIAGNOSTICS=1" in command
+        if diagnostics_enabled:
+            diagnostic_content = [",".join(DIAGNOSTIC_HEADER) + "\n"]
+            for cycle in range(1, cycles + 1):
+                diagnostic_content.extend(
+                    f"{cycle},{row_id},{ordinal},ok,false,converged,converged,32,25,"
+                    "30.5,1,10,2,1.5,1.5,neutral,0.2,false,true,false\n"
+                    for ordinal, row_id in enumerate(row_ids, 1)
+                )
+            diagnostics = "".join(diagnostic_content).encode("ascii")
+            (output / "diagnostics.csv").write_bytes(diagnostics)
+            manifest.update(
+                {
+                    "diagnostics_rows": len(row_ids) * cycles,
+                    "diagnostics_sha256": hashlib.sha256(diagnostics).hexdigest(),
+                }
+            )
         (output / "result-manifest.json").write_bytes(canonical_json(manifest))
         return Measurement(1, 0, False, 0)
 
@@ -262,6 +288,12 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
         timeout=5,
     )
     assert default_result["execution"]["maximum_rows_per_shard"] == 1_000_000
+    assert default_result["execution"]["diagnostics"] is False
+    assert default_result["scheduler"] == {
+        "maximum_workers": 1,
+        "mode": "shard-affine-v1",
+        "timings": "operational-only",
+    }
     assert calls == list(TARGETS)
 
     with pytest.raises(CampaignError, match="at least 24"):
@@ -272,6 +304,85 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
             cycles=1,
             timeout=5,
             maximum_rows_per_shard=23,
+        )
+    with pytest.raises(CampaignError, match="maximum workers must be positive"):
+        campaigns.start(
+            dataset,
+            tmp_path / "campaign-invalid-workers",
+            _images(),
+            cycles=1,
+            timeout=5,
+            maximum_workers=0,
+        )
+
+
+def test_sharded_campaign_can_enable_heatstress_jl_diagnostics(tmp_path: Path, monkeypatch) -> None:
+    dataset = _dataset(tmp_path / "dataset")
+    monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process())
+    output = tmp_path / "campaign"
+
+    result = campaigns.start(
+        dataset,
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        diagnostics=True,
+    )
+
+    assert result["execution"]["diagnostics"] is True
+    heatstress_jl = output / "results" / "2025-01-01" / "0001" / "heatstress-jl"
+    assert verify_parquet_result(heatstress_jl)["diagnostics"] is not None
+    assert (heatstress_jl / "diagnostics.parquet").is_file()
+
+
+def test_campaign_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypatch) -> None:
+    dataset = _dataset(
+        tmp_path / "dataset",
+        (date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 3)),
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process(calls=calls))
+    output = tmp_path / "campaign"
+
+    result = campaigns.start(
+        dataset,
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        maximum_rows_per_shard=48,
+        date_from=date(2025, 1, 2),
+        date_to=date(2025, 1, 2),
+    )
+
+    assert result["execution"]["date_range"] == {
+        "end": "2025-01-02",
+        "start": "2025-01-02",
+    }
+    assert calls == list(TARGETS) * 2
+    assert {path.name for path in (output / "results").iterdir()} == {"2025-01-02"}
+    assert campaigns.verify(output)["status"] == "succeeded"
+    assert campaigns.resume(output)["status"] == "succeeded"
+
+    with pytest.raises(CampaignError, match="ordered start and end"):
+        campaigns.start(
+            dataset,
+            tmp_path / "missing-end",
+            _images(),
+            cycles=1,
+            timeout=5,
+            date_from=date(2025, 1, 2),
+        )
+    with pytest.raises(CampaignError, match="unavailable or incomplete"):
+        campaigns.start(
+            dataset,
+            tmp_path / "missing-day",
+            _images(),
+            cycles=1,
+            timeout=5,
+            date_from=date(2025, 1, 3),
+            date_to=date(2025, 1, 4),
         )
 
 
@@ -288,13 +399,49 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
             _images(),
             cycles=1,
             timeout=5,
-            maximum_rows_per_shard=1_000_000,
+            maximum_rows_per_shard=48,
+            maximum_workers=2,
         )
-    assert calls == list(TARGETS)
+    assert sorted(calls) == sorted(TARGETS * 2)
     assert campaigns.verify(output)["status"] == "failed"
     calls.clear()
     assert campaigns.resume(output)["status"] == "succeeded"
     assert calls == ["heatstress-jl"]
+
+
+def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, monkeypatch) -> None:
+    dataset = _dataset(tmp_path / "dataset", (date(2025, 1, 1), date(2025, 1, 2)))
+    monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process())
+    serial = tmp_path / "serial"
+    concurrent = tmp_path / "concurrent"
+
+    campaigns.start(
+        dataset,
+        serial,
+        _images(),
+        cycles=1,
+        timeout=5,
+        maximum_rows_per_shard=48,
+        maximum_workers=1,
+    )
+    campaigns.start(
+        dataset,
+        concurrent,
+        _images(),
+        cycles=1,
+        timeout=5,
+        maximum_rows_per_shard=48,
+        maximum_workers=3,
+    )
+
+    def inventory(root: Path) -> dict[str, str]:
+        return {
+            path.relative_to(root).as_posix(): sha256_file(path)
+            for path in sorted((root / "results").rglob("*"))
+            if path.is_file()
+        }
+
+    assert inventory(serial) == inventory(concurrent)
 
 
 def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, monkeypatch) -> None:
