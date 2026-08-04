@@ -41,7 +41,10 @@ midpoint-stratified sampling. The fixed seed is `0x4853425f57424754`.
 It contains 3,072 daylight and 1,024 night rows across March and September
 2024 reference dates. It spans temperature, dew-point depression, wind,
 longitude, tropical latitude, pressure, radiation, and direct fraction without
-depending on network data or binary floating-point generation.
+depending on network data or binary floating-point generation. Recipe
+`generator-n-v2` rounds each longitude-adjusted UTC instant to its nearest exact
+hour so the generated workload directly satisfies the fixed `utc-hour` target
+configuration.
 
 ```sh
 uv run hsb data build generator-n .hsb/data/generator-n
@@ -116,6 +119,18 @@ rejection reasons. Upstream dataset and retrieval-client release versions are
 informational and are not pinned by validation.
 The manifest declares `data.csv` with artifact role `data` as the executable
 source for target projection.
+
+## Campaign input
+
+`hsb campaign start` accepts all four built-in bundle formats. It identifies the
+format from `manifest.json`, re-runs the corresponding verifier, and resolves
+the executable artifact from the declaration rather than a filename guess.
+Malformed, duplicate, absolute, traversing, symlinked, or missing executable
+artifact paths are rejected before a campaign directory is created.
+
+Generator N's declared `workload.csv` and local CSV's role-`data` artifact use
+the canonical generated projection. NASA POWER's `workload` declaration and
+ERA5's single role-`data` declaration select their realistic projections.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

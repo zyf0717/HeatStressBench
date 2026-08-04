@@ -29,7 +29,20 @@ def test_resource_index_is_complete() -> None:
         recipe = index()["targets"][target]
         payload = json.loads((ROOT / "src/heatstressbench/app/resources" / recipe).read_text())
         assert set(payload["configurations"].values()) <= configurations
-    assert all(load("configurations", item)[0]["format_version"] in {1, 2} for item in configurations)
+    assert all(
+        load("configurations", item)[0]["format_version"] in {1, 2} for item in configurations
+    )
+    generated = {
+        "generated-common",
+        "generated-liljegren-c",
+        "generated-pywbgt",
+        "generated-thermofeel",
+        "generated-heatstress-jl",
+    }
+    assert all(
+        load("configurations", item)[0]["source"] == {"schema_id": "hsb-wbgt-input-v1"}
+        for item in generated
+    )
 
 
 def test_framework_does_not_import_application() -> None:

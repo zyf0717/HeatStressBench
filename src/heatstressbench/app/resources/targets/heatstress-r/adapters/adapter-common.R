@@ -105,8 +105,7 @@ manifest <- sprintf(
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",
     "\"result_rows\":%d,\"results_sha256\":\"%s\",",
     "\"run_configuration_sha256\":\"%s\",",
-    "\"runtime\":\"R %s\",\"target_commit\":",
-    "\"4fe741fd6bdd15e556450283113069f62250e044\",",
+    "\"runtime\":\"R %s\",",
     "\"target_id\":\"heatstress-r\",\"target_version\":\"%s\"}\n"
   ),
   cycles,

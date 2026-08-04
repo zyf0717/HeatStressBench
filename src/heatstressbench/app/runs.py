@@ -308,7 +308,8 @@ def _execute_performance(inputs: dict[str, Path], workspace: Path) -> dict[str, 
     workload = stage_container_input(inputs["workload"], staged_inputs / "workload.csv")
     for target_id, target in targets.items():
         target["config"] = stage_container_input(
-            target["config"], staged_inputs / f"{target_id}.json"  # type: ignore[arg-type]
+            target["config"],
+            staged_inputs / f"{target_id}.json",  # type: ignore[arg-type]
         )
     target_ids = tuple(targets)
     progress_path = workspace / "performance-progress.json"

@@ -16,13 +16,13 @@ Run one focused module while developing:
 
 ```sh
 uv run pytest tests/test_comparison.py
-uv run pytest tests/test_cli.py -k evidence
+uv run pytest tests/test_campaigns.py
 ```
 
 The standard checks are offline and do not build or execute evaluated targets.
-Target installations and exploratory output belong under ignored `.hsb/`
-storage or the local container engine, never the trusted development
-environment.
+Raw acquisitions, normalized data, campaigns, transient work, and target
+installations belong under ignored `.hsb/` storage or the local container
+engine, never the trusted development environment.
 
 Keep `heatstressbench.framework` independent of `heatstressbench.app`. Add
 scientific behavior directly to the application at its lowest cohesive module;

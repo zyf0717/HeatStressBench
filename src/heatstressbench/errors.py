@@ -25,6 +25,10 @@ class RunError(HeatStressBenchError):
     """A run definition, state, or output is invalid."""
 
 
+class CampaignError(HeatStressBenchError):
+    """A campaign definition, state, execution, or output is invalid."""
+
+
 class GenerationError(DataError):
     """Deterministic generation failed."""
 

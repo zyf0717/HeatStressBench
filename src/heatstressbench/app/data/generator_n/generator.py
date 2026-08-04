@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from heatstressbench.errors import GenerationError
 
 SCHEMA_ID = "hsb-wbgt-input-v1"
-RECIPE_ID = "generator-n-v1"
+RECIPE_ID = "generator-n-v2"
 SEED = 0x4853425F57424754
 ROW_COUNT = 4_096
 DAYLIGHT_COUNT = 3_072
@@ -99,6 +99,14 @@ def _longitude_offset_seconds(longitude_microdegrees: int) -> int:
     return sign * ((abs(numerator) + 500_000) // 1_000_000)
 
 
+def _nearest_utc_hour(
+    base_date: date, local_solar_second: int, longitude_microdegrees: int
+) -> datetime:
+    utc_second = local_solar_second - _longitude_offset_seconds(longitude_microdegrees)
+    utc_hour = (utc_second + 1_800) // 3_600
+    return datetime.combine(base_date, time.min, tzinfo=UTC) + timedelta(hours=utc_hour)
+
+
 def _permutations(random: SplitMix64) -> dict[str, list[int]]:
     specifications = (
         ("phase", ROW_COUNT),
@@ -176,10 +184,7 @@ def generate_records() -> tuple[GeneratedRecord, ...]:
             direct_fraction = 0
             night_ordinal += 1
 
-        midnight_utc = datetime.combine(base_date, time.min, tzinfo=UTC)
-        timestamp = midnight_utc + timedelta(
-            seconds=local_solar_second - _longitude_offset_seconds(longitude)
-        )
+        timestamp = _nearest_utc_hour(base_date, local_solar_second, longitude)
         row = WorkloadRow(
             row_id=f"wbgt-row-{index + 1:08d}",
             air_temperature_micro_c=air,

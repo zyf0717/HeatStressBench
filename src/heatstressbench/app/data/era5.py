@@ -1211,10 +1211,7 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
         if key in source_keys:
             raise VerificationError("ERA5 region/grid/time identity is duplicated")
         source_keys.add(key)
-        values = {
-            field: _decimal_text(row[field], field)
-            for field in DATA_HEADER[6:24]
-        }
+        values = {field: _decimal_text(row[field], field) for field in DATA_HEADER[6:24]}
         if values["dew_point_c"] > values["air_temperature_c"] or values["pressure_hpa"] <= 0:
             raise VerificationError("ERA5 physical domain differs")
         if not Decimal(0) <= values["derived_relative_humidity_pct"] <= Decimal(100):

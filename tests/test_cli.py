@@ -3,84 +3,167 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from heatstressbench.app.cli import main
+import pytest
+
+from heatstressbench.app.cli import main, parser
+from heatstressbench.framework.execution import Measurement
 
 
 def _payload(capsys) -> dict[str, object]:
     return json.loads(capsys.readouterr().out)
 
 
-def test_default_evidence_and_no_evidence(tmp_path: Path, capsys) -> None:
-    evidence = tmp_path / "evidence"
+def test_data_operations_return_artifact_local_results(tmp_path: Path, capsys) -> None:
     bundle = tmp_path / "bundle"
-    assert (
-        main(["--evidence-root", str(evidence), "data", "build", "generator-n", str(bundle)]) == 0
-    )
+    assert main(["data", "build", "generator-n", str(bundle)]) == 0
     result = _payload(capsys)
-    assert str(result["record"]).startswith("record:data-build-")
-    assert list((evidence / "records").glob("data-build-*"))
+    assert result["exploratory"] is True
+    assert result["result"]["output"] == str(bundle)  # type: ignore[index]
+    assert (bundle / "manifest.json").is_file()
+    assert "record" not in result
 
-    second = tmp_path / "without-evidence"
-    unused = tmp_path / "unused"
+    assert main(["data", "verify", "generator-n", str(bundle)]) == 0
+    assert _payload(capsys)["result"]["row_count"] > 0  # type: ignore[index]
+
+
+def test_failed_operation_has_no_detached_record(tmp_path: Path, capsys) -> None:
+    assert main(["data", "verify", "generator-n", str(tmp_path / "missing")]) == 2
+    result = _payload(capsys)
+    assert result["type"] == "BundleError"
+    assert "record" not in result
+
+
+def test_removed_evidence_surface_is_rejected() -> None:
+    with pytest.raises(SystemExit):
+        parser().parse_args(["--evidence-root", "records", "info"])
+    with pytest.raises(SystemExit):
+        parser().parse_args(["evidence", "list"])
+    with pytest.raises(SystemExit):
+        parser().parse_args(["data", "build", "generator-n", "bundle", "--pin", "x"])
+
+
+def test_run_defaults_to_durable_root_and_uses_direct_input_binding(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    source = tmp_path / "input"
+    source.mkdir()
+    captured: dict[str, object] = {}
+
+    def fake_start(definition, inputs, workspace):
+        captured.update({"definition": definition, "inputs": inputs, "workspace": workspace})
+        return {"workspace": workspace}
+
+    monkeypatch.setattr("heatstressbench.app.cli.runs.start", fake_start)
     assert (
         main(
             [
-                "--evidence-root",
-                str(unused),
-                "data",
-                "build",
-                "generator-n",
-                str(second),
-                "--no-evidence",
+                "--work-root",
+                str(tmp_path / "work"),
+                "run",
+                "start",
+                "numeric-comparison",
+                "--input",
+                f"dataset={source}",
             ]
         )
         == 0
     )
-    assert "record" not in _payload(capsys)
-    assert not unused.exists()
+    _payload(capsys)
+    assert captured["inputs"] == {"dataset": source.resolve()}
+    assert Path(captured["workspace"]).parent == Path(".hsb/runs")  # type: ignore[arg-type]
 
 
-def test_failed_operation_records_failure(tmp_path: Path, capsys) -> None:
-    evidence = tmp_path / "evidence"
-    unavailable = tmp_path / "missing"
-    assert (
-        main(
-            [
-                "--evidence-root",
-                str(evidence),
-                "data",
-                "verify",
-                "generator-n",
-                str(unavailable),
-            ]
-        )
-        == 2
+@pytest.mark.parametrize(("returncode", "expected_exit"), [(0, 0), (2, 2)])
+def test_target_execution_check_always_cleans_workspace(
+    tmp_path: Path,
+    capsys,
+    monkeypatch,
+    returncode: int,
+    expected_exit: int,
+) -> None:
+    workload = tmp_path / "workload.csv"
+    workload.write_text(
+        "row_id,air_temperature_c,dew_point_c,wind_speed_m_s,solar_radiation_w_m2,"
+        "timestamp_utc,longitude_deg_east,latitude_deg_north,pressure_hpa,direct_fraction\n"
+        "row-1,30,20,2,500,2025-03-21T12:00:00Z,103,1,1010,0.8\n",
+        encoding="ascii",
     )
-    assert _payload(capsys)["type"] == "BundleError"
-    failed = list((evidence / "records").glob("data-verification-*"))
-    assert len(failed) == 1
-    record = json.loads((failed[0] / "record.json").read_text())
-    assert record["status"] == "failed" and record["failures"]
+    work_root = tmp_path / "work"
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.resolve_image_identity", lambda image: "sha256:" + "a" * 64
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.run_process",
+        lambda command, timeout, name: Measurement(1, returncode, False),
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.validate_wbgt_performance_output",
+        lambda *args: {"statuses": {"ok": 1}},
+    )
+
+    result = main(
+        [
+            "--work-root",
+            str(work_root),
+            "target",
+            "check",
+            "heatstress-r",
+            "--image",
+            "image",
+            "--workload",
+            str(workload),
+            "--configuration",
+            "generated-common",
+        ]
+    )
+
+    assert result == expected_exit
+    _payload(capsys)
+    assert not work_root.exists() or not any(work_root.iterdir())
 
 
-def test_pin_flag_implies_evidence(tmp_path: Path, capsys) -> None:
-    evidence = tmp_path / "evidence"
+def test_campaign_cli_resolves_images_before_start(tmp_path: Path, capsys, monkeypatch) -> None:
+    resolved = {"target": {"reference": "tag", "resolved_id": "sha256:" + "a" * 64}}
+    monkeypatch.setattr("heatstressbench.app.cli.campaigns.resolve_images", lambda values: resolved)
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.start",
+        lambda dataset, output, images, cycles, timeout: {
+            "cycles": cycles,
+            "dataset": str(dataset),
+            "images": images,
+            "output": str(output),
+            "timeout": timeout,
+        },
+    )
     assert (
         main(
             [
-                "--evidence-root",
-                str(evidence),
-                "data",
-                "build",
-                "generator-n",
-                str(tmp_path / "bundle"),
-                "--pin",
-                "generator",
+                "campaign",
+                "start",
+                str(tmp_path / "data"),
+                str(tmp_path / "campaign"),
+                "--image",
+                "target=tag",
+                "--cycles",
+                "2",
+                "--timeout",
+                "7",
             ]
         )
         == 0
     )
-    result = _payload(capsys)
-    assert (evidence / "pins/generator.json").is_file()
-    assert main(["--evidence-root", str(evidence), "evidence", "verify", "pin:generator"]) == 0
-    assert _payload(capsys)["root_record"] == str(result["record"]).removeprefix("record:")
+    result = _payload(capsys)["result"]
+    assert result["images"] == resolved  # type: ignore[index]
+
+
+@pytest.mark.parametrize("action", ["resume", "verify"])
+def test_campaign_cli_lifecycle_paths(tmp_path: Path, capsys, monkeypatch, action: str) -> None:
+    output = tmp_path / "campaign"
+    called: list[Path] = []
+    monkeypatch.setattr(
+        f"heatstressbench.app.cli.campaigns.{action}",
+        lambda path: called.append(path) or {"status": "succeeded"},
+    )
+    assert main(["campaign", action, str(output)]) == 0
+    assert _payload(capsys)["result"] == {"status": "succeeded"}
+    assert called == [output]

@@ -11,7 +11,7 @@ qualification claims.
 | ID | Upstream identity | Runtime | Acquisition |
 |---|---|---|---|
 | `heatstress` | HeatStress after v1.0.8.1, commit `f77a263` | R | `remotes::install_github` at exact commit |
-| `heatstress-r` | HeatStressR v2.2.0, commit `4fe741f` | R | `remotes::install_github` at exact commit |
+| `heatstress-r` | HeatStressR v2.2.1 | R | CRAN when exact version is present, otherwise zyf0717 r-universe |
 | `heatstress-jl` | HeatStress.jl v0.3.2 | Julia ≥1.10 | Julia General registry, exact version |
 | `liljegren-c` | Mirrored Liljegren C 1.1 blob at commit `cd672a8` | GNU89 C | Exact source-file SHA-256 |
 | `pywbgt` | pywbgt 3.0.7 | CPython 3.10–3.12 | `pip install pywbgt==3.0.7` |
@@ -60,6 +60,11 @@ inputs and resolve only harmonized cohorts supported across targets. The run
 result records effective control-value digests; it does not silently claim that
 non-equivalent configurations are identical.
 
+Generated configurations identify the canonical `hsb-wbgt-input-v1` schema,
+not Generator N lineage. Campaigns therefore reuse the same configurations for
+Generator N and mapped local CSV inputs while recording each dataset's own
+manifest and row map.
+
 ## Building images
 
 Package target example:
@@ -78,12 +83,15 @@ uv run hsb target prepare heatstress-jl \
   --image hsb/heatstress-jl:0.3.2-generated
 ```
 
-The R, Julia, and Python targets use their ecosystem package installers. Julia
-General and PyPI targets use package version as their sole upstream acceptance
-pin; repository commits in their capability or adapter metadata are descriptive
-and are not checked during preparation. The current R recipes each use one exact
-GitHub commit through `remotes`; no registry acquisition source is configured.
-Liljegren C alone requires a verified local source tree through `--source`.
+The R, Julia, and Python targets use their ecosystem package installers.
+HeatStressR, Julia General, and PyPI targets use package version as their sole
+upstream acceptance pin; repository commits in package-target capability or
+adapter metadata are descriptive and are not checked during preparation.
+HeatStressR resolves its exact version from CRAN first and then the zyf0717
+r-universe, with dependencies resolved from CRAN. Its build fails when neither
+current repository index exposes the pinned version. HeatStress still uses one
+exact GitHub commit through `remotes`. Liljegren C alone requires a verified
+local source tree through `--source`.
 Extra Docker build arguments use repeated `--build-arg NAME=VALUE` options.
 Runtime selections are informational; the resolved image ID is the authoritative
 identity of the built environment.
@@ -93,3 +101,6 @@ requires `BASE_IMAGE` and verifies only that image's upstream implementation
 label (package version or source revision).
 No runtime or dependency version is checked; the resulting image ID identifies
 the resolved derivative.
+
+`hsb campaign start` requires one prepared image per target and resolves every
+tag before creating campaign state. It never builds or updates target images.

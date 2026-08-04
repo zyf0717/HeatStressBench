@@ -1,84 +1,74 @@
 # Architecture
 
-HeatStressBench is deliberately a small application, not an extensible runtime.
-Its supported interface is the `hsb` CLI and its versioned file formats. Python
-imports are internal and are not a supported v1 API.
+HeatStressBench is a small application, not an extensible runtime. Its supported
+interface is the `hsb` CLI and its versioned file formats. Python imports are
+internal and are not a supported v1 API.
 
 ## Dependency boundary
 
-The package has two layers:
+- `heatstressbench.framework` implements domain-neutral canonical JSON,
+  SHA-256 identities, atomic writes, resumable state, process timing, and Docker
+  command construction.
+- `heatstressbench.app` implements resource lookup, providers, projections,
+  target recipes, campaigns, workflows, reporting, and the CLI.
 
-- `heatstressbench.framework` implements domain-neutral primitives: canonical
-  records, SHA-256 inventories, atomic writes, evidence closure/pinning,
-  resumable workspace state, subprocess timing, and Docker command construction.
-- `heatstressbench.app` implements the domain: resource lookup, data providers,
-  WBGT adapters and projections, comparison workflows, reporting, and the CLI.
-
-Dependencies point from `app` to `framework`; framework modules never import
-application modules. Tests enforce this boundary.
+Dependencies point from `app` to `framework`; tests prohibit the reverse.
+Definitions select explicit code paths and cannot register modules or plugins.
 
 ## Runtime data flow
 
-1. `app/resources/index.json` resolves a packaged ID to a JSON definition.
-   `path:<definition.json>` bypasses the index but uses the same validators.
-2. A data provider creates either a deterministic workload or a dataset bundle.
-   Bundles include immutable input identities, artifact digests, row counts,
-   provenance, and transformation records.
-3. A target recipe prepares a Docker image from one upstream implementation
-   identity plus a packaged adapter and informational runtime documentation.
-4. The adapter reads `/input/workload.csv` and `/input/run-config.json`, then
-   writes `results.csv` and `result-manifest.json` to `/output`.
-5. A workflow validates complete result transport before calculating numeric,
-   realistic, consequence, or performance summaries. Realistic workflows use
-   the bundle manifest to select NASA POWER's `workload` artifact or ERA5's
-   `data` artifact before producing target-specific projections.
-6. The CLI optionally copies terminal artifacts into an immutable evidence
-   record and links that record to the installed application snapshot and input
-   records.
+1. `app/resources/index.json` resolves packaged IDs; `path:<definition.json>`
+   uses the same validator for a local definition.
+2. A provider writes a normalized dataset bundle with a manifest, digests, row
+   counts, classification, and transformation metadata.
+3. A target recipe prepares an image from one upstream implementation identity,
+   a packaged adapter, and informational runtime documentation.
+4. A campaign validates the dataset manifest, resolves all image tags to
+   immutable IDs, copies configurations, and writes target workloads and source
+   maps.
+5. Each adapter reads read-only `/input/workload.csv` and
+   `/input/run-config.json`, then writes `results.csv` and
+   `result-manifest.json` to `/output`.
+6. `campaign.json` checkpoints every target transition and becomes the terminal
+   manifest. Separate workflows consume direct paths to campaign or other
+   result artifacts.
 
-Definitions are data, not executable extensions. They cannot name Python
-modules or register dispatch functions. The four workflows and four provider
-types are explicit mappings in application code, so accepting an arbitrary JSON
-file does not enable code loading.
-
-This data flow is compositional rather than a public campaign command. Operators
-prepare images, project inputs, and execute target checks separately; workflows
-consume result bundles and do not execute the six targets themselves.
+Generator N and local CSV use the canonical WBGT schema and the generated
+configuration family. Their projection deterministically renumbers rows and
+normalizes the fixed pressure/direct-fraction controls. Generator N emits exact
+UTC-hour timestamps required by that configuration family. NASA POWER and ERA5
+use their existing source-specific projections.
 
 ## Persistent state
-
-HeatStressBench uses no database or service. Default local state is:
 
 ```text
 .hsb/
   acquired/              raw remote acquisitions
-  cache/                 tool caches configured by the project
+  cache/                 project-configured tool caches
   data/                  normalized dataset bundles
-  evidence/
-    records/<id>/        immutable record.json plus copied artifacts
-    pins/<name>.json     immutable record-closure names
-  work/<run-id>/         resumable run state and intermediate artifacts
+  campaigns/<id>/        terminal or resumable campaign artifacts
+  runs/<run-id>/         durable generic workflow state and results
+  work/                  automatically cleaned transient target staging
 ```
 
-Run workspaces contain `state.json`, optional workflow-specific progress, and
-`artifacts/result.json` after success. The evidence store copies artifacts; it
-does not refer to mutable workspace files in place.
+Dataset, result, workflow, and campaign metadata remain beside the artifacts
+they describe. There is no generic evidence database or pin namespace.
 
 ## File-format invariants
 
-Canonical application JSON is ASCII, key-sorted, compact, newline-terminated,
-and rejects floating-point values. Scientific decimal values are serialized as
-decimal strings where exact representation matters. Artifact manifests use
-SHA-256, safe relative paths, and closed inventories: undeclared top-level files
-cause dataset verification to fail.
+Identity-bearing application JSON is canonical: key-sorted, compact,
+newline-terminated, and free of floating-point values. Scientific decimals are
+strings where exact representation matters. Artifact declarations use safe
+relative paths and SHA-256. Dataset and campaign verifiers reject undeclared,
+missing, escaping, duplicate, or symlinked executable artifacts as applicable.
 
-Result rows are ordered by `(cycle_ordinal, row_ordinal)` and identified by
-`(cycle_ordinal, row_id)`. Comparison joins preserve missing and non-success
-statuses rather than dropping or imputing rows.
+Campaign inventory is closed over every owned file except `campaign.json`
+itself. Resume trusts recorded immutable image IDs and copied inputs, preserves
+successful targets, and retries pending, interrupted, or failed targets.
 
 ## Deliberate exclusions
 
-There is no study layer, task graph, repository validator, target lifecycle
-state machine, runtime plugin discovery, compatibility command surface, remote
-evidence service, or repository-history provenance. These exclusions keep the
-scientific transformations visible and the execution boundary auditable.
+There is no task graph, runtime plugin discovery, compatibility command layer,
+remote provenance service, repository-history provenance, certification state,
+or supported Python API. Campaigns execute sequentially and do not build images
+or automatically run pairwise analyses.

@@ -85,10 +85,8 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> None:
 
 def _implementation_identity(recipe: dict[str, object]) -> tuple[str, str]:
     revision = recipe["revision"]
-    acquisition = recipe["acquisition"]
     assert isinstance(revision, dict)
-    assert isinstance(acquisition, dict)
-    if acquisition.get("mode") in {"julia-general-exact-version", "pypi-exact-version"}:
+    if set(revision) == {"version"}:
         label = "org.opencontainers.image.version"
         value = revision.get("version")
     else:

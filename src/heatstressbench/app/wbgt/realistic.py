@@ -72,6 +72,12 @@ class GriddedProjectionMapRow:
 
 
 @dataclass(frozen=True, slots=True)
+class CanonicalProjectionMapRow:
+    projected_row_id: str
+    source_row_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class VerifiedProjectionMaps:
     rows: tuple[ProjectionMapRow, ...]
     sha256_by_target: dict[str, str]
@@ -90,6 +96,45 @@ class VerifiedEffectiveControls:
 
 def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def project_canonical_workload(
+    source: Path, output: Path, row_map: Path, target_id: str
+) -> RealisticProjection:
+    """Project canonical rows into the fixed generated comparison configuration."""
+
+    if target_id not in TARGETS:
+        raise RunError(f"unknown canonical target: {target_id}")
+    try:
+        with source.open(encoding="ascii", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if tuple(reader.fieldnames or ()) != BASE_HEADER:
+                raise RunError("canonical source workload header differs")
+            rows = list(reader)
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise RunError("canonical source workload is malformed") from error
+    if not rows or any(not row.get("row_id") for row in rows):
+        raise RunError("canonical source workload is empty or malformed")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    row_map.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        output.open("w", encoding="ascii", newline="") as target_stream,
+        row_map.open("w", encoding="ascii", newline="") as map_stream,
+    ):
+        target_stream.write(",".join(BASE_HEADER) + "\n")
+        map_stream.write("projected_row_id,source_row_id\n")
+        for ordinal, row in enumerate(rows, start=1):
+            projected_id = f"wbgt-row-{ordinal:08d}"
+            projected = dict(row)
+            projected.update(
+                {"row_id": projected_id, "pressure_hpa": "1010", "direct_fraction": "0.8"}
+            )
+            target_stream.write(",".join(projected[field] for field in BASE_HEADER) + "\n")
+            map_stream.write(f"{projected_id},{row['row_id']}\n")
+    output.chmod(0o444)
+    row_map.chmod(0o444)
+    return RealisticProjection(target_id, len(rows), _digest(output), _digest(row_map))
 
 
 def project_realistic_workload(
@@ -258,6 +303,33 @@ def project_gridded_realistic_workload(
     output.chmod(0o444)
     row_map.chmod(0o444)
     return RealisticProjection(target_id, len(rows), _digest(output), _digest(row_map))
+
+
+def validate_canonical_projection_maps(
+    paths: dict[str, Path],
+) -> tuple[CanonicalProjectionMapRow, ...]:
+    """Require canonical projections to preserve one ordered source identity."""
+
+    if set(paths) != set(TARGETS):
+        raise RunError("canonical projection map target set differs")
+    canonical: tuple[CanonicalProjectionMapRow, ...] | None = None
+    for target in TARGETS:
+        try:
+            with paths[target].open(encoding="ascii", newline="") as stream:
+                reader = csv.DictReader(stream)
+                if reader.fieldnames != ["projected_row_id", "source_row_id"]:
+                    raise RunError(f"canonical projection map header differs: {target}")
+                rows = tuple(CanonicalProjectionMapRow(**row) for row in reader)
+        except (OSError, UnicodeDecodeError, csv.Error, TypeError) as error:
+            raise RunError(f"canonical projection map is malformed: {target}") from error
+        if not rows or len({row.projected_row_id for row in rows}) != len(rows):
+            raise RunError(f"canonical projection map identities differ: {target}")
+        if canonical is None:
+            canonical = rows
+        elif rows != canonical:
+            raise RunError(f"canonical projection map identities differ: {target}")
+    assert canonical is not None
+    return canonical
 
 
 def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedProjectionMaps:

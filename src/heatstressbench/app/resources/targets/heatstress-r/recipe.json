@@ -1,15 +1,18 @@
 {
   "acquisition": {
-    "mode": "r-github-exact-commit",
+    "mode": "r-repositories-exact-version",
     "package": "HeatStressR",
-    "repository": "zyf0717/HeatStressR",
+    "repositories": [
+      "https://cloud.r-project.org",
+      "https://zyf0717.r-universe.dev"
+    ],
     "retention": "local-work-only",
-    "url": "https://github.com/zyf0717/HeatStressR"
+    "url": "https://zyf0717.r-universe.dev/HeatStressR"
   },
   "citations": [
     {
       "title": "HeatStressR",
-      "url": "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/DESCRIPTION"
+      "url": "https://zyf0717.r-universe.dev/HeatStressR"
     },
     {
       "doi": "10.1080/15459620802310770",
@@ -32,8 +35,7 @@
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [
-      "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/inst/doc/liljegren-inputs.md",
-      "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/man/wbgt.Liljegren.Rd"
+      "https://zyf0717.r-universe.dev/HeatStressR/doc/manual.html#wbgt.Liljegren"
     ]
   },
   "repository": {
@@ -41,7 +43,7 @@
     "owner": "Yifei Zheng"
   },
   "revision": {
-    "commit": "4fe741fd6bdd15e556450283113069f62250e044"
+    "version": "2.2.1"
   },
   "runtime": {
     "compatibility": "r >=3.4.0",

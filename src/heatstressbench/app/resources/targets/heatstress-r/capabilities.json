@@ -74,6 +74,6 @@
   },
   "mapping_revision": "heatstress-r-wbgt-legacy-common-v1",
   "operation_id": "liljegren-outdoor-wbgt-v1",
-  "target_commit": "4fe741fd6bdd15e556450283113069f62250e044",
-  "target_id": "heatstress-r"
+  "target_id": "heatstress-r",
+  "target_version": "2.2.1"
 }

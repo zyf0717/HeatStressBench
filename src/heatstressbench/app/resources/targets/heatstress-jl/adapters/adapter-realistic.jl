@@ -32,13 +32,13 @@ isdir(output_dir) || fail("output directory does not exist")
 image_id = get(ENV, "HSB_IMAGE_ID", "")
 occursin(r"^sha256:[0-9a-f]{64}$", image_id) || fail("image identity differs")
 config_content = read(config_path)
+config_digest = bytes2hex(sha256(config_content))
 config_text = String(config_content)
 occursin("\"format_version\":2", config_text) || fail("run configuration is malformed")
 occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_text) ||
     fail("run configuration operation differs")
 occursin("\"target_id\":\"heatstress-jl\"", config_text) ||
     fail("run configuration does not support heatstress-jl")
-config_digest = bytes2hex(sha256(config_content))
 
 lines = readlines(input_path)
 !isempty(lines) && split(lines[1], ",") == EXPECTED_HEADER || fail("input header differs")
