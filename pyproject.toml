@@ -22,6 +22,7 @@ era5 = [
 
 [project.scripts]
 hsb = "heatstressbench.app.cli:main"
+hsb-era5-download = "heatstressbench.app.data.era5_global:main"
 
 [dependency-groups]
 dev = [

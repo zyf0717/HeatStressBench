@@ -120,6 +120,23 @@ informational and are not pinned by validation.
 The manifest declares `data.csv` with artifact role `data` as the executable
 source for target projection.
 
+### Global ERA5 acquisition
+
+The optional `hsb-era5-download` utility acquires one full global year of the
+ERA5 single-level fields required by the WBGT workflow. It writes one static
+land-mask response plus monthly instantaneous and accumulated-radiation NetCDF
+responses. Remote job IDs, request identities, checksums, validation metadata,
+and progress are checkpointed so rerunning the same command resumes safely.
+
+```sh
+uv run --extra era5 hsb-era5-download 2025 \
+  /shared/datasets/era5-single-levels/2025-global-0.25
+```
+
+The utility submits at most five asynchronous CDS jobs by default; use
+`--max-active-jobs` to select a value from 1 through 10. The raw responses cover
+the complete 0.25° grid. Land-only selection remains a later local operation.
+
 ## Campaign input
 
 `hsb campaign start` accepts all four built-in bundle formats. It identifies the

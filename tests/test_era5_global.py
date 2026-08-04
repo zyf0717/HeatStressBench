@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from heatstressbench.app.data.era5_global import (
+    Era5DownloadRequest,
+    acquire_global_era5,
+    acquisition_requests,
+    expected_times,
+)
+
+
+def test_requests_cover_full_common_and_leap_years() -> None:
+    common = acquisition_requests(2025)
+    leap = acquisition_requests(2024)
+    assert len(common) == len(leap) == 25
+    assert common[0].path == "raw/static/land-sea-mask.nc"
+    assert common[1].path == "raw/2025/01/instantaneous.nc"
+    assert common[-1].path == "raw/2025/12/accumulated.nc"
+    assert "area" not in common[1].payload
+    assert sum(len(expected_times(2025, request)) for request in common[1::2]) == 8760
+    assert sum(len(expected_times(2024, request)) for request in leap[1::2]) == 8784
+    assert len(common[3].payload["day"]) == 28  # type: ignore[arg-type]
+    assert len(leap[3].payload["day"]) == 29  # type: ignore[arg-type]
+
+
+class _Remote:
+    error = None
+
+    def __init__(self, client: _Client, request_id: str, status: str) -> None:
+        self.client = client
+        self.request_id = request_id
+        self.status = status
+
+    def download(self, target: str) -> str:
+        Path(target).write_bytes(self.request_id.encode("ascii"))
+        self.client.outstanding.remove(self.request_id)
+        return target
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.counter = 0
+        self.maximum_outstanding = 0
+        self.outstanding: set[str] = set()
+
+    def submit(self, _collection_id: str, _request: dict[str, object]) -> _Remote:
+        self.counter += 1
+        request_id = f"request-{self.counter:02d}"
+        self.outstanding.add(request_id)
+        self.maximum_outstanding = max(self.maximum_outstanding, len(self.outstanding))
+        return _Remote(self, request_id, "accepted")
+
+    def get_remote(self, request_id: str) -> _Remote:
+        assert request_id in self.outstanding
+        return _Remote(self, request_id, "successful")
+
+
+def _validate(path: Path, _year: int, request: Era5DownloadRequest) -> dict[str, object]:
+    assert path.is_file()
+    return {"group": request.group}
+
+
+def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> None:
+    client = _Client()
+    sleeps: list[float] = []
+    result = acquire_global_era5(
+        2025,
+        tmp_path,
+        maximum_active_jobs=2,
+        poll_seconds=0,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=client,
+        validator=_validate,
+        sleeper=sleeps.append,
+    )
+    assert result.request_count == 25
+    assert client.counter == 25
+    assert client.maximum_outstanding == 2
+    assert sleeps
+    progress = json.loads((tmp_path / "acquisition-progress.json").read_text())
+    acquisition = json.loads((tmp_path / "acquisition.json").read_text())
+    assert progress["status"] == "completed"
+    assert progress["jobs"] == {}
+    assert len(progress["artifacts"]) == 25
+    assert acquisition["request_count"] == 25
+
+    progress.pop("year")
+    (tmp_path / "acquisition-progress.json").write_text(json.dumps(progress), encoding="utf-8")
+    resumed_client = _Client()
+    resumed = acquire_global_era5(
+        2025,
+        tmp_path,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=resumed_client,
+        validator=_validate,
+        sleeper=lambda _: None,
+    )
+    assert resumed.total_bytes == result.total_bytes
+    assert resumed_client.counter == 0
