@@ -105,21 +105,14 @@ acquisition:
 uv sync --locked --extra era5
 uv run hsb data acquire era5-land-2025-pilot .hsb/acquired/era5-pilot
 uv run hsb data build era5-land-2025-pilot .hsb/data/era5-pilot \
-  --source .hsb/acquired/era5-pilot \
-  --source-notes source-notes.json \
-  --land ne_10m_land.shp \
-  --minor-islands ne_10m_minor_islands.shp \
-  --coastline ne_10m_coastline.shp
+  --source .hsb/acquired/era5-pilot
 uv run hsb data verify era5-land-2025-pilot .hsb/data/era5-pilot
 ```
 
-The Natural Earth inputs are required quality-control identities; vector
-classification does not replace the ERA5 land-sea-mask primary selection.
-Build records grid selection, coastline QC, row digests, transformation,
-provenance, and explicit rejection reasons. Upstream dataset and retrieval-client
-release versions are informational and are not pinned by validation.
-The reference inputs were Natural Earth Land 5.1.1, Minor Islands 4.1.0, and
-Coastline 4.1.0; compatible replacements are accepted and bound by file digest.
+Land cells are selected directly from ERA5's `land_sea_mask > 0.5`. Build records
+grid selection, row digests, transformation metadata, source context, and explicit
+rejection reasons. Upstream dataset and retrieval-client release versions are
+informational and are not pinned by validation.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

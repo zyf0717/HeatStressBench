@@ -39,6 +39,7 @@ from heatstressbench.framework.execution import (
     container_command,
     cyclic_orders,
     run_process,
+    stage_container_input,
 )
 from heatstressbench.framework.records import (
     atomic_write,
@@ -266,6 +267,12 @@ def _execute_performance(inputs: dict[str, Path], workspace: Path) -> dict[str, 
         if not config.is_relative_to(plan_root) or not config.is_file():
             raise RunError(f"performance configuration is unavailable: {target_id}")
         targets[target_id] = {"config": config, "image": image}
+    staged_inputs = workspace / "container-inputs"
+    workload = stage_container_input(inputs["workload"], staged_inputs / "workload.csv")
+    for target_id, target in targets.items():
+        target["config"] = stage_container_input(
+            target["config"], staged_inputs / f"{target_id}.json"  # type: ignore[arg-type]
+        )
     target_ids = tuple(targets)
     progress_path = workspace / "performance-progress.json"
     progress = read_object(progress_path) if progress_path.is_file() else {"records": {}}
@@ -288,7 +295,7 @@ def _execute_performance(inputs: dict[str, Path], workspace: Path) -> dict[str, 
         measurement = run_process(
             container_command(
                 image=str(target["image"]),
-                workload=inputs["workload"],
+                workload=workload,
                 output=output,
                 run_config=target["config"],  # type: ignore[arg-type]
                 cycles=cycles,

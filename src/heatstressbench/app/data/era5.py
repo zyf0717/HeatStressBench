@@ -81,8 +81,6 @@ DATA_HEADER = (
     "longitude_deg_east",
     "latitude_deg_north",
     "land_fraction",
-    "vector_land_class",
-    "land_mask_agreement",
     "air_temperature_c",
     "dew_point_c",
     "derived_relative_humidity_pct",
@@ -107,8 +105,6 @@ GRID_HEADER = (
     "longitude_deg_east",
     "land_fraction",
     "era5_land",
-    "vector_land",
-    "land_mask_agreement",
 )
 SELECTION_HEADER = (
     "region_id",
@@ -116,15 +112,6 @@ SELECTION_HEADER = (
     "land_fraction",
     "selection_status",
     "selection_reason",
-)
-COASTLINE_HEADER = (
-    "region_id",
-    "grid_cell_id",
-    "vector_land_class",
-    "land_mask_agreement",
-    "land_geometry_source",
-    "minor_islands_geometry_source",
-    "coastline_geometry_source",
 )
 REJECTION_HEADER = (
     "row_id",
@@ -142,7 +129,6 @@ RADIATION_STATUSES = {
     "low-ghi-zero-direct",
     "combined-adjustment",
 }
-VECTOR_LAND_CLASSES = {"land", "water"}
 REJECTION_CODES = {
     "missing-source-value",
     "non-finite-source-value",
@@ -237,10 +223,6 @@ def _expected_profile() -> dict[str, object]:
             "accumulated": list(VARIABLES["accumulated"]),
             "instantaneous": list(VARIABLES["instantaneous"]),
             "invariant": ["land_sea_mask"],
-        },
-        "vector_qc": {
-            "natural_earth_scale": "1:10m",
-            "primary_filter": False,
         },
         "year": "2025",
     }
@@ -723,59 +705,6 @@ def coordinate_token(latitude: float, longitude: float) -> str:
     return f"{'n' if lat_int >= 0 else 's'}{abs(lat_int):06d}-{'e' if lon_int >= 0 else 'w'}{abs(lon_int):07d}"
 
 
-def land_mask_agreement(era5_land: bool, vector_land: bool) -> str:
-    if era5_land and vector_land:
-        return "both-land"
-    if era5_land:
-        return "era5-only-land"
-    if vector_land:
-        return "vector-only-land"
-    return "both-water"
-
-
-def _shapefile_inventory(path: Path) -> list[dict[str, object]]:
-    inventory: list[dict[str, object]] = []
-    for suffix in (".shp", ".shx", ".dbf", ".prj", ".cpg"):
-        item = path.with_suffix(suffix)
-        if item.is_file():
-            inventory.append(
-                {
-                    "bytes": item.stat().st_size,
-                    "name": item.name,
-                    "sha256": sha256_file(item),
-                }
-            )
-    if {
-        item["name"] for item in inventory if str(item["name"]).endswith((".shp", ".shx", ".dbf"))
-    } != {path.with_suffix(suffix).name for suffix in (".shp", ".shx", ".dbf")}:
-        raise BundleError(f"Natural Earth shapefile sidecars are incomplete: {path}")
-    return inventory
-
-
-def _vector_classifier(land_path: Path, minor_path: Path) -> Callable[[float, float], bool]:
-    try:
-        import shapefile
-        from shapely.geometry import Point, shape
-        from shapely.ops import unary_union
-        from shapely.prepared import prep
-    except ImportError as error:
-        raise BundleError("Natural Earth QC requires the 'era5' optional dependency") from error
-
-    def polygons(path: Path) -> list[object]:
-        try:
-            reader = shapefile.Reader(str(path))
-            records = [shape(item.__geo_interface__) for item in reader.shapes()]
-            reader.close()
-        except Exception as error:
-            raise BundleError(f"Natural Earth shapefile is malformed: {path}") from error
-        if not records:
-            raise BundleError(f"Natural Earth shapefile is empty: {path}")
-        return records
-
-    combined = prep(unary_union([*polygons(land_path), *polygons(minor_path)]))
-    return lambda latitude, longitude: bool(combined.covers(Point(longitude, latitude)))
-
-
 def derived_relative_humidity(air_temperature_c: float, dew_point_c: float) -> float:
     if not math.isfinite(air_temperature_c) or not math.isfinite(dew_point_c):
         raise RowRejection("non-finite-source-value")
@@ -874,13 +803,6 @@ def _source_revision() -> str:
     )
 
 
-def _rights_record(path: Path) -> tuple[dict[str, object], bytes]:
-    record, content = _load_canonical_record(path, "ERA5 rights record")
-    if record.get("format_version") != 1:
-        raise BundleError("ERA5 source notes format differs")
-    return record, content
-
-
 def _artifact(path: Path, role: str) -> dict[str, str]:
     return {"path": path.name, "role": role, "sha256": sha256_file(path)}
 
@@ -888,10 +810,6 @@ def _artifact(path: Path, role: str) -> dict[str, str]:
 def build_era5_bundle(
     source: Path,
     profile_path: Path,
-    rights_path: Path,
-    land_shapefile: Path,
-    minor_islands_shapefile: Path,
-    coastline_shapefile: Path,
     output: Path,
     *,
     creation_revision: str | None = None,
@@ -900,17 +818,6 @@ def build_era5_bundle(
 
     profile = load_source_profile(profile_path)
     acquisition, acquisition_bytes = verify_acquisition(source, profile)
-    rights, rights_bytes = _rights_record(rights_path)
-    vector_paths = {
-        "land": land_shapefile.resolve(),
-        "minor_islands": minor_islands_shapefile.resolve(),
-        "coastline": coastline_shapefile.resolve(),
-    }
-    vector_inventory = {name: _shapefile_inventory(path) for name, path in vector_paths.items()}
-    recorded_vectors = rights.get("vector_files")
-    if recorded_vectors is not None and recorded_vectors != vector_inventory:
-        raise BundleError("Natural Earth file identities differ from source notes")
-    classify_vector = _vector_classifier(vector_paths["land"], vector_paths["minor_islands"])
     output = output.resolve()
     if output.exists() or output.is_symlink():
         raise BundleError(f"ERA5 bundle output already exists: {output}")
@@ -944,7 +851,6 @@ def build_era5_bundle(
 
         grid_rows: list[tuple[str, ...]] = []
         selection_rows: list[tuple[str, ...]] = []
-        coastline_rows: list[tuple[str, ...]] = []
         data_rows: list[tuple[str, ...]] = []
         rejection_rows: list[tuple[str, ...]] = []
         included_by_region: dict[str, int] = {}
@@ -964,8 +870,6 @@ def build_era5_bundle(
                     if not 0 <= land_fraction <= 1:
                         raise BundleError(f"ERA5 land fraction differs: {region_id}")
                     era5_land = land_fraction > 0.5
-                    vector_land = classify_vector(float(lat), float(lon))
-                    agreement = land_mask_agreement(era5_land, vector_land)
                     token = coordinate_token(float(lat), float(lon))
                     grid_cell_id = f"{region_id}-{token}"
                     fraction_text = _fixed(land_fraction, 6)
@@ -977,8 +881,6 @@ def build_era5_bundle(
                             _fixed(float(lon), 4),
                             fraction_text,
                             "true" if era5_land else "false",
-                            "true" if vector_land else "false",
-                            agreement,
                         )
                     )
                     selection_rows.append(
@@ -988,17 +890,6 @@ def build_era5_bundle(
                             fraction_text,
                             "included" if era5_land else "excluded",
                             "era5-land-mask-gt-0.5" if era5_land else "era5-land-mask-le-0.5",
-                        )
-                    )
-                    coastline_rows.append(
-                        (
-                            region_id,
-                            grid_cell_id,
-                            "land" if vector_land else "water",
-                            agreement,
-                            "natural-earth-10m-land",
-                            "natural-earth-10m-minor-islands",
-                            "natural-earth-10m-coastline",
                         )
                     )
                     if not era5_land:
@@ -1061,8 +952,6 @@ def build_era5_bundle(
                                 _fixed(float(lon), 4),
                                 _fixed(float(lat), 4),
                                 fraction_text,
-                                "land" if vector_land else "water",
-                                agreement,
                                 _fixed(air, 6),
                                 _fixed(dew, 6),
                                 _fixed(rh, 6),
@@ -1087,7 +976,6 @@ def build_era5_bundle(
         rejection_rows.sort(key=lambda row: row[0])
         grid_rows.sort(key=lambda row: (row[0], row[1]))
         selection_rows.sort(key=lambda row: (row[0], row[1]))
-        coastline_rows.sort(key=lambda row: (row[0], row[1]))
         if not data_rows:
             raise BundleError("ERA5 pilot produced no accepted rows")
 
@@ -1096,7 +984,6 @@ def build_era5_bundle(
             ("data", "data.csv", DATA_HEADER, data_rows),
             ("grid", "grid.csv", GRID_HEADER, grid_rows),
             ("selection", "selection.csv", SELECTION_HEADER, selection_rows),
-            ("coastline-qc", "coastline-qc.csv", COASTLINE_HEADER, coastline_rows),
         ):
             path = temporary / filename
             path.write_bytes(_csv_bytes(header, rows))
@@ -1137,7 +1024,6 @@ def build_era5_bundle(
                 "relative_humidity": "magnus-17.67-243.5-v1",
                 "row_order": "lexicographic-row-id-v1",
                 "time": "validity-end-preceding-hour-midpoint-v1",
-                "vector_qc": "natural-earth-covers-point-secondary-only-v1",
                 "wind": "hypot-u10-v10-v1",
             },
             "rejection_counts": rejection_counts,
@@ -1160,7 +1046,6 @@ def build_era5_bundle(
                 "source_radiation": "J m-2 accumulated over preceding hour",
                 "wind": "m s-1",
             },
-            "vector_inventory": vector_inventory,
         }
         transformation_path = temporary / "transformation.json"
         transformation_path.write_bytes(canonical_json_bytes(transformation))
@@ -1172,15 +1057,10 @@ def build_era5_bundle(
             "dataset": DATASET_ID,
             "doi": "10.24381/cds.adbb2d47",
             "format_version": 1,
-            "natural_earth": {
-                "primary_filter": False,
-                "vector_inventory": vector_inventory,
-            },
             "profile_id": PROFILE_ID,
             "profile_sha256": profile.sha256,
             "raw_artifacts": acquisition["artifacts"],
             "retrieval_client": acquisition["retrieval_client"],
-            "rights_sha256": sha256_hex(rights_bytes),
         }
         provenance_path = temporary / "provenance.json"
         provenance_path.write_bytes(canonical_json_bytes(provenance))
@@ -1189,10 +1069,8 @@ def build_era5_bundle(
             "acquisition_sha256": sha256_hex(acquisition_bytes),
             "profile_sha256": profile.sha256,
             "raw_artifacts": [record["sha256"] for record in acquisition["artifacts"]],  # type: ignore[index]
-            "rights_sha256": sha256_hex(rights_bytes),
             "source_revision": revision,
             "transformation_sha256": sha256_file(transformation_path),
-            "vector_inventory": vector_inventory,
         }
         bundle_id = f"sha256:{sha256_hex(canonical_json_bytes(identity))}"
         artifacts = [_artifact(path, role) for role, path in sorted(artifact_paths.items())]
@@ -1263,7 +1141,6 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
         "data",
         "grid",
         "selection",
-        "coastline-qc",
         "row-digests",
         "provenance",
         "transformation",
@@ -1273,22 +1150,19 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
         raise VerificationError("ERA5 dataset artifact roles differ")
     grid, _ = _read_csv(bundle.artifacts["grid"], GRID_HEADER)
     selection, _ = _read_csv(bundle.artifacts["selection"], SELECTION_HEADER)
-    coastline, _ = _read_csv(bundle.artifacts["coastline-qc"], COASTLINE_HEADER)
     data, data_lines = _read_csv(bundle.artifacts["data"], DATA_HEADER)
     digests, _ = _read_csv(bundle.artifacts["row-digests"], ROW_DIGEST_HEADER)
     rejections: list[dict[str, str]] = []
     if "rejections" in bundle.artifacts:
         rejections, _ = _read_csv(bundle.artifacts["rejections"], REJECTION_HEADER)
-    if len(grid) != 243 or len(selection) != 243 or len(coastline) != 243:
+    if len(grid) != 243 or len(selection) != 243:
         raise VerificationError("ERA5 grid ledger coverage differs")
     grid_ids = [row["grid_cell_id"] for row in grid]
-    grid_by_id = {row["grid_cell_id"]: row for row in grid}
     grid_order = [(row["region_id"], row["grid_cell_id"]) for row in grid]
     if len(set(grid_ids)) != 243 or grid_order != sorted(grid_order):
         raise VerificationError("ERA5 grid identities are duplicated or reordered")
     selection_by_id = {row["grid_cell_id"]: row for row in selection}
-    coastline_by_id = {row["grid_cell_id"]: row for row in coastline}
-    if set(selection_by_id) != set(grid_ids) or set(coastline_by_id) != set(grid_ids):
+    if set(selection_by_id) != set(grid_ids):
         raise VerificationError("ERA5 selection coverage differs")
     included: set[str] = set()
     for row in grid:
@@ -1298,21 +1172,6 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
             raise VerificationError("ERA5 land fraction is outside [0,1]")
         if row["era5_land"] != ("true" if expected_land else "false"):
             raise VerificationError("ERA5 land mask classification differs")
-        if row["land_mask_agreement"] not in {
-            "both-land",
-            "era5-only-land",
-            "vector-only-land",
-            "both-water",
-        }:
-            raise VerificationError("ERA5 vector QC class differs")
-        vector_class = "land" if row["vector_land"] == "true" else "water"
-        coastline_row = coastline_by_id[row["grid_cell_id"]]
-        if (
-            row["vector_land"] not in {"true", "false"}
-            or coastline_row["vector_land_class"] != vector_class
-            or coastline_row["land_mask_agreement"] != row["land_mask_agreement"]
-        ):
-            raise VerificationError("ERA5 vector QC ledger differs")
         selected = selection_by_id[row["grid_cell_id"]]
         expected_status = "included" if expected_land else "excluded"
         expected_reason = "era5-land-mask-gt-0.5" if expected_land else "era5-land-mask-le-0.5"
@@ -1340,13 +1199,6 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
     for row in data:
         if row["grid_cell_id"] not in included:
             raise VerificationError("ERA5 accepted row belongs to an excluded grid cell")
-        grid_row = grid_by_id[row["grid_cell_id"]]
-        expected_vector_class = "land" if grid_row["vector_land"] == "true" else "water"
-        if (
-            row["vector_land_class"] != expected_vector_class
-            or row["land_mask_agreement"] != grid_row["land_mask_agreement"]
-        ):
-            raise VerificationError("ERA5 accepted row vector QC differs")
         try:
             start = datetime.strptime(row["interval_start_utc"], "%Y-%m-%dT%H:%M:%SZ")
             end = datetime.strptime(row["interval_end_utc"], "%Y-%m-%dT%H:%M:%SZ")
@@ -1361,8 +1213,7 @@ def verify_era5_bundle(root: Path) -> DatasetBundle:
         source_keys.add(key)
         values = {
             field: _decimal_text(row[field], field)
-            for field in DATA_HEADER[6:26]
-            if field not in {"vector_land_class", "land_mask_agreement"}
+            for field in DATA_HEADER[6:24]
         }
         if values["dew_point_c"] > values["air_temperature_c"] or values["pressure_hpa"] <= 0:
             raise VerificationError("ERA5 physical domain differs")

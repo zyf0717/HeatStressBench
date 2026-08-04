@@ -2,6 +2,8 @@ ARG BASE_IMAGE=scratch
 FROM ${BASE_IMAGE}
 
 USER root
-COPY adapter-era5.jl /opt/adapter.jl
-RUN chmod 0555 /opt/adapter.jl && chmod a-w /opt
+COPY adapter-era5.jl realistic_status.jl /opt/
+RUN mv /opt/adapter-era5.jl /opt/adapter.jl \
+    && chmod 0555 /opt/adapter.jl /opt/realistic_status.jl \
+    && chmod a-w /opt
 USER 65532:65532

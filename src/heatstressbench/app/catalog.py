@@ -66,7 +66,8 @@ def load(group: str, reference: str) -> tuple[dict[str, Any], Path, str]:
         path = packaged_path(group, reference)
         source = reference
     value = read_object(path)
-    if value.get("format_version") != 1:
+    supported_versions = {1, 2} if group == "configurations" else {1}
+    if value.get("format_version") not in supported_versions:
         raise RecordError(f"definition format is unsupported: {source}")
     return value, path, sha256_file(path)
 

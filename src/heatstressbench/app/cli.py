@@ -32,7 +32,12 @@ from heatstressbench.app.targets import prepare as prepare_target
 from heatstressbench.app.wbgt.performance import validate_wbgt_performance_output
 from heatstressbench.errors import HeatStressBenchError, RecordError
 from heatstressbench.framework.evidence import EvidenceStore
-from heatstressbench.framework.execution import container_command, run_process
+from heatstressbench.framework.execution import (
+    container_command,
+    resolve_image_identity,
+    run_process,
+    stage_container_input,
+)
 from heatstressbench.framework.records import file_inventory, read_object, sha256_file
 
 
@@ -207,21 +212,9 @@ def _data(args: argparse.Namespace) -> object:
                     source, Path(args.source_notes) if args.source_notes else None, bundle
                 )
             elif provider == "era5":
-                required = (args.source_notes, args.land, args.minor_islands, args.coastline)
-                if source is None or not all(required):
-                    raise RecordError(
-                        "ERA5 build requires --source, --source-notes, --land, "
-                        "--minor-islands, and --coastline"
-                    )
-                result = build_era5_bundle(
-                    source,
-                    profile_path,
-                    Path(args.source_notes),
-                    Path(args.land),
-                    Path(args.minor_islands),
-                    Path(args.coastline),
-                    bundle,
-                )
+                if source is None:
+                    raise RecordError("ERA5 build requires --source")
+                result = build_era5_bundle(source, profile_path, bundle)
             else:
                 raise RecordError(f"unknown data profile: {profile}")
             return result, {"bundle": bundle}
@@ -239,10 +232,7 @@ def _data(args: argparse.Namespace) -> object:
                 "supporting_inputs": {
                     name: _path_identity(Path(value)) if value else None
                     for name, value in {
-                        "coastline": args.coastline,
-                        "land": args.land,
                         "mapping": args.mapping,
-                        "minor_islands": args.minor_islands,
                         "source_notes": args.source_notes,
                     }.items()
                 },
@@ -308,13 +298,19 @@ def _target(args: argparse.Namespace) -> object:
             output = workspace / "output"
             output.mkdir(parents=True, mode=0o777)
             output.chmod(0o777)
+            staged_workload = stage_container_input(workload, workspace / "input/workload.csv")
+            staged_configuration = stage_container_input(
+                configuration_path, workspace / "input/run-config.json"
+            )
+            image_id = resolve_image_identity(args.image)
             name = f"hsb-check-{target_id}-{uuid.uuid4().hex[:8]}"
             measurement = run_process(
                 container_command(
-                    image=args.image,
-                    workload=workload,
+                    image=image_id,
+                    image_id=image_id,
+                    workload=staged_workload,
                     output=output,
-                    run_config=configuration_path,
+                    run_config=staged_configuration,
                     cycles=args.cycles,
                     name=name,
                     cpu=None,
@@ -326,6 +322,7 @@ def _target(args: argparse.Namespace) -> object:
                 raise RecordError(f"target execution check failed: {asdict(measurement)}")
             result["execution"] = {
                 "configuration_sha256": configuration_digest,
+                "image_id": image_id,
                 "measurement": asdict(measurement),
                 "transport": validate_wbgt_performance_output(
                     output, str(target_id), row_count * args.cycles, args.cycles
@@ -486,9 +483,6 @@ def parser() -> argparse.ArgumentParser:
     build.add_argument("--source")
     build.add_argument("--mapping")
     build.add_argument("--source-notes")
-    build.add_argument("--land")
-    build.add_argument("--minor-islands")
-    build.add_argument("--coastline")
     _add_evidence_flags(build)
     verify = data.add_parser("verify")
     verify.add_argument("profile")

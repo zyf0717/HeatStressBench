@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +20,38 @@ class Measurement:
     returncode: int
     timed_out: bool
     cleanup_returncode: int | None = None
+
+
+def resolve_image_identity(image: str) -> str:
+    """Return Docker's immutable identity for a tag or existing image ID."""
+
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        return image
+    try:
+        inspected = subprocess.run(
+            ["docker", "image", "inspect", image, "--format", "{{.Id}}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as error:
+        raise ExecutionError("Docker is unavailable") from error
+    identity = inspected.stdout.strip()
+    if inspected.returncode or re.fullmatch(r"sha256:[0-9a-f]{64}", identity) is None:
+        raise ExecutionError(f"Docker image identity is unavailable: {image}")
+    return identity
+
+
+def stage_container_input(source: Path, destination: Path) -> Path:
+    """Copy an input to a container-readable, immutable staging path."""
+
+    source = source.resolve()
+    if not source.is_file() or source.is_symlink():
+        raise ExecutionError(f"container input is unavailable: {source}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    destination.chmod(0o444)
+    return destination
 
 
 def cyclic_orders(targets: tuple[str, ...], rounds: int) -> tuple[tuple[str, ...], ...]:
@@ -38,6 +72,7 @@ def common_timeout(calibration_ns: list[int]) -> int:
 def container_command(
     *,
     image: str,
+    image_id: str | None = None,
     workload: Path,
     output: Path,
     run_config: Path,
@@ -77,7 +112,7 @@ def container_command(
         "--env",
         "TZ=UTC",
         "--env",
-        f"HSB_IMAGE_ID={image}",
+        f"HSB_IMAGE_ID={image_id or image}",
         image,
         "/input/workload.csv",
         "/output",

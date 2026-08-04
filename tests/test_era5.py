@@ -61,8 +61,6 @@ def test_radiation_rejects_material_violations() -> None:
 
 
 def test_land_threshold_coordinate_and_relative_humidity() -> None:
-    assert era5.land_mask_agreement(False, True) == "vector-only-land"
-    assert era5.land_mask_agreement(True, False) == "era5-only-land"
     assert era5.coordinate_token(2.5, 102.5) == "n025000-e1025000"
     assert era5.coordinate_token(-3.25, -60.0) == "s032500-w0600000"
     assert 70 < era5.derived_relative_humidity(30, 25) < 80
@@ -132,61 +130,10 @@ def _write_netcdf(target: Path, request: dict[str, object]) -> None:
             variable[:] = data
 
 
-def _write_vectors(root: Path) -> dict[str, Path]:
-    import shapefile
-
-    result: dict[str, Path] = {}
-    for name, geometry_type in (
-        ("land", shapefile.POLYGON),
-        ("minor_islands", shapefile.POLYGON),
-        ("coastline", shapefile.POLYLINE),
-    ):
-        directory = root / name
-        directory.mkdir(parents=True)
-        path = directory / f"{name}.shp"
-        with shapefile.Writer(str(path), shapeType=geometry_type) as writer:
-            writer.field("id", "N")
-            points = [[-180, -90], [180, -90], [180, 90], [-180, 90], [-180, -90]]
-            if geometry_type == shapefile.POLYGON:
-                writer.poly([points])
-            else:
-                writer.line([points])
-            writer.record(1)
-        path.with_suffix(".prj").write_text(
-            'GEOGCS["WGS 84",DATUM["WGS_1984"],SPHEROID["WGS 84",6378137,298.257223563]],'
-            'PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]',
-            encoding="ascii",
-        )
-        result[name] = path
-    return result
-
-
-def _write_source_notes(path: Path, vectors: dict[str, Path]) -> None:
-    record = {
-        "format_version": 1,
-        "note": "Synthetic test source notes.",
-        "sources": [
-            {"id": item}
-            for item in (
-                "era5",
-                "natural-earth-land",
-                "natural-earth-minor-islands",
-                "natural-earth-coastline",
-            )
-        ],
-        "vector_files": {
-            name: era5._shapefile_inventory(vector) for name, vector in vectors.items()
-        },
-    }
-    path.write_bytes(canonical_json_bytes(record))
-
-
 def test_atomic_acquisition_build_and_offline_verification(tmp_path: Path) -> None:
     pytest.importorskip("ecmwf.datastores")
     pytest.importorskip("netCDF4")
     pytest.importorskip("numpy")
-    pytest.importorskip("shapefile")
-    pytest.importorskip("shapely")
 
     class Result:
         request_id = "owned-test-job"
@@ -214,17 +161,10 @@ def test_atomic_acquisition_build_and_offline_verification(tmp_path: Path) -> No
     assert acquisition_record["retrieval_client"]["name"] == "ecmwf-datastores-client"
     acquisition_record["retrieval_client"]["version"] = "unavailable-at-build-time"
     (acquisition / "acquisition.json").write_bytes(canonical_json_bytes(acquisition_record))
-    vectors = _write_vectors(tmp_path / "vectors")
-    rights = tmp_path / "source-notes.json"
-    _write_source_notes(rights, vectors)
     bundle = tmp_path / "bundle"
     summary = era5.build_era5_bundle(
         acquisition,
         PROFILE,
-        rights,
-        vectors["land"],
-        vectors["minor_islands"],
-        vectors["coastline"],
         bundle,
         creation_revision="owned-test-revision",
     )

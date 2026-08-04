@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from heatstressbench.app.catalog import ids, index
+from heatstressbench.app.catalog import ids, index, load
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +29,7 @@ def test_resource_index_is_complete() -> None:
         recipe = index()["targets"][target]
         payload = json.loads((ROOT / "src/heatstressbench/app/resources" / recipe).read_text())
         assert set(payload["configurations"].values()) <= configurations
+    assert all(load("configurations", item)[0]["format_version"] in {1, 2} for item in configurations)
 
 
 def test_framework_does_not_import_application() -> None:
