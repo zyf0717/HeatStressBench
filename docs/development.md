@@ -43,6 +43,13 @@ Docker environment, immutable upstream identity, informational tested-runtime
 record, license and redistribution analysis, generated/realistic variants where
 supported, and transport tests.
 
+## Commit conventions
+
+Use Conventional Commits in the form `<type>[optional scope][!]: <description>`.
+Allowed types are `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
+`refactor`, `revert`, `style`, and `test`. Use `!` or a `BREAKING CHANGE:` footer
+for incompatible changes. Do not invent project-specific type prefixes.
+
 ## Test strategy
 
 The standard suite is offline. It covers deterministic Generator N bytes,
