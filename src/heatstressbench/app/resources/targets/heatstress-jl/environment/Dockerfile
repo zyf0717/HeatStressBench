@@ -1,18 +1,18 @@
-ARG BASE_IMAGE
+ARG BASE_IMAGE=julia:latest
 FROM ${BASE_IMAGE}
 
-ARG TARGET_COMMIT
+ARG TARGET_PACKAGE
+ARG TARGET_VERSION
 LABEL org.opencontainers.image.title="HeatStressBench HeatStress.jl v0.3.2 target"
-LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
+LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY target-source/ /opt/target/
-COPY Project.toml Manifest.toml /opt/environment/
+COPY Project.toml /opt/environment/
 COPY adapter.jl /opt/adapter.jl
 
 ENV JULIA_DEPOT_PATH=/opt/julia-depot
 RUN mkdir -p "${JULIA_DEPOT_PATH}" \
     && julia --project=/opt/environment -e \
-    'using Pkg; Pkg.instantiate(); Pkg.precompile()' \
+    'using Pkg; Pkg.add(PackageSpec(name="'"${TARGET_PACKAGE}"'", version="'"${TARGET_VERSION}"'")); dependency = only(info for info in values(Pkg.dependencies()) if info.name == "'"${TARGET_PACKAGE}"'"); @assert string(dependency.version) == "'"${TARGET_VERSION}"'"; Pkg.precompile()' \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod -R a-w /opt \
     && chmod -R a+rX /opt

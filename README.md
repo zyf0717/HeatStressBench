@@ -34,9 +34,9 @@ environment.
 
 ## Quick start
 
-Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/) are supported. Python 3.12
-is recommended because one packaged pywbgt wheel is CPython-3.12/x86-64
-specific.
+Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/) are supported. Target
+runtimes and packages are isolated in their Docker images and do not constrain
+the host Python version.
 
 ```sh
 uv sync --locked
@@ -72,8 +72,9 @@ profile definition
 ```
 
 The six packaged targets are HeatStress, HeatStressR, HeatStress.jl, Liljegren
-C, pywbgt, and thermofeel. Their source revisions, locks, adapter behavior, and
-configuration differences are described in [Target recipes](docs/targets.md).
+C, pywbgt, and thermofeel. Their source revisions, observed runtime environments,
+adapter behavior, and configuration differences are described in
+[Target recipes](docs/targets.md).
 The available datasets and acquisition requirements are described in
 [Data profiles](docs/data.md), and runnable analyses in
 [WBGT comparison](docs/wbgt.md).

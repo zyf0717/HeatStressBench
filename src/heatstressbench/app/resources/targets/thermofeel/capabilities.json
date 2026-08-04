@@ -18,7 +18,7 @@
     "solar_zenith_method": {
       "mapping": "earthkit.meteo.solar.array.cos_solar_zenith_angle",
       "mode": "fixed",
-      "value": "earthkit-meteo-1.0.0-instantaneous"
+      "value": "earthkit-meteo-instantaneous"
     },
     "timestamp_policy": {
       "mapping": "grouped naive UTC datetime values",

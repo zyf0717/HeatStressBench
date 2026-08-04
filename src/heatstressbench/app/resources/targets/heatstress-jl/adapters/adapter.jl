@@ -4,6 +4,7 @@ using Dates
 using HeatStress
 using SHA
 
+const TARGET_VERSION = string(Base.pkgversion(HeatStress))
 const EXPECTED_HEADER = [
     "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
     "solar_radiation_w_m2", "timestamp_utc", "longitude_deg_east",
@@ -104,6 +105,6 @@ open(manifest_path, "w") do stream
         "\"runtime\":\"Julia ", VERSION, "\",",
         "\"target_commit\":\"2544a6d620b5283a912f008bd951f1952a54a4c5\",",
         "\"target_id\":\"heatstress-jl\",",
-        "\"target_version\":\"0.3.2\"}\n",
+        "\"target_version\":\"", TARGET_VERSION, "\"}\n",
     )
 end

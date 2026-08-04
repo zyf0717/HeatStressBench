@@ -4,6 +4,7 @@ using Dates
 using HeatStress
 using SHA
 
+const TARGET_VERSION = string(Base.pkgversion(HeatStress))
 include(joinpath(@__DIR__, "realistic_status.jl"))
 
 const EXPECTED_HEADER = [
@@ -138,7 +139,7 @@ open(joinpath(output_dir, "result-manifest.json"), "w") do stream
         "\"run_configuration_sha256\":\"", config_digest, "\",",
         "\"target_commit\":\"2544a6d620b5283a912f008bd951f1952a54a4c5\",",
         "\"target_id\":\"heatstress-jl\",",
-        "\"target_version\":\"0.3.2\",",
+        "\"target_version\":\"", TARGET_VERSION, "\",",
         "\"wind_height_policy\":\"rural-liljegren-stability-power-law-10m-to-2m-v1\"}\n",
     )
 end

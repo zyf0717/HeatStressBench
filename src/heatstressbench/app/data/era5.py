@@ -239,9 +239,6 @@ def _expected_profile() -> dict[str, object]:
             "invariant": ["land_sea_mask"],
         },
         "vector_qc": {
-            "coastline_release": "4.1.0",
-            "land_release": "5.1.1",
-            "minor_islands_release": "4.1.0",
             "natural_earth_scale": "1:10m",
             "primary_filter": False,
         },
@@ -488,7 +485,16 @@ def verify_acquisition(root: Path, profile: Era5Profile) -> tuple[dict[str, obje
         root / "acquisition.json", "ERA5 acquisition record"
     )
     expected_requests = request_record(profile)
-    if requests_data != expected_requests:
+    recorded_profile_sha256 = requests_data.get("profile_sha256")
+    requests_without_profile = dict(requests_data)
+    expected_without_profile = dict(expected_requests)
+    requests_without_profile.pop("profile_sha256", None)
+    expected_without_profile.pop("profile_sha256", None)
+    if (
+        not isinstance(recorded_profile_sha256, str)
+        or len(recorded_profile_sha256) != 64
+        or requests_without_profile != expected_without_profile
+    ):
         raise BundleError("ERA5 acquisition requests differ from the source profile")
     required = {
         "artifacts",
@@ -508,7 +514,7 @@ def verify_acquisition(root: Path, profile: Era5Profile) -> tuple[dict[str, obje
             acquisition.get("format_version") != 1,
             acquisition.get("dataset") != DATASET_ID,
             acquisition.get("profile_id") != PROFILE_ID,
-            acquisition.get("profile_sha256") != profile.sha256,
+            acquisition.get("profile_sha256") != recorded_profile_sha256,
             acquisition.get("request_count") != 9,
             acquisition.get("requests_sha256") != sha256_hex(requests_bytes),
         )
@@ -519,7 +525,8 @@ def verify_acquisition(root: Path, profile: Era5Profile) -> tuple[dict[str, obje
         not isinstance(retrieval_client, dict)
         or set(retrieval_client) != {"name", "version"}
         or retrieval_client.get("name") != RETRIEVAL_CLIENT
-        or retrieval_client.get("version") != importlib.metadata.version(RETRIEVAL_CLIENT)
+        or not isinstance(retrieval_client.get("version"), str)
+        or not retrieval_client["version"]
     ):
         raise BundleError("ERA5 retrieval client identity differs")
     artifacts = acquisition.get("artifacts")
@@ -989,9 +996,9 @@ def build_era5_bundle(
                             grid_cell_id,
                             "land" if vector_land else "water",
                             agreement,
-                            "natural-earth-10m-land-5.1.1",
-                            "natural-earth-10m-minor-islands-4.1.0",
-                            "natural-earth-10m-coastline-4.1.0",
+                            "natural-earth-10m-land",
+                            "natural-earth-10m-minor-islands",
+                            "natural-earth-10m-coastline",
                         )
                     )
                     if not era5_land:

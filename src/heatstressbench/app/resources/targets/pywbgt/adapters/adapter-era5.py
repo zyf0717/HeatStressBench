@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -144,7 +145,7 @@ def main(arguments: list[str]) -> None:
         "run_configuration_sha256": hashlib.sha256(config_content).hexdigest(),
         "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
         "target_id": "pywbgt",
-        "target_version": "3.0.7",
+        "target_version": importlib.metadata.version("pywbgt"),
         "timestamp_policy": {
             "averaging_period_minutes": 60,
             "effective_geometry_time": "interval-midpoint",

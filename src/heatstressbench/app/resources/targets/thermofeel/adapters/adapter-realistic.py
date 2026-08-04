@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -125,7 +126,7 @@ def main(arguments: list[str]) -> None:
         "run_configuration_sha256": hashlib.sha256(config_content).hexdigest(),
         "target_commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
         "target_id": "thermofeel",
-        "target_version": "2.3.0",
+        "target_version": importlib.metadata.version("thermofeel"),
     }
     (output_dir / "result-manifest.json").write_text(
         json.dumps(manifest, separators=(",", ":"), sort_keys=True) + "\n", encoding="ascii"

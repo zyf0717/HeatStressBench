@@ -24,8 +24,8 @@ application modules. Tests enforce this boundary.
 2. A data provider creates either a deterministic workload or a dataset bundle.
    Bundles include immutable input identities, artifact digests, row counts,
    provenance, and transformation records.
-3. A target recipe prepares a Docker image from an exact upstream revision or
-   package digest plus a packaged adapter and lock files.
+3. A target recipe prepares a Docker image from an exact upstream package
+   identity or source revision plus a packaged adapter and runtime documentation.
 4. The adapter reads `/input/workload.csv` and `/input/run-config.json`, then
    writes `results.csv` and `result-manifest.json` to `/output`.
 5. A workflow validates complete result transport before calculating numeric,

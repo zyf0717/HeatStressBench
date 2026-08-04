@@ -181,8 +181,7 @@ def main(arguments: list[str]) -> None:
     ):
         fail("run configuration does not support pywbgt")
     config_digest = hashlib.sha256(config_content).hexdigest()
-    if importlib.metadata.version("pywbgt") != "3.0.7":
-        fail("pywbgt version differs")
+    target_version = importlib.metadata.version("pywbgt")
 
     row_ids, arrays, timestamps = read_input(input_path)
     results_path = output_dir / "results.csv"
@@ -209,7 +208,7 @@ def main(arguments: list[str]) -> None:
         "cycles": cycles,
         "format_version": 1,
         "operation_id": "liljegren-outdoor-wbgt-v1",
-        "pywbgt_version": "3.0.7",
+        "pywbgt_version": target_version,
         "result_rows": len(row_ids) * cycles,
         "results_sha256": hashlib.sha256(results_content).hexdigest(),
         "run_configuration_sha256": config_digest,
@@ -218,7 +217,7 @@ def main(arguments: list[str]) -> None:
         ),
         "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
         "target_id": "pywbgt",
-        "target_version": "3.0.7",
+        "target_version": target_version,
         "workers": 1,
     }
     manifest_content = (

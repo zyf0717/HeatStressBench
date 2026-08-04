@@ -33,7 +33,7 @@
   },
   "targets": {
     "heatstress": "targets/heatstress/recipe.json",
-    "heatstress-jl": "targets/heatstress-jl-v0.3.2/recipe.json",
+    "heatstress-jl": "targets/heatstress-jl/recipe.json",
     "heatstress-r": "targets/heatstress-r/recipe.json",
     "liljegren-c": "targets/liljegren-c/recipe.json",
     "pywbgt": "targets/pywbgt/recipe.json",

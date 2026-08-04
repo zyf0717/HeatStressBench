@@ -1,13 +1,14 @@
 {
   "acquisition": {
-    "mode": "git-fetch-exact-commit",
+    "mode": "julia-general-exact-version",
+    "package": "HeatStress",
     "retention": "local-work-only",
-    "url": "https://github.com/zyf0717/HeatStress.jl.git"
+    "url": "https://github.com/JuliaRegistries/General/tree/master/H/HeatStress"
   },
   "citations": [
     {
-      "title": "HeatStress.jl",
-      "url": "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/CITATION.cff"
+      "title": "HeatStress.jl in the Julia General registry",
+      "url": "https://github.com/JuliaRegistries/General/tree/master/H/HeatStress"
     },
     {
       "doi": "10.1080/15459620802310770",
@@ -20,15 +21,12 @@
   "license": {
     "concluded": "MIT",
     "declared": "MIT",
-    "license_file_blob": "0267e6a2bb98dae757d6ebf151b33a3d1faf1bcb",
     "redistribute_image": false
   },
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [
-      "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/docs/src/api.md",
-      "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/docs/src/inputs.md",
-      "https://github.com/zyf0717/HeatStress.jl/releases/tag/v0.3.2"
+      "https://github.com/zyf0717/HeatStress.jl/tree/main/docs/src"
     ]
   },
   "repository": {
@@ -36,14 +34,11 @@
     "owner": "Yifei Zheng"
   },
   "revision": {
-    "commit": "2544a6d620b5283a912f008bd951f1952a54a4c5",
-    "source_tree": "f51acba6de48ea930865b21a0af5e3f8846ca344",
-    "tag": "v0.3.2",
-    "tag_object": "4a6a70773e28898150ed42cebdc5cfe712c179b0"
+    "version": "0.3.2"
   },
   "runtime": {
     "compatibility": "julia >=1.10",
-    "resolution": "packaged-lock"
+    "resolution": "runtime-resolved"
   },
   "configurations": {
     "era5": "era5-heatstress-jl",

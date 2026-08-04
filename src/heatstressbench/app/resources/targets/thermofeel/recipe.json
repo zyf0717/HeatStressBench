@@ -1,8 +1,9 @@
 {
   "acquisition": {
-    "mode": "pypi-wheel-exact-version-and-sha256",
+    "mode": "pypi-exact-version",
+    "package": "thermofeel",
     "retention": "local-work-only",
-    "url": "https://files.pythonhosted.org/packages/c1/e2/eac387d67ccf3df506e858af16d5a20201cbcf21dae53e923be2e70efbee/thermofeel-2.3.0-py3-none-any.whl"
+    "url": "https://pypi.org/project/thermofeel/2.3.0/"
   },
   "citations": [
     {
@@ -11,7 +12,7 @@
     },
     {
       "title": "thermofeel 2.3.0 calculate_wbgt_liljegren",
-      "url": "https://github.com/ecmwf/thermofeel/blob/5f3d05ec8f3520da39b8356ee3a032a4df944479/thermofeel/thermofeel.py"
+      "url": "https://pypi.org/project/thermofeel/2.3.0/"
     }
   ],
   "display_name": "thermofeel 2.3.0",
@@ -31,7 +32,7 @@
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "symbol": "thermofeel.calculate_wbgt_liljegren",
-    "url": "https://github.com/ecmwf/thermofeel/blob/5f3d05ec8f3520da39b8356ee3a032a4df944479/thermofeel/thermofeel.py"
+    "url": "https://pypi.org/project/thermofeel/2.3.0/"
   },
   "repository": {
     "canonical": true,
@@ -39,16 +40,11 @@
     "url": "https://github.com/ecmwf/thermofeel"
   },
   "revision": {
-    "commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
-    "sdist_sha256": "3546db63e93737e91692973d642c016c1ae832626258e2d8d31aca82fc0fb254",
-    "tag": "2.3.0",
-    "tag_object": "6536c7041d362b7b40f5e703982bac7eb920eebd",
-    "version": "2.3.0",
-    "wheel_sha256": "32b9b1db96edaebbff84c82d78f8850400c84e7b5c0e5c2304a39942a67972ad"
+    "version": "2.3.0"
   },
   "runtime": {
     "abi": "python>=3.10",
-    "resolution": "packaged-lock"
+    "resolution": "runtime-resolved"
   },
   "configurations": {
     "era5": "era5-thermofeel",

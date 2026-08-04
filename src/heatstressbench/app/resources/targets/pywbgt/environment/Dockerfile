@@ -1,20 +1,19 @@
-ARG PYTHON_IMAGE=python@sha256:cab2dbf575e971934a81e4622f5aba17aa7929719bd7e31033a3a83b97fd0464
+ARG PYTHON_IMAGE=python:3.12-slim
 FROM ${PYTHON_IMAGE}
 
-ARG TARGET_COMMIT
+ARG TARGET_PACKAGE
+ARG TARGET_VERSION
 LABEL org.opencontainers.image.title="HeatStressBench pywbgt 3.0.7 target"
-LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
+LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY requirements.lock /build/requirements.lock
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/python -m pip install \
-        --require-hashes --only-binary=:all: --no-cache-dir \
-        -r /build/requirements.lock \
+    && /opt/venv/bin/python -m pip install --no-cache-dir "${TARGET_PACKAGE}==${TARGET_VERSION}" \
     && /opt/venv/bin/python -c \
-        "import importlib.metadata as m; assert m.version('pywbgt') == '3.0.7'; assert m.version('metpy') == '1.6.3'" \
+        "import importlib.metadata,sys; sys.exit(0 if importlib.metadata.version(sys.argv[1]) == sys.argv[2] else 'target version differs')" \
+        "${TARGET_PACKAGE}" "${TARGET_VERSION}" \
     && /opt/venv/bin/python -c \
         "import pathlib, subprocess; paths=[path for path in pathlib.Path('/opt/venv').rglob('*.so') if path.name not in {'omppool.cpython-312-x86_64-linux-gnu.so','tbbpool.cpython-312-x86_64-linux-gnu.so'}]; assert paths; checked=[(path, subprocess.run(['ldd', str(path)], check=True, capture_output=True, text=True).stdout) for path in paths]; missing=[(str(path), output) for path, output in checked if 'not found' in output]; assert not missing, missing" \
-    && rm -rf /build /root/.cache \
+    && rm -rf /root/.cache \
     && chmod -R a-w /opt/venv
 
 COPY adapter.py /opt/adapter.py

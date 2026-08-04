@@ -1,8 +1,10 @@
 {
   "acquisition": {
-    "mode": "git-fetch-exact-commit",
+    "mode": "r-github-exact-commit",
+    "package": "HeatStressR",
+    "repository": "zyf0717/HeatStressR",
     "retention": "local-work-only",
-    "url": "https://github.com/zyf0717/HeatStressR.git"
+    "url": "https://github.com/zyf0717/HeatStressR"
   },
   "citations": [
     {
@@ -39,14 +41,11 @@
     "owner": "Yifei Zheng"
   },
   "revision": {
-    "commit": "4fe741fd6bdd15e556450283113069f62250e044",
-    "source_tree": "0d66d9dca19c5f7dcbf77331b53f9593894cde82",
-    "tag": "v2.2.0",
-    "tag_object": null
+    "commit": "4fe741fd6bdd15e556450283113069f62250e044"
   },
   "runtime": {
     "compatibility": "r >=3.4.0",
-    "resolution": "packaged-lock"
+    "resolution": "runtime-resolved"
   },
   "configurations": {
     "era5": "era5-heatstress-r",

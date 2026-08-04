@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "R >=3.4.0",
+  "tested": {
+    "base_image": "rocker/r-ver:4.6.1",
+    "packages": {
+      "assertthat": "0.2.1",
+      "doParallel": "1.0.17",
+      "foreach": "1.5.2",
+      "iterators": "1.0.14"
+    },
+    "r": "4.6.1",
+    "target_package": "HeatStressR",
+    "target_version": "2.2.0"
+  }
+}

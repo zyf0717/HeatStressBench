@@ -86,8 +86,9 @@ uv run hsb data build nasa-power-2025 .hsb/data/nasa-power-2025 \
 uv run hsb data verify nasa-power-2025 .hsb/data/nasa-power-2025
 ```
 
-Build verifies request identity, response metadata, expected API/version and
-source lineage, raw digests, units, temporal coverage, and normalization rules.
+Build verifies request identity, response structure and source lineage, raw
+digests, units, temporal coverage, and normalization rules. The observed API
+version is recorded as metadata but is not an acceptance constraint.
 `--source-notes` is optional and, when supplied, is retained as source context.
 
 ## ERA5 Land pilot
@@ -115,7 +116,10 @@ uv run hsb data verify era5-land-2025-pilot .hsb/data/era5-pilot
 The Natural Earth inputs are required quality-control identities; vector
 classification does not replace the ERA5 land-sea-mask primary selection.
 Build records grid selection, coastline QC, row digests, transformation,
-provenance, and explicit rejection reasons.
+provenance, and explicit rejection reasons. Upstream dataset and retrieval-client
+release versions are informational and are not pinned by validation.
+The reference inputs were Natural Earth Land 5.1.1, Minor Islands 4.1.0, and
+Coastline 4.1.0; compatible replacements are accepted and bound by file digest.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

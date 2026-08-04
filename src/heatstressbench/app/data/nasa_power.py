@@ -45,7 +45,6 @@ EXPECTED_PARAMETER_METADATA = {
     "ALLSKY_SFC_SW_DIFF": ("W m-2", "All Sky Surface Shortwave Diffuse Irradiance"),
 }
 EXPECTED_API_NAME = "POWER Hourly API"
-EXPECTED_API_VERSION = "v2.9.6"
 EXPECTED_FILL_VALUE = Decimal(-999)
 EXPECTED_SOURCE_LINEAGE = ("SYN1DEG", "MERRA2", "POWER")
 LOCATIONS = (
@@ -320,7 +319,13 @@ def _load_response(
         raise BundleError(f"NASA POWER parameter structure differs: {path}")
     fill = _decimal(header.get("fill_value"), field="fill value")
     api = header.get("api")
-    if api != {"name": EXPECTED_API_NAME, "version": EXPECTED_API_VERSION}:
+    if (
+        not isinstance(api, dict)
+        or set(api) != {"name", "version"}
+        or api.get("name") != EXPECTED_API_NAME
+        or not isinstance(api.get("version"), str)
+        or not api["version"]
+    ):
         raise BundleError(f"NASA POWER API identity differs: {path}")
     if (
         header.get("time_standard") != "UTC"

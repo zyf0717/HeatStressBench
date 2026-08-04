@@ -10,13 +10,19 @@ from pathlib import Path
 
 from heatstressbench.app.catalog import load
 from heatstressbench.errors import TargetError
-from heatstressbench.framework.records import file_inventory, safe_relative, sha256_file
+from heatstressbench.framework.records import (
+    file_inventory,
+    read_object,
+    safe_relative,
+    sha256_file,
+)
 
 
 def check(target_id: str) -> dict[str, object]:
     recipe, path, digest = load("targets", target_id)
     root = path.parent
-    required = [root / "adapters", root / "environment", root / "capabilities.json"]
+    runtime_path = root / "environment" / "runtime.json"
+    required = [root / "adapters", root / "environment", root / "capabilities.json", runtime_path]
     if not all(item.exists() for item in required):
         raise TargetError(f"target resources are incomplete: {target_id}")
     revision = recipe.get("revision")
@@ -25,10 +31,17 @@ def check(target_id: str) -> dict[str, object]:
         raise TargetError(f"target identity is incomplete: {target_id}")
     immutable = any(
         isinstance(revision.get(name), str) and revision[name]
-        for name in ("commit", "file_sha256", "sdist_sha256", "wheel_sha256")
+        for name in ("commit", "file_sha256", "version")
     )
     if not immutable or not isinstance(acquisition.get("url"), str):
         raise TargetError(f"target upstream identity is not immutable: {target_id}")
+    runtime = read_object(runtime_path)
+    if (
+        runtime.get("format_version") != 1
+        or runtime.get("informational") is not True
+        or not isinstance(runtime.get("tested"), dict)
+    ):
+        raise TargetError(f"target runtime documentation is invalid: {target_id}")
     recipe_id = recipe.get("id")
     if not isinstance(recipe_id, str) or not recipe_id:
         raise TargetError(f"target recipe ID is invalid: {target_id}")
@@ -70,6 +83,46 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> None:
         raise TargetError("target source commit differs")
 
 
+def _implementation_identity(recipe: dict[str, object]) -> tuple[str, str]:
+    revision = recipe["revision"]
+    acquisition = recipe["acquisition"]
+    assert isinstance(revision, dict)
+    assert isinstance(acquisition, dict)
+    if acquisition.get("mode") in {"julia-general-exact-version", "pypi-exact-version"}:
+        label = "org.opencontainers.image.version"
+        value = revision.get("version")
+    else:
+        label = "org.opencontainers.image.revision"
+        value = revision.get("commit") or revision.get("file_sha256")
+    if not isinstance(value, str) or not value:
+        raise TargetError("target has no upstream implementation identity")
+    return label, value
+
+
+def _verify_base_image(image: str, label: str, expected_identity: str) -> None:
+    try:
+        inspected = subprocess.run(
+            [
+                "docker",
+                "image",
+                "inspect",
+                image,
+                "--format",
+                f'{{{{.Id}}}} {{{{index .Config.Labels "{label}"}}}}',
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as error:
+        raise TargetError("Docker is unavailable") from error
+    fields = inspected.stdout.split()
+    if inspected.returncode or len(fields) != 2 or fields[1] != expected_identity:
+        raise TargetError("derived target base has a different upstream identity")
+    if not fields[0].startswith("sha256:"):
+        raise TargetError("derived target base image identity is unavailable")
+
+
 def prepare(
     target_id: str,
     *,
@@ -96,6 +149,14 @@ def prepare(
         _verify_source(recipe, source)
     elif source is not None:
         raise TargetError(f"target variant does not accept --source: {target_id}/{variant}")
+    resolved_build_args = list(build_args)
+    if variant != "generated" and "ARG BASE_IMAGE" in dockerfile_text:
+        base_arguments = [item for item in build_args if item.startswith("BASE_IMAGE=")]
+        if len(base_arguments) != 1:
+            raise TargetError("derived target preparation requires one BASE_IMAGE argument")
+        base_reference = base_arguments[0].split("=", 1)[1]
+        label, expected_identity = _implementation_identity(recipe)
+        _verify_base_image(base_reference, label, expected_identity)
     recipe_id = str(checked["target"])
     context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
     try:
@@ -141,10 +202,13 @@ def prepare(
         for name, value in (
             ("TARGET_COMMIT", revision.get("commit")),
             ("SOURCE_BLOB", revision.get("git_blob")),
+            ("TARGET_VERSION", revision.get("version")),
+            ("TARGET_PACKAGE", recipe["acquisition"].get("package")),  # type: ignore[union-attr]
+            ("TARGET_REPOSITORY", recipe["acquisition"].get("repository")),  # type: ignore[union-attr]
         ):
-            if isinstance(value, str):
+            if isinstance(value, str) and f"ARG {name}" in dockerfile_text:
                 command += ["--build-arg", f"{name}={value}"]
-        for item in build_args:
+        for item in resolved_build_args:
             if "=" not in item:
                 raise TargetError("build arguments must be NAME=VALUE")
             command += ["--build-arg", item]

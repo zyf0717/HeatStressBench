@@ -107,13 +107,14 @@ manifest <- sprintf(
     "\"run_configuration_sha256\":\"%s\",",
     "\"runtime\":\"R %s\",\"target_commit\":",
     "\"4fe741fd6bdd15e556450283113069f62250e044\",",
-    "\"target_id\":\"heatstress-r\",\"target_version\":\"2.2.0\"}\n"
+    "\"target_id\":\"heatstress-r\",\"target_version\":\"%s\"}\n"
   ),
   cycles,
   nrow(input) * cycles,
   digest,
   config_digest,
-  as.character(getRversion())
+  as.character(getRversion()),
+  as.character(utils::packageVersion("HeatStressR"))
 )
 writeChar(
   manifest,

@@ -1,0 +1,10 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "GNU89 C ABI",
+  "tested": {
+    "builder_image": "gcc:13-bookworm",
+    "compiler": "GCC 13",
+    "runtime_image": "debian:bookworm-slim"
+  }
+}

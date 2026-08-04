@@ -54,7 +54,7 @@
   },
   "runtime": {
     "abi": "gnu89-c",
-    "resolution": "packaged-lock"
+    "resolution": "runtime-resolved"
   },
   "configurations": {
     "era5": "era5-liljegren-c",

@@ -186,10 +186,8 @@ def main(arguments: list[str]) -> None:
     ):
         fail("run configuration does not support thermofeel")
     config_digest = hashlib.sha256(config_content).hexdigest()
-    if importlib.metadata.version("thermofeel") != "2.3.0":
-        fail("thermofeel version differs")
-    if importlib.metadata.version("earthkit-meteo") != "1.0.0":
-        fail("earthkit-meteo version differs")
+    target_version = importlib.metadata.version("thermofeel")
+    earthkit_meteo_version = importlib.metadata.version("earthkit-meteo")
 
     row_ids, arrays, timestamps = read_input(input_path)
     results_path = output_dir / "results.csv"
@@ -214,7 +212,7 @@ def main(arguments: list[str]) -> None:
     manifest = {
         "adapter_revision": "thermofeel-wbgt-liljegren-v1",
         "cycles": cycles,
-        "earthkit_meteo_version": "1.0.0",
+        "earthkit_meteo_version": earthkit_meteo_version,
         "format_version": 1,
         "operation_id": "liljegren-outdoor-wbgt-v1",
         "result_rows": len(row_ids) * cycles,
@@ -223,7 +221,7 @@ def main(arguments: list[str]) -> None:
         "runtime": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "target_commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
         "target_id": "thermofeel",
-        "target_version": "2.3.0",
+        "target_version": target_version,
     }
     manifest_content = (
         json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n"

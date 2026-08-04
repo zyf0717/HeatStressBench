@@ -39,9 +39,9 @@ changes intentionally, update the index, relevant closed validators, adapters,
 documentation, and resource-count tests together.
 
 Target additions require at minimum a recipe, capabilities file, adapter,
-Docker environment, immutable upstream identity, resolution lock, license and
-redistribution analysis, generated/realistic variants where supported, and
-transport tests.
+Docker environment, immutable upstream identity, informational tested-runtime
+record, license and redistribution analysis, generated/realistic variants where
+supported, and transport tests.
 
 ## Test strategy
 

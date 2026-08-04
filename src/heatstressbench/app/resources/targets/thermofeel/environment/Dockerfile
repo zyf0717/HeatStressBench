@@ -1,18 +1,17 @@
-ARG PYTHON_IMAGE=python@sha256:cab2dbf575e971934a81e4622f5aba17aa7929719bd7e31033a3a83b97fd0464
+ARG PYTHON_IMAGE=python:3.12-slim
 FROM ${PYTHON_IMAGE}
 
-ARG TARGET_COMMIT
+ARG TARGET_PACKAGE
+ARG TARGET_VERSION
 LABEL org.opencontainers.image.title="HeatStressBench thermofeel 2.3.0 target"
-LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
+LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY requirements.lock /build/requirements.lock
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/python -m pip install \
-        --require-hashes --only-binary=:all: --no-cache-dir \
-        -r /build/requirements.lock \
+    && /opt/venv/bin/python -m pip install --no-cache-dir "${TARGET_PACKAGE}==${TARGET_VERSION}" earthkit-meteo \
     && /opt/venv/bin/python -c \
-        "import importlib.metadata as m; assert m.version('thermofeel') == '2.3.0'; assert m.version('earthkit-meteo') == '1.0.0'" \
-    && rm -rf /build /root/.cache \
+        "import importlib.metadata,sys; sys.exit(0 if importlib.metadata.version(sys.argv[1]) == sys.argv[2] else 'target version differs')" \
+        "${TARGET_PACKAGE}" "${TARGET_VERSION}" \
+    && rm -rf /root/.cache \
     && chmod -R a-w /opt/venv
 
 COPY adapter.py /opt/adapter.py

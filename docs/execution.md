@@ -27,10 +27,16 @@ uv run hsb target prepare thermofeel \
   --image hsb/thermofeel:generated
 ```
 
-Git-source targets require a local checkout at the exact recipe commit via
-`--source`. Package targets (`pywbgt` and `thermofeel`) reject `--source` and
-install digest-pinned distributions from packaged locks. The image name is a
-local tag; the command returns Docker's resolved image ID for later use.
+The R, Julia, and Python targets reject `--source` and install their exact
+upstream identity through `remotes`, Julia `Pkg`, or `pip`. Liljegren C requires
+a local checkout via `--source` because no package distribution exists. Runtime
+and transitive dependencies resolve during the build. The image name is a local
+tag; the command returns Docker's resolved image ID for later use.
+
+Derived NASA POWER and ERA5 builds require `--build-arg BASE_IMAGE=...`. The base
+must carry the recipe's single upstream implementation label: package version
+for registry targets or source revision for GitHub/file targets. Runtime versions
+are not constrained. The resulting derivative is identified by its image ID.
 
 ## Isolated invocation
 

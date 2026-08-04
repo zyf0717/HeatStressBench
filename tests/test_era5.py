@@ -212,6 +212,8 @@ def test_atomic_acquisition_build_and_offline_verification(tmp_path: Path) -> No
     assert result.request_count == 9
     acquisition_record = json.loads((acquisition / "acquisition.json").read_text())
     assert acquisition_record["retrieval_client"]["name"] == "ecmwf-datastores-client"
+    acquisition_record["retrieval_client"]["version"] = "unavailable-at-build-time"
+    (acquisition / "acquisition.json").write_bytes(canonical_json_bytes(acquisition_record))
     vectors = _write_vectors(tmp_path / "vectors")
     rights = tmp_path / "source-notes.json"
     _write_source_notes(rights, vectors)

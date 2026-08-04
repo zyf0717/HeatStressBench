@@ -1,16 +1,17 @@
-ARG BASE_IMAGE
+ARG BASE_IMAGE=rocker/r-ver:latest
 FROM ${BASE_IMAGE}
 
 ARG TARGET_COMMIT
+ARG TARGET_REPOSITORY
 LABEL org.opencontainers.image.title="HeatStressBench HeatStressR common-run target"
 LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 
-COPY target-source/ /opt/target/
 COPY adapter-common.R /opt/adapter.R
 
 RUN Rscript -e \
-    'install.packages(c("assertthat","foreach","doParallel"), repos=getOption("repos"))' \
-    && R CMD INSTALL /opt/target \
+    'install.packages("remotes", repos=getOption("repos"))' \
+    && Rscript -e \
+    "remotes::install_github('${TARGET_REPOSITORY}@${TARGET_COMMIT}', dependencies=NA, upgrade='never')" \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library

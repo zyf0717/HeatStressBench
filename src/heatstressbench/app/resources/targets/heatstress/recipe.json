@@ -1,8 +1,10 @@
 {
   "acquisition": {
-    "mode": "git-fetch-exact-commit",
+    "mode": "r-github-exact-commit",
+    "package": "HeatStress",
+    "repository": "anacv/HeatStress",
     "retention": "local-work-only",
-    "url": "https://github.com/anacv/HeatStress.git"
+    "url": "https://github.com/anacv/HeatStress"
   },
   "citations": [
     {
@@ -39,16 +41,11 @@
     "owner": "Ana Casanueva"
   },
   "revision": {
-    "commit": "f77a263ba6820a79b7092518ff4376c787ac45b2",
-    "nearest_preceding_tag": "v1.0.8.1",
-    "nearest_preceding_tag_commit": "b570404a796a5f054a3a9f9f7b3560d3de3a3f43",
-    "source_tree": "87522ff9e3af83678ee576b2ac33d9ec9fed983f",
-    "tag": null,
-    "tag_object": null
+    "commit": "f77a263ba6820a79b7092518ff4376c787ac45b2"
   },
   "runtime": {
     "compatibility": "r >=2.10.0",
-    "resolution": "packaged-lock"
+    "resolution": "runtime-resolved"
   },
   "configurations": {
     "era5": "era5-heatstress",

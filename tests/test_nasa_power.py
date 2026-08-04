@@ -38,7 +38,7 @@ class _Response:
         return self.content
 
 
-def _payload(start: str, *, fill_first: bool = False) -> bytes:
+def _payload(start: str, *, fill_first: bool = False, api_version: str = "v2.9.6") -> bytes:
     first = datetime.strptime(start, "%Y%m%d")
     end = (first + timedelta(days=13)).strftime("%Y%m%d")
     series: dict[str, dict[str, float]] = {}
@@ -61,7 +61,7 @@ def _payload(start: str, *, fill_first: bool = False) -> bytes:
     return json.dumps(
         {
             "header": {
-                "api": {"name": "POWER Hourly API", "version": "v2.9.6"},
+                "api": {"name": "POWER Hourly API", "version": api_version},
                 "end": end,
                 "fill_value": -999,
                 "sources": ["SYN1DEG", "MERRA2", "POWER"],
@@ -139,7 +139,7 @@ def test_acquire_build_and_verify_promoted_bundle(tmp_path: Path) -> None:
     def opener(url: str) -> _Response:
         specification = next(specifications)
         assert url == specification.url
-        return _Response(_payload(specification.start))
+        return _Response(_payload(specification.start, api_version="v-next"))
 
     acquisition = tmp_path / "acquisition"
     acquire_nasa_power(
@@ -158,6 +158,8 @@ def test_acquire_build_and_verify_promoted_bundle(tmp_path: Path) -> None:
     )
     assert summary.row_count == EXPECTED_ROWS
     assert verify_nasa_power_bundle(bundle) == summary
+    manifest = json.loads((bundle / "manifest.json").read_bytes())
+    assert manifest["source_metadata"][0]["api_version"] == "v-next"
 
     workload = (bundle / "workload.csv").read_text(encoding="ascii")
     rows = list(csv.DictReader(io.StringIO(workload, newline="")))
@@ -277,7 +279,6 @@ def _rebind_raw_mutation(bundle: Path, relative: str, payload: dict[str, object]
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("api-version", "v0.0.0"),
         ("units", "kelvin"),
         ("lineage", ["OTHER"]),
         ("fill", -9999),
@@ -290,9 +291,7 @@ def test_verification_rejects_rebound_source_identity_changes(
     shutil.copytree(verified_bundle, bundle)
     relative = "raw/singapore-march.json"
     payload = json.loads((bundle / relative).read_bytes())
-    if field == "api-version":
-        payload["header"]["api"]["version"] = value
-    elif field == "units":
+    if field == "units":
         payload["parameters"]["T2M"]["units"] = value
     elif field == "lineage":
         payload["header"]["sources"] = value

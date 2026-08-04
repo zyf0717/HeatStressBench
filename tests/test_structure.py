@@ -87,6 +87,19 @@ def test_target_recipes_contain_no_lifecycle_fields() -> None:
         assert not keys.intersection(forbidden), path
 
 
+def test_target_environments_have_informational_runtime_records_without_locks() -> None:
+    targets = ROOT / "src/heatstressbench/app/resources/targets"
+    forbidden = {"Manifest.toml", "renv.lock", "requirements.lock", "resolution-policy.json"}
+    for environment in targets.glob("*/environment"):
+        runtime = json.loads((environment / "runtime.json").read_text())
+        assert runtime["format_version"] == 1
+        assert runtime["informational"] is True
+        assert isinstance(runtime["tested"], dict)
+        assert not forbidden.intersection(path.name for path in environment.iterdir())
+        dockerfile = (environment / "Dockerfile").read_text()
+        assert "--require-hashes" not in dockerfile
+
+
 def test_adapters_validate_operation_without_fixed_configuration_digest() -> None:
     for path in (ROOT / "src/heatstressbench/app/resources/targets").glob("*/adapters/adapter*"):
         if path.suffix == ".c":
