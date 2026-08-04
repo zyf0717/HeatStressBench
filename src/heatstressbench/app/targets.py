@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,78 @@ from heatstressbench.framework.records import (
     safe_relative,
     sha256_file,
 )
+
+GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+UPSTREAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?\Z")
+
+
+def validate_upstream_identity(value: object) -> bool:
+    """Return whether a value is one closed normalized upstream identity."""
+
+    if not isinstance(value, dict) or set(value) not in (
+        {"kind", "value"},
+        {"kind", "name", "value"},
+    ):
+        return False
+    kind = value.get("kind")
+    identity = value.get("value")
+    name = value.get("name")
+    return (
+        kind in {"package-version", "git-commit", "source-file-sha256"}
+        and isinstance(identity, str)
+        and bool(identity)
+        and not identity.isspace()
+        and (kind != "git-commit" or GIT_COMMIT.fullmatch(identity) is not None)
+        and (kind != "source-file-sha256" or SHA256.fullmatch(identity) is not None)
+        and (
+            "name" not in value
+            or (isinstance(name, str) and UPSTREAM_NAME.fullmatch(name) is not None)
+        )
+    )
+
+
+def upstream_identity(recipe: dict[str, object]) -> dict[str, str]:
+    """Normalize the recipe's authoritative upstream implementation identity."""
+
+    revision = recipe.get("revision")
+    acquisition = recipe.get("acquisition")
+    if not isinstance(revision, dict) or not isinstance(acquisition, dict):
+        raise TargetError("target has no upstream implementation identity")
+    mode = acquisition.get("mode")
+    if mode == "git-fetch-exact-commit-verify-single-blob":
+        kind, field, pattern = "source-file-sha256", "file_sha256", SHA256
+        name = None
+    elif isinstance(mode, str) and "exact-version" in mode:
+        kind, field, pattern = "package-version", "version", None
+        name = acquisition.get("package")
+    elif isinstance(mode, str) and "exact-commit" in mode:
+        kind, field, pattern = "git-commit", "commit", GIT_COMMIT
+        name = acquisition.get("repository")
+    else:
+        supported = [field for field in ("version", "commit", "file_sha256") if field in revision]
+        if len(supported) != 1:
+            raise TargetError("target has ambiguous upstream implementation identity")
+        field = supported[0]
+        kind, pattern = {
+            "version": ("package-version", None),
+            "commit": ("git-commit", GIT_COMMIT),
+            "file_sha256": ("source-file-sha256", SHA256),
+        }[field]
+        name = acquisition.get("package") if field == "version" else acquisition.get("repository")
+    value = revision.get(field)
+    if (
+        not isinstance(value, str)
+        or not value
+        or (pattern is not None and pattern.fullmatch(value) is None)
+    ):
+        raise TargetError("target has malformed upstream implementation identity")
+    result = {"kind": kind, "value": value}
+    if isinstance(name, str) and UPSTREAM_NAME.fullmatch(name) is not None:
+        result["name"] = name
+    if not validate_upstream_identity(result):
+        raise TargetError("target has malformed upstream implementation identity")
+    return result
 
 
 def check(target_id: str) -> dict[str, object]:
@@ -51,6 +124,7 @@ def check(target_id: str) -> dict[str, object]:
         "recipe": recipe,
         "recipe_sha256": digest,
         "target": recipe_id,
+        "upstream": upstream_identity(recipe),
     }
 
 

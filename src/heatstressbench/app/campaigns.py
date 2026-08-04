@@ -15,7 +15,9 @@ from pathlib import Path
 
 from heatstressbench.app.catalog import load
 from heatstressbench.app.data.adapters import wbgt_bundle
+from heatstressbench.app.provenance import resolve_source_identity, validate_source_identity
 from heatstressbench.app.targets import check as check_target
+from heatstressbench.app.targets import validate_upstream_identity
 from heatstressbench.app.wbgt.comparison import read_results
 from heatstressbench.app.wbgt.realistic import (
     TARGETS,
@@ -26,10 +28,10 @@ from heatstressbench.app.wbgt.realistic import (
     validate_gridded_projection_maps,
     validate_projection_maps,
 )
-from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.errors import CampaignError, ExecutionError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
-    resolve_image_identity,
+    inspect_image,
     run_process,
 )
 from heatstressbench.framework.records import (
@@ -43,6 +45,7 @@ from heatstressbench.framework.records import (
 CAMPAIGN_FILENAME = "campaign.json"
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+PLATFORM_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 
 
 def _now() -> str:
@@ -85,9 +88,38 @@ def _owned_path(root: Path, value: object) -> Path:
     return resolved
 
 
+def _valid_platform(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == {"architecture", "os", "variant"}
+        and isinstance(value.get("os"), str)
+        and PLATFORM_VALUE.fullmatch(str(value["os"])) is not None
+        and isinstance(value.get("architecture"), str)
+        and PLATFORM_VALUE.fullmatch(str(value["architecture"])) is not None
+        and (
+            value.get("variant") is None
+            or (
+                isinstance(value["variant"], str)
+                and PLATFORM_VALUE.fullmatch(str(value["variant"])) is not None
+            )
+        )
+    )
+
+
+def _valid_image(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == {"platform", "reference", "resolved_id"}
+        and isinstance(value.get("reference"), str)
+        and bool(value["reference"])
+        and IMAGE_ID.fullmatch(str(value.get("resolved_id"))) is not None
+        and _valid_platform(value.get("platform"))
+    )
+
+
 def resolve_images(
-    values: list[str], resolver: Callable[[str], str] = resolve_image_identity
-) -> dict[str, dict[str, str]]:
+    values: list[str], resolver: Callable[[str], dict[str, object]] = inspect_image
+) -> dict[str, dict[str, object]]:
     references: dict[str, str] = {}
     for value in values:
         target, separator, reference = value.partition("=")
@@ -98,20 +130,23 @@ def resolve_images(
         raise CampaignError("campaign image mappings must identify all six packaged targets")
     resolved = {}
     for target in TARGETS:
-        image_id = resolver(references[target])
-        if IMAGE_ID.fullmatch(image_id) is None:
+        image = resolver(references[target])
+        if not _valid_image(image) or image["reference"] != references[target]:
             raise CampaignError(f"campaign image identity differs: {target}")
-        resolved[target] = {"reference": references[target], "resolved_id": image_id}
+        resolved[target] = image
     return resolved
 
 
 def _prepare_campaign(
     dataset: Path,
     output: Path,
-    images: dict[str, dict[str, str]],
+    images: dict[str, dict[str, object]],
     cycles: int,
     timeout: int,
 ) -> dict[str, object]:
+    source_identity = resolve_source_identity()
+    if source_identity["source_state"] == "dirty":
+        raise CampaignError("HeatStressBench source tree is dirty")
     if output.exists() or output.is_symlink():
         raise CampaignError(f"campaign output already exists: {output}")
     if (
@@ -126,13 +161,7 @@ def _prepare_campaign(
     if set(images) != set(TARGETS):
         raise CampaignError("campaign image target set differs")
     for target, image in images.items():
-        if (
-            not isinstance(image, dict)
-            or set(image) != {"reference", "resolved_id"}
-            or not isinstance(image["reference"], str)
-            or not image["reference"]
-            or IMAGE_ID.fullmatch(str(image["resolved_id"])) is None
-        ):
+        if not _valid_image(image):
             raise CampaignError(f"campaign image identity differs: {target}")
     profile, variant, bundle = wbgt_bundle(dataset)
     source = bundle.artifacts.get("data")
@@ -170,6 +199,7 @@ def _prepare_campaign(
             "recipe_sha256": checked["recipe_sha256"],
             "result": None,
             "status": "pending",
+            "upstream": checked["upstream"],
         }
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -239,6 +269,7 @@ def _prepare_campaign(
             },
             "exploratory": True,
             "format_version": 1,
+            "heatstressbench": source_identity,
             "id": f"campaign-{uuid.uuid4().hex}",
             "status": "running",
             "targets": target_records,
@@ -411,7 +442,7 @@ def _execute(root: Path, campaign: dict[str, object]) -> dict[str, object]:
 def start(
     dataset: Path,
     output: Path,
-    images: dict[str, dict[str, str]],
+    images: dict[str, dict[str, object]],
     *,
     cycles: int,
     timeout: int,
@@ -439,12 +470,14 @@ def _load(root: Path, *, terminal: bool) -> dict[str, object]:
             "execution",
             "exploratory",
             "format_version",
+            "heatstressbench",
             "id",
             "status",
             "targets",
             "updated_at_utc",
         }
         or campaign.get("format_version") != 1
+        or not validate_source_identity(campaign.get("heatstressbench"))
         or campaign.get("exploratory") is not True
         or campaign.get("status") not in {"running", "succeeded", "failed"}
         or not isinstance(campaign.get("id"), str)
@@ -475,11 +508,55 @@ def _load(root: Path, *, terminal: bool) -> dict[str, object]:
     return campaign
 
 
+def _require_current_source(campaign: dict[str, object]) -> None:
+    stored = campaign.get("heatstressbench")
+    assert isinstance(stored, dict)
+    try:
+        current = resolve_source_identity()
+    except CampaignError as error:
+        raise CampaignError(
+            "campaign was created with a different HeatStressBench revision"
+        ) from error
+    if (
+        current["version"] != stored.get("version")
+        or current["git_commit"] != stored.get("git_commit")
+        or current["source_state"] != stored.get("source_state")
+        or current["source_state"] != "clean"
+    ):
+        raise CampaignError("campaign was created with a different HeatStressBench revision")
+
+
+def _require_resume_images(campaign: dict[str, object]) -> None:
+    records = campaign["targets"]
+    assert isinstance(records, dict)
+    for target in TARGETS:
+        record = records[target]
+        assert isinstance(record, dict)
+        if record.get("status") == "succeeded":
+            continue
+        image = record.get("image")
+        assert isinstance(image, dict)
+        try:
+            current = inspect_image(str(image["resolved_id"]))
+        except ExecutionError as error:
+            raise CampaignError(
+                f"campaign image is unavailable or has a different platform: {target}"
+            ) from error
+        if current.get("resolved_id") != image.get("resolved_id") or current.get(
+            "platform"
+        ) != image.get("platform"):
+            raise CampaignError(
+                f"campaign image is unavailable or has a different platform: {target}"
+            )
+
+
 def resume(root: Path) -> dict[str, object]:
     root = root.resolve()
     campaign = _load(root, terminal=False)
+    _require_current_source(campaign)
     if campaign["status"] == "succeeded":
         return verify(root)
+    _require_resume_images(campaign)
     campaign["status"] = "running"
     campaign["completed_at_utc"] = None
     _checkpoint(root, campaign)
@@ -489,6 +566,7 @@ def resume(root: Path) -> dict[str, object]:
 def verify(root: Path) -> dict[str, object]:
     root = root.resolve()
     campaign = _load(root, terminal=True)
+    _require_current_source(campaign)
     targets = campaign["targets"]
     execution = campaign["execution"]
     assert isinstance(targets, dict) and isinstance(execution, dict)
@@ -555,8 +633,10 @@ def verify(root: Path) -> dict[str, object]:
                 "recipe_sha256",
                 "result",
                 "status",
+                "upstream",
             }
             or record.get("status") not in {"succeeded", "failed"}
+            or not validate_upstream_identity(record.get("upstream"))
         ):
             raise CampaignError(f"campaign target record differs: {target}")
         image = record.get("image")
@@ -568,9 +648,7 @@ def verify(root: Path) -> dict[str, object]:
         assert isinstance(configuration, dict)
         assert isinstance(projection, dict)
         if (
-            set(image) != {"reference", "resolved_id"}
-            or not isinstance(image.get("reference"), str)
-            or IMAGE_ID.fullmatch(str(image.get("resolved_id"))) is None
+            not _valid_image(image)
             or set(configuration) != {"id", "path", "sha256"}
             or set(projection)
             != {
@@ -589,6 +667,7 @@ def verify(root: Path) -> dict[str, object]:
         expected_configuration = configured.get(variant) if isinstance(configured, dict) else None
         if (
             checked.get("recipe_sha256") != record.get("recipe_sha256")
+            or checked.get("upstream") != record.get("upstream")
             or configuration.get("id") != expected_configuration
         ):
             raise CampaignError(f"campaign target recipe differs: {target}")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import shutil
@@ -22,24 +23,63 @@ class Measurement:
     cleanup_returncode: int | None = None
 
 
-def resolve_image_identity(image: str) -> str:
-    """Return Docker's immutable identity for a tag or existing image ID."""
+_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_PLATFORM_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 
-    if re.fullmatch(r"sha256:[0-9a-f]{64}", image):
-        return image
+
+def inspect_image(image: str) -> dict[str, object]:
+    """Return Docker's immutable image identity and execution platform."""
+
     try:
         inspected = subprocess.run(
-            ["docker", "image", "inspect", image, "--format", "{{.Id}}"],
+            ["docker", "image", "inspect", image],
             check=False,
             capture_output=True,
             text=True,
         )
-    except FileNotFoundError as error:
+    except OSError as error:
         raise ExecutionError("Docker is unavailable") from error
-    identity = inspected.stdout.strip()
-    if inspected.returncode or re.fullmatch(r"sha256:[0-9a-f]{64}", identity) is None:
+    try:
+        records = json.loads(inspected.stdout)
+    except json.JSONDecodeError as error:
+        raise ExecutionError(f"Docker image identity is unavailable: {image}") from error
+    if inspected.returncode or not isinstance(records, list) or len(records) != 1:
         raise ExecutionError(f"Docker image identity is unavailable: {image}")
-    return identity
+    record = records[0]
+    if not isinstance(record, dict):
+        raise ExecutionError(f"Docker image identity is unavailable: {image}")
+    identity = record.get("Id")
+    operating_system = record.get("Os")
+    architecture = record.get("Architecture")
+    variant = record.get("Variant")
+    if (
+        not isinstance(identity, str)
+        or _IMAGE_ID.fullmatch(identity) is None
+        or not isinstance(operating_system, str)
+        or _PLATFORM_VALUE.fullmatch(operating_system) is None
+        or not isinstance(architecture, str)
+        or _PLATFORM_VALUE.fullmatch(architecture) is None
+        or (
+            variant is not None
+            and (not isinstance(variant, str) or _PLATFORM_VALUE.fullmatch(variant) is None)
+        )
+    ):
+        raise ExecutionError(f"Docker image identity is unavailable: {image}")
+    return {
+        "reference": image,
+        "resolved_id": identity,
+        "platform": {
+            "os": operating_system,
+            "architecture": architecture,
+            "variant": variant,
+        },
+    }
+
+
+def resolve_image_identity(image: str) -> str:
+    """Return Docker's immutable identity for a tag or existing image ID."""
+
+    return str(inspect_image(image)["resolved_id"])
 
 
 def stage_container_input(source: Path, destination: Path) -> Path:

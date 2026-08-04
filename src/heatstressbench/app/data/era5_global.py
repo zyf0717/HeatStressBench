@@ -38,6 +38,7 @@ DEFAULT_MAXIMUM_ACTIVE_JOBS = 5
 DEFAULT_POLL_SECONDS = 60
 DEFAULT_MINIMUM_FREE_BYTES = 300 * 10**9
 DEFAULT_DOWNLOAD_FREE_FLOOR = 50 * 10**9
+DEFAULT_MAXIMUM_DOWNLOAD_ATTEMPTS = 4
 REMOTE_STATES = {"accepted", "running", "successful", "failed", "rejected"}
 TIME_VARIABLES = {
     "instantaneous": VARIABLES["instantaneous"],
@@ -57,6 +58,10 @@ class Client(Protocol):
     def submit(self, collection_id: str, request: dict[str, object]) -> Remote: ...
 
     def get_remote(self, request_id: str) -> Remote: ...
+
+
+class _TransferError(BundleError):
+    """A completed remote result failed during local transfer."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,7 +313,10 @@ def _download(
     if free < download_free_floor:
         raise BundleError(f"ERA5 download free-space floor reached: {free} bytes")
     print(f"download {request.path} request_id={remote.request_id}", flush=True)
-    remote.download(str(partial))
+    try:
+        remote.download(str(partial))
+    except Exception as error:
+        raise _TransferError(f"ERA5 result transfer failed: {request.path}") from error
     if not partial.is_file() or partial.stat().st_size == 0:
         raise BundleError(f"ERA5 download produced no file: {request.path}")
     validation = validator(partial, year, request)
@@ -321,6 +329,30 @@ def _download(
         "completed_at_utc": _utc_now(),
         "group": request.group,
         "job_id": remote.request_id,
+        "month": request.month,
+        "path": request.path,
+        "request_sha256": request.request_sha256,
+        "sha256": digest,
+        "validation": validation,
+    }
+
+
+def _recover_download(
+    target: Path,
+    year: int,
+    request: Era5DownloadRequest,
+    request_id: str,
+    validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]],
+) -> dict[str, object]:
+    validation = validator(target, year, request)
+    digest = sha256_file(target)
+    size = target.stat().st_size
+    print(f"recover {request.path} bytes={size} sha256={digest}", flush=True)
+    return {
+        "bytes": size,
+        "completed_at_utc": _utc_now(),
+        "group": request.group,
+        "job_id": request_id,
         "month": request.month,
         "path": request.path,
         "request_sha256": request.request_sha256,
@@ -369,6 +401,7 @@ def acquire_global_era5(
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     minimum_free_bytes: int = DEFAULT_MINIMUM_FREE_BYTES,
     download_free_floor: int = DEFAULT_DOWNLOAD_FREE_FLOOR,
+    maximum_download_attempts: int = DEFAULT_MAXIMUM_DOWNLOAD_ATTEMPTS,
     client: Client | None = None,
     validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
     sleeper: Callable[[float], None] = time.sleep,
@@ -377,6 +410,8 @@ def acquire_global_era5(
 
     if not 1 <= maximum_active_jobs <= 10:
         raise BundleError("ERA5 maximum active jobs must be between 1 and 10")
+    if maximum_download_attempts < 1:
+        raise BundleError("ERA5 maximum download attempts must be positive")
     if poll_seconds < 0 or minimum_free_bytes < 0 or download_free_floor < 0:
         raise BundleError("ERA5 timing and free-space limits must be non-negative")
     output = output.expanduser()
@@ -479,14 +514,48 @@ def acquire_global_era5(
                 _write_record(progress_path, progress)
                 print(f"remote {path} status={status} request_id={request_id}", flush=True)
             if status == "successful":
-                artifacts[path] = _download(
-                    remote,
-                    output,
-                    year,
-                    by_path[path],
-                    validator,
-                    download_free_floor,
-                )
+                request = by_path[path]
+                target = output / path
+                if target.is_file():
+                    artifacts[path] = _recover_download(
+                        target,
+                        year,
+                        request,
+                        request_id,
+                        validator,
+                    )
+                else:
+                    try:
+                        artifacts[path] = _download(
+                            remote,
+                            output,
+                            year,
+                            request,
+                            validator,
+                            download_free_floor,
+                        )
+                    except _TransferError as error:
+                        failures = int(job.get("download_failure_count", 0)) + 1
+                        job["download_failure_count"] = failures
+                        job["download_failure_at_utc"] = _utc_now()
+                        job["download_failure_type"] = type(error.__cause__).__name__
+                        _write_record(progress_path, progress)
+                        print(
+                            f"retry {path} transfer_attempt={failures}/{maximum_download_attempts}",
+                            flush=True,
+                        )
+                        if failures >= maximum_download_attempts:
+                            progress["status"] = "failed"
+                            progress["failure"] = {
+                                "at_utc": _utc_now(),
+                                "message": str(error),
+                                "path": path,
+                                "request_id": request_id,
+                                "type": type(error.__cause__).__name__,
+                            }
+                            _write_record(progress_path, progress)
+                            raise
+                        continue
                 del jobs[path]
                 _write_record(progress_path, progress)
             elif status in {"failed", "rejected"}:
@@ -571,6 +640,12 @@ def parser() -> argparse.ArgumentParser:
         default=DEFAULT_DOWNLOAD_FREE_FLOOR // 10**9,
         metavar="N",
     )
+    result.add_argument(
+        "--max-download-attempts",
+        type=int,
+        default=DEFAULT_MAXIMUM_DOWNLOAD_ATTEMPTS,
+        metavar="N",
+    )
     return result
 
 
@@ -584,6 +659,7 @@ def main(argv: list[str] | None = None) -> int:
             poll_seconds=args.poll_seconds,
             minimum_free_bytes=args.minimum_free_gb * 10**9,
             download_free_floor=args.download_free_floor_gb * 10**9,
+            maximum_download_attempts=args.max_download_attempts,
         )
     except (BundleError, OSError, ValueError) as error:
         print(f"hsb-era5-download: {error}", file=sys.stderr)

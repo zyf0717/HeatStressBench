@@ -21,10 +21,11 @@ Definitions select explicit code paths and cannot register modules or plugins.
    uses the same validator for a local definition.
 2. A provider writes a normalized dataset bundle with a manifest, digests, row
    counts, classification, and transformation metadata.
-3. A target recipe prepares an image from one upstream implementation identity,
-   a packaged adapter, and informational runtime documentation.
-4. A campaign validates the dataset manifest, resolves all image tags to
-   immutable IDs, copies configurations, and writes target workloads and source
+3. A target recipe prepares an image from one normalized upstream implementation
+   identity, a packaged adapter, and informational runtime documentation.
+4. A campaign requires a clean HeatStressBench source revision, validates the
+   dataset manifest, resolves all image tags to immutable IDs and execution
+   platforms, copies configurations, and writes target workloads and source
    maps.
 5. Each adapter reads read-only `/input/workload.csv` and
    `/input/run-config.json`, then writes `results.csv` and
@@ -63,12 +64,22 @@ relative paths and SHA-256. Dataset and campaign verifiers reject undeclared,
 missing, escaping, duplicate, or symlinked executable artifacts as applicable.
 
 Campaign inventory is closed over every owned file except `campaign.json`
-itself. Resume trusts recorded immutable image IDs and copied inputs, preserves
-successful targets, and retries pending, interrupted, or failed targets.
+itself. Source provenance contains the package version, exact Git commit, clean
+state, and resolution method without a repository path. Target recipe digests
+are supplemented by normalized package-version, Git-commit, or source-file
+SHA-256 identities. Image OS, architecture, and variant are executable campaign
+identity; host OS, hostname, filesystem paths, and permission bits are not.
+
+Resume trusts recorded immutable image IDs and copied inputs, preserves
+successful targets, and retries pending, interrupted, or failed targets only
+after confirming the stored image ID and platform remain available. It never
+re-resolves a stored mutable tag.
 
 ## Deliberate exclusions
 
 There is no task graph, runtime plugin discovery, compatibility command layer,
-remote provenance service, repository-history provenance, certification state,
-or supported Python API. Campaigns execute sequentially and do not build images
-or automatically run pairwise analyses.
+remote provenance service, recipe snapshot, OCI archive, dependency lock,
+publication bundle, certification state, or supported Python API. Campaigns
+execute sequentially and do not build images or automatically run pairwise
+analyses. Recorded image IDs are local identities, not retrieval mechanisms or
+historical reconstruction guarantees.

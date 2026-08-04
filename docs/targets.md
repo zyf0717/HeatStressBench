@@ -6,6 +6,12 @@ Recipes pin the upstream implementation by commit, package version, or
 source-file digest; they are runnable identities, not correctness or
 qualification claims.
 
+Campaign manifests supplement each recipe digest with one closed,
+human-readable upstream identity: `package-version`, `git-commit`, or
+`source-file-sha256`. A validated package or canonical repository identifier is
+included as a name when the recipe already declares one. This normalized record
+does not copy or snapshot the recipe.
+
 ## Packaged targets
 
 | ID | Upstream identity | Runtime | Acquisition |
@@ -103,4 +109,9 @@ No runtime or dependency version is checked; the resulting image ID identifies
 the resolved derivative.
 
 `hsb campaign start` requires one prepared image per target and resolves every
-tag before creating campaign state. It never builds or updates target images.
+tag before creating campaign state. Docker inspection records the immutable ID
+and image OS, architecture, and optional variant; the platform comes from the
+image rather than the host. Cross-architecture builds are distinct executions.
+The campaign never builds or updates target images. Historical resume requires
+the recorded image IDs to remain locally available, because an ID alone does not
+make an image retrievable.

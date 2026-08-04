@@ -2,19 +2,38 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from heatstressbench.app import campaigns
+from heatstressbench.app import campaigns, provenance
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.local_csv import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
-from heatstressbench.errors import BundleError, CampaignError
+from heatstressbench.errors import BundleError, CampaignError, ExecutionError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, sha256_file
+
+SOURCE_IDENTITY = {
+    "version": "1.0.0.dev0",
+    "git_commit": "a" * 40,
+    "source_state": "clean",
+    "source": "environment",
+}
+PLATFORM = {"os": "linux", "architecture": "amd64", "variant": None}
+
+
+@pytest.fixture(autouse=True)
+def _stable_provenance(monkeypatch) -> None:
+    monkeypatch.setattr(campaigns, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
+
+    def inspect(reference: str) -> dict[str, object]:
+        return {"reference": reference, "resolved_id": reference, "platform": dict(PLATFORM)}
+
+    monkeypatch.setattr(campaigns, "inspect_image", inspect)
 
 
 def _images() -> dict[str, dict[str, str]]:
@@ -22,6 +41,7 @@ def _images() -> dict[str, dict[str, str]]:
         target: {
             "reference": f"hsb/{target}:test",
             "resolved_id": f"sha256:{index:064x}",
+            "platform": dict(PLATFORM),
         }
         for index, target in enumerate(TARGETS, start=1)
     }
@@ -158,13 +178,98 @@ def _generic_bundle(root: Path, artifacts: object) -> None:
     (root / "manifest.json").write_bytes(canonical_json(manifest))
 
 
+def test_source_identity_from_clean_environment(monkeypatch) -> None:
+    monkeypatch.setenv("HEATSTRESSBENCH_GIT_COMMIT", "b" * 40)
+    monkeypatch.setenv("HEATSTRESSBENCH_SOURCE_STATE", "clean")
+    monkeypatch.setattr(provenance.metadata, "version", lambda name: "1.2.3")
+    assert provenance.resolve_source_identity() == {
+        "version": "1.2.3",
+        "git_commit": "b" * 40,
+        "source_state": "clean",
+        "source": "environment",
+    }
+
+
+@pytest.mark.parametrize(
+    ("commit", "state"),
+    [("B" * 40, "clean"), ("b" * 39, "clean"), ("b" * 40, None)],
+)
+def test_source_identity_rejects_malformed_environment(
+    monkeypatch, commit: str, state: str | None
+) -> None:
+    monkeypatch.setenv("HEATSTRESSBENCH_GIT_COMMIT", commit)
+    if state is None:
+        monkeypatch.delenv("HEATSTRESSBENCH_SOURCE_STATE", raising=False)
+    else:
+        monkeypatch.setenv("HEATSTRESSBENCH_SOURCE_STATE", state)
+    with pytest.raises(CampaignError, match="source revision is unavailable"):
+        provenance.resolve_source_identity()
+
+
+@pytest.mark.parametrize(("status", "state"), [("", "clean"), ("?? new.py\n", "dirty")])
+def test_source_identity_from_git(monkeypatch, status: str, state: str) -> None:
+    monkeypatch.delenv("HEATSTRESSBENCH_GIT_COMMIT", raising=False)
+    results = iter(
+        [
+            subprocess.CompletedProcess([], 0, "c" * 40 + "\n", ""),
+            subprocess.CompletedProcess([], 0, status, ""),
+        ]
+    )
+    monkeypatch.setattr(provenance.subprocess, "run", lambda *args, **kwargs: next(results))
+    identity = provenance.resolve_source_identity()
+    assert identity["git_commit"] == "c" * 40
+    assert identity["source_state"] == state
+    assert identity["source"] == "git"
+
+
+def test_source_identity_rejects_unavailable_git(monkeypatch) -> None:
+    monkeypatch.delenv("HEATSTRESSBENCH_GIT_COMMIT", raising=False)
+
+    def unavailable(*args: object, **kwargs: object) -> object:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(provenance.subprocess, "run", unavailable)
+    with pytest.raises(CampaignError, match="source revision is unavailable"):
+        provenance.resolve_source_identity()
+
+
+@pytest.mark.parametrize(
+    ("identity", "message"),
+    [
+        ({**SOURCE_IDENTITY, "source_state": "dirty"}, "source tree is dirty"),
+        (None, "source revision is unavailable"),
+    ],
+)
+def test_campaign_creation_rejects_dirty_or_unknown_source_before_output(
+    tmp_path: Path, monkeypatch, identity: dict[str, str] | None, message: str
+) -> None:
+    if identity is None:
+
+        def resolve() -> dict[str, str]:
+            raise CampaignError("HeatStressBench source revision is unavailable")
+    else:
+
+        def resolve() -> dict[str, str]:
+            return identity
+
+    monkeypatch.setattr(campaigns, "resolve_source_identity", resolve)
+    output = tmp_path / "campaign"
+    with pytest.raises(CampaignError, match=message):
+        campaigns._prepare_campaign(tmp_path / "missing", output, _images(), 1, 5)
+    assert not output.exists()
+
+
 def test_image_mappings_are_exact_and_resolved_in_target_order() -> None:
     values = [f"{target}=tag-{target}" for target in reversed(TARGETS)]
     seen: list[str] = []
 
-    def resolver(reference: str) -> str:
+    def resolver(reference: str) -> dict[str, object]:
         seen.append(reference)
-        return "sha256:" + "a" * 64
+        return {
+            "reference": reference,
+            "resolved_id": "sha256:" + "a" * 64,
+            "platform": dict(PLATFORM),
+        }
 
     result = campaigns.resolve_images(values, resolver)
     assert list(result) == list(TARGETS)
@@ -247,6 +352,14 @@ def test_campaign_success_resume_verify_and_closed_inventory(tmp_path: Path, mon
     assert campaigns.resume(output)["status"] == "succeeded"
     assert campaigns.verify(output)["status"] == "succeeded"
     assert len(result["artifacts"]) == 30
+    assert result["heatstressbench"] == SOURCE_IDENTITY
+    assert all(record["upstream"] for record in result["targets"].values())  # type: ignore[union-attr]
+    assert all(record["image"]["platform"] == PLATFORM for record in result["targets"].values())  # type: ignore[union-attr,index]
+    assert not any(
+        Path(value).is_absolute()
+        for value in result["heatstressbench"].values()  # type: ignore[union-attr]
+        if isinstance(value, str)
+    )
 
     extra = output / "unowned.txt"
     extra.write_text("unexpected", encoding="ascii")
@@ -293,6 +406,112 @@ def test_campaign_attempts_all_targets_then_resumes_only_failure(
     assert calls == ["heatstress-jl"]
     assert resumed["status"] == "succeeded"
     assert len(resumed["targets"]["heatstress-jl"]["attempts"]) == 2  # type: ignore[index]
+
+
+def test_resume_rejects_stale_source_before_execution_or_mutation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    calls: list[str] = []
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(campaigns, "run_process", _fake_process(failures, calls))
+    output = tmp_path / "campaign"
+    with pytest.raises(CampaignError):
+        campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
+    before = (output / "campaign.json").read_bytes()
+    calls.clear()
+    monkeypatch.setattr(
+        campaigns,
+        "resolve_source_identity",
+        lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
+    )
+    with pytest.raises(CampaignError, match="different HeatStressBench revision"):
+        campaigns.resume(output)
+    assert calls == []
+    assert (output / "campaign.json").read_bytes() == before
+
+
+def test_verify_rejects_stale_source(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(campaigns, "run_process", _fake_process())
+    output = tmp_path / "campaign"
+    campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
+    monkeypatch.setattr(
+        campaigns,
+        "resolve_source_identity",
+        lambda: {**SOURCE_IDENTITY, "git_commit": "e" * 40},
+    )
+    with pytest.raises(CampaignError, match="different HeatStressBench revision"):
+        campaigns.verify(output)
+
+
+def test_verify_rejects_changed_upstream_identity(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(campaigns, "run_process", _fake_process())
+    output = tmp_path / "campaign"
+    campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
+    original = campaigns.check_target
+
+    def changed(target: str) -> dict[str, object]:
+        checked = original(target)
+        if target == "pywbgt":
+            checked["upstream"] = {"kind": "package-version", "name": "pywbgt", "value": "9.9.9"}
+        return checked
+
+    monkeypatch.setattr(campaigns, "check_target", changed)
+    with pytest.raises(CampaignError, match="target recipe differs: pywbgt"):
+        campaigns.verify(output)
+
+
+@pytest.mark.parametrize("mode", ["absent", "platform"])
+def test_resume_rejects_unavailable_or_changed_image(
+    tmp_path: Path, monkeypatch, mode: str
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(campaigns, "run_process", _fake_process(failures))
+    output = tmp_path / "campaign"
+    with pytest.raises(CampaignError):
+        campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
+
+    def inspect(reference: str) -> dict[str, object]:
+        if mode == "absent":
+            raise ExecutionError("missing")
+        return {
+            "reference": reference,
+            "resolved_id": reference,
+            "platform": {**PLATFORM, "architecture": "arm64"},
+        }
+
+    monkeypatch.setattr(campaigns, "inspect_image", inspect)
+    with pytest.raises(CampaignError, match="different platform: heatstress-jl"):
+        campaigns.resume(output)
+
+
+def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(campaigns, "run_process", _fake_process(failures))
+    output = tmp_path / "campaign"
+    with pytest.raises(CampaignError):
+        campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
+    failures.clear()
+    inspected: list[str] = []
+
+    def inspect(reference: str) -> dict[str, object]:
+        inspected.append(reference)
+        return {"reference": reference, "resolved_id": reference, "platform": dict(PLATFORM)}
+
+    monkeypatch.setattr(campaigns, "inspect_image", inspect)
+    campaigns.resume(output)
+    assert inspected == ["sha256:" + f"{3:064x}"]
 
 
 def test_canonical_projection_is_deterministic_and_normalizes_fixed_controls(

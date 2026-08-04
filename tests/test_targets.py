@@ -2,7 +2,67 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
+
 from heatstressbench.app import targets
+from heatstressbench.errors import TargetError
+
+
+@pytest.mark.parametrize(
+    ("recipe", "expected"),
+    [
+        (
+            {
+                "acquisition": {"mode": "pypi-exact-version", "package": "pywbgt"},
+                "revision": {"version": "3.0.7"},
+            },
+            {"kind": "package-version", "name": "pywbgt", "value": "3.0.7"},
+        ),
+        (
+            {
+                "acquisition": {"mode": "r-github-exact-commit", "repository": "a/repo"},
+                "revision": {"commit": "a" * 40},
+            },
+            {"kind": "git-commit", "name": "a/repo", "value": "a" * 40},
+        ),
+        (
+            {
+                "acquisition": {"mode": "git-fetch-exact-commit-verify-single-blob"},
+                "revision": {"file_sha256": "b" * 64},
+            },
+            {"kind": "source-file-sha256", "value": "b" * 64},
+        ),
+    ],
+)
+def test_normalizes_upstream_identity(recipe: dict[str, object], expected: dict[str, str]) -> None:
+    assert targets.upstream_identity(recipe) == expected
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        {"acquisition": {"mode": "custom"}, "revision": {}},
+        {
+            "acquisition": {"mode": "custom"},
+            "revision": {"version": "1", "commit": "a" * 40},
+        },
+        {
+            "acquisition": {"mode": "r-github-exact-commit"},
+            "revision": {"commit": "A" * 40},
+        },
+        {
+            "acquisition": {"mode": "pypi-exact-version"},
+            "revision": {"version": ""},
+        },
+        {
+            "acquisition": {"mode": "git-fetch-exact-commit-verify-single-blob"},
+            "revision": {"file_sha256": "a" * 63},
+        },
+    ],
+)
+def test_rejects_malformed_or_ambiguous_upstream_identity(recipe: dict[str, object]) -> None:
+    with pytest.raises(TargetError, match="upstream implementation identity"):
+        targets.upstream_identity(recipe)
 
 
 def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> None:
@@ -77,6 +137,18 @@ def test_package_targets_have_one_upstream_pin() -> None:
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit"}
     for target in ("heatstress-r", "heatstress-jl", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
+
+
+def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
+    expected = {
+        "heatstress": "git-commit",
+        "heatstress-r": "package-version",
+        "heatstress-jl": "package-version",
+        "liljegren-c": "source-file-sha256",
+        "pywbgt": "package-version",
+        "thermofeel": "package-version",
+    }
+    assert {target: targets.check(target)["upstream"]["kind"] for target in expected} == expected
 
 
 def test_derived_prepare_verifies_upstream_identity(monkeypatch) -> None:

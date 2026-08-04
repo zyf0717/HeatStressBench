@@ -34,7 +34,11 @@ class _Remote:
         self.status = status
 
     def download(self, target: str) -> str:
+        attempts = self.client.download_attempts.get(self.request_id, 0) + 1
+        self.client.download_attempts[self.request_id] = attempts
         Path(target).write_bytes(self.request_id.encode("ascii"))
+        if self.request_id == "request-01" and attempts == 1:
+            raise ConnectionError("simulated interrupted transfer")
         self.client.outstanding.remove(self.request_id)
         return target
 
@@ -44,6 +48,7 @@ class _Client:
         self.counter = 0
         self.maximum_outstanding = 0
         self.outstanding: set[str] = set()
+        self.download_attempts: dict[str, int] = {}
 
     def submit(self, _collection_id: str, _request: dict[str, object]) -> _Remote:
         self.counter += 1
@@ -60,6 +65,31 @@ class _Client:
 def _validate(path: Path, _year: int, request: Era5DownloadRequest) -> dict[str, object]:
     assert path.is_file()
     return {"group": request.group}
+
+
+class _RecoveryRemote:
+    error = None
+    status = "successful"
+
+    def __init__(self, request_id: str) -> None:
+        self.request_id = request_id
+
+    def download(self, _target: str) -> str:
+        raise AssertionError("finalized orphan must not be downloaded again")
+
+
+class _RecoveryClient:
+    def __init__(self, request_id: str) -> None:
+        self.request_id = request_id
+        self.counter = 0
+
+    def submit(self, _collection_id: str, _request: dict[str, object]) -> _RecoveryRemote:
+        self.counter += 1
+        raise AssertionError("no new request should be submitted")
+
+    def get_remote(self, request_id: str) -> _RecoveryRemote:
+        assert request_id == self.request_id
+        return _RecoveryRemote(request_id)
 
 
 def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> None:
@@ -79,6 +109,7 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     assert result.request_count == 25
     assert client.counter == 25
     assert client.maximum_outstanding == 2
+    assert client.download_attempts["request-01"] == 2
     assert sleeps
     progress = json.loads((tmp_path / "acquisition-progress.json").read_text())
     acquisition = json.loads((tmp_path / "acquisition.json").read_text())
@@ -87,9 +118,15 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     assert len(progress["artifacts"]) == 25
     assert acquisition["request_count"] == 25
 
+    orphan_path = "raw/2025/12/accumulated.nc"
+    orphan = progress["artifacts"].pop(orphan_path)
+    progress["jobs"][orphan_path] = {
+        "request_id": orphan["job_id"],
+        "status": "running",
+    }
     progress.pop("year")
     (tmp_path / "acquisition-progress.json").write_text(json.dumps(progress), encoding="utf-8")
-    resumed_client = _Client()
+    resumed_client = _RecoveryClient(orphan["job_id"])
     resumed = acquire_global_era5(
         2025,
         tmp_path,
