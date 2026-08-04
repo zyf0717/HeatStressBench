@@ -2,8 +2,9 @@
 
 A target is an upstream WBGT implementation plus a HeatStressBench adapter,
 container build environment, capability description, and run configurations.
-Recipes pin the upstream implementation by commit, package version, or source-file digest;
-they are runnable identities, not correctness or qualification claims.
+Recipes pin the upstream implementation by commit, package version, or
+source-file digest; they are runnable identities, not correctness or
+qualification claims.
 
 ## Packaged targets
 
@@ -78,11 +79,12 @@ uv run hsb target prepare heatstress-jl \
 ```
 
 The R, Julia, and Python targets use their ecosystem package installers. Julia
-General and PyPI targets use package version as their sole upstream pin; they do
-not also pin the backing GitHub repository. The R packages are not published on
-CRAN, so each uses one exact GitHub commit through `remotes`. Liljegren C alone
-requires a verified local source tree through `--source`. Extra Docker build
-arguments use repeated `--build-arg NAME=VALUE` options.
+General and PyPI targets use package version as their sole upstream acceptance
+pin; repository commits in their capability or adapter metadata are descriptive
+and are not checked during preparation. The current R recipes each use one exact
+GitHub commit through `remotes`; no registry acquisition source is configured.
+Liljegren C alone requires a verified local source tree through `--source`.
+Extra Docker build arguments use repeated `--build-arg NAME=VALUE` options.
 Runtime selections are informational; the resolved image ID is the authoritative
 identity of the built environment.
 

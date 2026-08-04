@@ -11,9 +11,10 @@ uv run hsb run validate numeric-comparison
 ## Result bundles
 
 Numeric workflows consume adapter result directories containing
-`results.csv` and `result-manifest.json`. The manifest digest, row count, row
-order, identities, status vocabulary, and finite successful values are checked
-before analysis. There is no tolerance-based pass/fail gate.
+`results.csv` and `result-manifest.json`. The results digest declared by the
+manifest, row count, row order, identities, status vocabulary, and finite
+successful values are checked before analysis. There is no tolerance-based
+pass/fail gate.
 
 Input references have one of three forms:
 
@@ -48,23 +49,26 @@ carry concrete target names in the result.
 
 Required inputs: `dataset`, `left`, `right`.
 
-This workflow first performs numeric comparison, then identifies the dataset as
-NASA POWER or ERA5 from its workload schema. It projects the source workload
-for all six targets, validates projection-to-source maps, resolves harmonized
-capability cohorts, and verifies effective-control projections against packaged
-configuration definitions. The result includes profile identity, cohort
-status, projection records, and control-value digests.
+This workflow first performs numeric comparison, then reads the dataset manifest.
+NASA POWER bundles declare a `workload` artifact and ERA5 bundles declare a
+`data` artifact; the manifest schema selects the corresponding projection
+profile. The workflow projects that source for all six targets, validates
+projection-to-source maps, resolves harmonized capability cohorts, and verifies
+effective-control projections against packaged configuration definitions. The
+result records the dataset path, selected profile, cohort status, projection
+records, and control-value digests.
 
 The `left` and `right` result bundles must already correspond to the relevant
 target projections. The workflow validates their numeric transport but does not
-execute target images itself.
+execute target images itself. HeatStressBench currently has no public command
+that orchestrates projection and execution across all six targets.
 
 ## Consequence analysis
 
 Required inputs: `identities`, `left`, `right`.
 
 The identities CSV must contain `row_id`, `location_id`, and `window_id`.
-For each successful WBGT result, the workflow applies a frozen NIOSH RAL/REL
+For each successful WBGT result, the workflow applies a fixed NIOSH RAL/REL
 grid for acclimatized and unacclimatized workers; light, moderate, and heavy
 metabolic rates; and 60/45/30/15-minute duty categories. It reports threshold
 flips, duty-category changes, weather-hour coverage, transitions, and work-minute

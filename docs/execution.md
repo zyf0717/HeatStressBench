@@ -51,6 +51,12 @@ uv run hsb target check thermofeel \
   --timeout 300
 ```
 
+The workload must already be projected into the selected target's input schema.
+`target check` executes only that target and workload; it is not a multi-target
+campaign runner. A supplied image tag is resolved to its immutable `sha256:` ID
+before execution. The workload and configuration are copied to mode-`0444`
+staging files before being mounted.
+
 The generated Docker invocation uses:
 
 - `--network=none`, a read-only root filesystem, and all capabilities dropped;

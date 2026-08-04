@@ -1,9 +1,9 @@
 # Roadmap and current limits
 
-The current application is intentionally complete around a narrow exploratory
-question: compare declared outdoor-WBGT operations over generated, NASA POWER,
-ERA5, or mapped local inputs while preserving transport defects, configuration
-differences, execution measurements, and local byte identity.
+The current application provides the primitives and workflows for a narrow
+exploratory question: compare declared outdoor-WBGT operations over generated,
+NASA POWER, ERA5, or mapped local inputs while preserving transport defects,
+configuration differences, execution measurements, and local byte identity.
 
 Known scope limits are:
 
@@ -11,7 +11,9 @@ Known scope limits are:
 - no empirical heat-stress dataset or validation study;
 - no correctness tolerance, ranking, certification, or publication workflow;
 - only the Liljegren outdoor-WBGT operation and six packaged targets;
-- one frozen NASA POWER snapshot design and one small ERA5 pilot;
+- one fixed NASA POWER sampling profile and one small ERA5 pilot;
+- no public command that projects a dataset, runs all targets, and assembles a
+  comparison campaign;
 - local directory evidence with manual transfer, not a remote registry;
 - Docker-only evaluated execution and no supported Python API;
 - limited report rendering: authoritative detail remains in `result.json`.

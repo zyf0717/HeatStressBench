@@ -1,7 +1,8 @@
 # Development
 
-HeatStressBench supports CPython 3.11 through 3.14 and recommends Python 3.12.
-The project uses uv for locked environments and Hatchling for distributions.
+HeatStressBench supports CPython 3.11 or newer and recommends Python 3.12 for
+development. The project uses uv for locked environments and Hatchling for
+distributions.
 
 ```sh
 uv sync --locked

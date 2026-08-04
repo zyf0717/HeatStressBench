@@ -33,7 +33,7 @@ from heatstressbench.app.wbgt.realistic import (
     validate_projection_maps,
     verify_effective_control_projections,
 )
-from heatstressbench.errors import RunError
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.execution import (
     common_timeout,
     container_command,
@@ -94,19 +94,56 @@ def _numeric(
     }
 
 
+def _realistic_dataset(dataset: Path) -> tuple[str, Path]:
+    manifest_path = dataset / "manifest.json"
+    if not dataset.is_dir() or not manifest_path.is_file():
+        raise RunError("realistic comparison requires a dataset bundle")
+    try:
+        manifest = read_object(manifest_path)
+    except RecordError as error:
+        raise RunError("realistic dataset manifest is malformed") from error
+
+    schema = manifest.get("schema")
+    if isinstance(schema, dict) and schema.get("id") == "hsb-wbgt-realistic-input-v1":
+        artifacts = manifest.get("artifacts")
+        workload = artifacts.get("workload") if isinstance(artifacts, dict) else None
+        relative = workload.get("path") if isinstance(workload, dict) else None
+        profile = "nasa-power"
+    elif manifest.get("schema_id") == "hsb-wbgt-era5-land-hourly-v1":
+        artifacts = manifest.get("artifacts")
+        data = (
+            [item for item in artifacts if isinstance(item, dict) and item.get("role") == "data"]
+            if isinstance(artifacts, list)
+            else []
+        )
+        if len(data) != 1:
+            raise RunError("ERA5 dataset must declare exactly one data artifact")
+        relative = data[0].get("path")
+        profile = "era5"
+    else:
+        raise RunError("realistic dataset schema is unsupported")
+
+    if not isinstance(relative, str):
+        raise RunError("realistic dataset artifact declaration is malformed")
+    try:
+        root = dataset.resolve()
+        declared_path = root / safe_relative(relative)
+        workload_path = declared_path.resolve()
+    except (OSError, RecordError) as error:
+        raise RunError("realistic dataset artifact path is unsafe") from error
+    if not workload_path.is_relative_to(root):
+        raise RunError("realistic dataset artifact path escapes its bundle")
+    if declared_path.is_symlink() or not workload_path.is_file():
+        raise RunError("realistic dataset artifact is unavailable")
+    return profile, workload_path
+
+
 def _realistic(
     definition: dict[str, object], inputs: dict[str, Path], workspace: Path
 ) -> dict[str, object]:
     result = _numeric(definition, inputs, workspace)
     dataset = inputs["dataset"]
-    if not dataset.is_dir() or not (dataset / "manifest.json").is_file():
-        raise RunError("realistic comparison requires a dataset bundle")
-    workload = dataset / "workload.csv"
-    try:
-        header = workload.open(encoding="ascii").readline()
-    except (OSError, UnicodeDecodeError) as error:
-        raise RunError("realistic dataset workload is unavailable") from error
-    profile = "era5" if "region_id" in header else "nasa-power"
+    profile, workload = _realistic_dataset(dataset)
     projection_function = (
         project_gridded_realistic_workload if profile == "era5" else project_realistic_workload
     )

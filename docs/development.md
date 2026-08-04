@@ -40,8 +40,9 @@ documentation, and resource-count tests together.
 
 Target additions require at minimum a recipe, capabilities file, adapter,
 Docker environment, immutable upstream identity, informational tested-runtime
-record, license and redistribution analysis, generated/realistic variants where
-supported, and transport tests.
+record, license and redistribution analysis, and transport tests. Provide
+generated, NASA POWER, and ERA5 variants wherever the target supports those
+profiles.
 
 ## Commit conventions
 

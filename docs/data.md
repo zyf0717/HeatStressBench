@@ -11,8 +11,8 @@ profile-specific scientific and structural invariants.
 |---|---|---|---|
 | `generator-n` | generated | Exact deterministic coverage workload | No |
 | `local-csv` | declared by mapping | Import user-supplied tabular inputs | No |
-| `nasa-power-2025` | model-derived | Frozen 2025 hourly point sample | Yes, NASA POWER API |
-| `era5-land-2025-pilot` | model-derived | Frozen December 2025 gridded pilot | Yes, Copernicus CDS |
+| `nasa-power-2025` | model-derived | Fixed 2025 hourly point sampling profile | Yes, NASA POWER API |
+| `era5-land-2025-pilot` | model-derived | Fixed December 2025 gridded pilot | Yes, Copernicus CDS |
 
 List profiles with `uv run hsb data list`. A packaged ID may be replaced by a
 `path:<profile.json>` reference, but provider dispatch remains restricted to the
@@ -72,7 +72,7 @@ artifacts.
 
 ## NASA POWER 2025
 
-The frozen snapshot requests seven parameters for 12 locations and four
+The fixed sampling profile requests seven parameters for 12 locations and four
 14-day seasonal windows, for 48 requests and 16,128 expected hourly rows before
 rejection. It retains source and derived relative humidity, 10 m wind,
 pressure, global and diffuse irradiance, normalized radiation partition, and
@@ -81,8 +81,7 @@ location/window identities.
 ```sh
 uv run hsb data acquire nasa-power-2025 .hsb/acquired/nasa-power-2025
 uv run hsb data build nasa-power-2025 .hsb/data/nasa-power-2025 \
-  --source .hsb/acquired/nasa-power-2025 \
-  --source-notes source-notes.json
+  --source .hsb/acquired/nasa-power-2025
 uv run hsb data verify nasa-power-2025 .hsb/data/nasa-power-2025
 ```
 
@@ -90,6 +89,8 @@ Build verifies request identity, response structure and source lineage, raw
 digests, units, temporal coverage, and normalization rules. The observed API
 version is recorded as metadata but is not an acceptance constraint.
 `--source-notes` is optional and, when supplied, is retained as source context.
+The manifest declares `workload.csv` under its `workload` artifact as the
+executable source for target projection.
 
 ## ERA5 Land pilot
 
@@ -113,6 +114,8 @@ Land cells are selected directly from ERA5's `land_sea_mask > 0.5`. Build record
 grid selection, row digests, transformation metadata, source context, and explicit
 rejection reasons. Upstream dataset and retrieval-client release versions are
 informational and are not pinned by validation.
+The manifest declares `data.csv` with artifact role `data` as the executable
+source for target projection.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

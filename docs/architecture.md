@@ -24,12 +24,14 @@ application modules. Tests enforce this boundary.
 2. A data provider creates either a deterministic workload or a dataset bundle.
    Bundles include immutable input identities, artifact digests, row counts,
    provenance, and transformation records.
-3. A target recipe prepares a Docker image from an exact upstream package
-   identity or source revision plus a packaged adapter and runtime documentation.
+3. A target recipe prepares a Docker image from one upstream implementation
+   identity plus a packaged adapter and informational runtime documentation.
 4. The adapter reads `/input/workload.csv` and `/input/run-config.json`, then
    writes `results.csv` and `result-manifest.json` to `/output`.
 5. A workflow validates complete result transport before calculating numeric,
-   realistic, consequence, or performance summaries.
+   realistic, consequence, or performance summaries. Realistic workflows use
+   the bundle manifest to select NASA POWER's `workload` artifact or ERA5's
+   `data` artifact before producing target-specific projections.
 6. The CLI optionally copies terminal artifacts into an immutable evidence
    record and links that record to the installed application snapshot and input
    records.
@@ -39,13 +41,19 @@ modules or register dispatch functions. The four workflows and four provider
 types are explicit mappings in application code, so accepting an arbitrary JSON
 file does not enable code loading.
 
+This data flow is compositional rather than a public campaign command. Operators
+prepare images, project inputs, and execute target checks separately; workflows
+consume result bundles and do not execute the six targets themselves.
+
 ## Persistent state
 
 HeatStressBench uses no database or service. Default local state is:
 
 ```text
 .hsb/
+  acquired/              raw remote acquisitions
   cache/                 tool caches configured by the project
+  data/                  normalized dataset bundles
   evidence/
     records/<id>/        immutable record.json plus copied artifacts
     pins/<name>.json     immutable record-closure names

@@ -44,6 +44,8 @@ depend on that immutable software snapshot. Run bindings using `record:` or
 Artifact copying occurs through a staging directory followed by an atomic
 rename. Evidence cannot contain its own store. Failed terminal operations are
 valid records but normally have no output artifacts.
+Operations writing to the same local evidence root should be serialized; the
+store does not coordinate concurrent writers.
 
 ## Using records
 
@@ -54,11 +56,12 @@ uv run hsb evidence verify record:<id>
 ```
 
 Verification recalculates every locally present artifact inventory, validates
-record identities, and recursively verifies dependencies. It reports declared
-rights-restricted or otherwise unavailable external material rather than
-pretending those bytes were retained.
+record identities, and recursively verifies dependencies. If a record declares
+rights-restricted or otherwise unavailable external material in its retention
+facts, verification reports that declaration rather than pretending those bytes
+were retained.
 
-Pass `--no-evidence` to a mutating operation for disposable execution. Pass
+Pass `--no-evidence` to a recording operation for disposable execution. Pass
 `--pin NAME` to record and immediately pin the result. These flags are mutually
 exclusive.
 

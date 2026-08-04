@@ -9,7 +9,7 @@ The project answers operational questions such as:
 
 - Do two implementations return a value for the same input rows?
 - How large are their signed, absolute, and symmetric relative differences?
-- Do implementation differences change a frozen NIOSH work/rest classification?
+- Do implementation differences change a fixed NIOSH work/rest classification?
 - How long does each adapter take under a cyclic execution schedule?
 
 It does **not** certify an implementation, designate a normative equation,
@@ -34,9 +34,10 @@ environment.
 
 ## Quick start
 
-Python 3.11–3.14 and [uv](https://docs.astral.sh/uv/) are supported. Target
-runtimes and packages are isolated in their Docker images and do not constrain
-the host Python version.
+Python 3.11 or newer is supported; Python 3.12 is the recommended and tested
+development version. [uv](https://docs.astral.sh/uv/) manages the environment.
+Target runtimes and packages are isolated in their Docker images and do not
+constrain the host Python version.
 
 ```sh
 uv sync --locked
@@ -49,13 +50,14 @@ uv run hsb run list
 Build and verify the deterministic 4,096-row Generator N workload:
 
 ```sh
-uv run hsb data build generator-n .hsb/generator-n
-uv run hsb data verify generator-n .hsb/generator-n
+uv run hsb data build generator-n .hsb/data/generator-n
+uv run hsb data verify generator-n .hsb/data/generator-n
 ```
 
 Commands emit JSON to standard output and progress or target process output to
-standard error. Mutating commands record terminal success or failure under
-`.hsb/evidence` by default; successful commands return a `record:<id>` reference. Use
+standard error. Commands that acquire, build, verify, prepare, check, run,
+resume, or report record terminal success or failure under `.hsb/evidence` by
+default; successful commands return a `record:<id>` reference. Use
 `--no-evidence` for disposable work or `--pin NAME` to create an immutable name
 for the resulting evidence closure.
 
@@ -65,15 +67,20 @@ for the resulting evidence closure.
 profile definition
     -> acquisition (remote profiles only)
     -> normalized dataset/workload bundle
-    -> target-specific projection and container adapter
+    -> target-specific projection (operator-managed) and container adapter
     -> results.csv + result-manifest.json
     -> comparison, consequence, or performance result
     -> optional Markdown report and local evidence record
 ```
 
+Target checks execute one already projected workload; comparison workflows
+consume existing result bundles. There is currently no public command that
+projects a dataset, executes all targets, and assembles a campaign end to end.
+
 The six packaged targets are HeatStress, HeatStressR, HeatStress.jl, Liljegren
-C, pywbgt, and thermofeel. Their source revisions, observed runtime environments,
-adapter behavior, and configuration differences are described in
+C, pywbgt, and thermofeel. Their upstream implementation identities, observed
+runtime environments, adapter behavior, and configuration differences are
+described in
 [Target recipes](docs/targets.md).
 The available datasets and acquisition requirements are described in
 [Data profiles](docs/data.md), and runnable analyses in
@@ -89,13 +96,13 @@ hsb data build PROFILE OUTPUT [provider inputs] [--no-evidence | --pin NAME]
 hsb data verify PROFILE BUNDLE [--no-evidence | --pin NAME]
 hsb target list
 hsb target show TARGET
-hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT]
-hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG]
+hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]... [--no-evidence | --pin NAME]
+hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG] [--cycles N] [--timeout SECONDS] [--no-evidence | --pin NAME]
 hsb run list
 hsb run validate DEFINITION
-hsb run start DEFINITION --input NAME=REF... [--workspace PATH]
-hsb run resume WORKSPACE
-hsb run report WORKSPACE OUTPUT
+hsb run start DEFINITION --input NAME=REF... [--workspace PATH] [--no-evidence | --pin NAME]
+hsb run resume WORKSPACE [--no-evidence | --pin NAME]
+hsb run report WORKSPACE OUTPUT [--no-evidence | --pin NAME]
 hsb evidence list
 hsb evidence show record:ID|pin:NAME
 hsb evidence verify record:ID|pin:NAME
