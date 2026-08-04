@@ -167,3 +167,50 @@ def test_campaign_cli_lifecycle_paths(tmp_path: Path, capsys, monkeypatch, actio
     assert main(["campaign", action, str(output)]) == 0
     assert _payload(capsys)["result"] == {"status": "succeeded"}
     assert called == [output]
+
+
+def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch) -> None:
+    resolved = {"target": {"reference": "tag", "resolved_id": "sha256:" + "a" * 64}}
+    captured: dict[str, object] = {}
+    monkeypatch.setattr("heatstressbench.app.cli.campaigns.resolve_images", lambda values: resolved)
+
+    def start(dataset: Path, output: Path, images: object, **options: object) -> dict[str, str]:
+        captured.update({"dataset": dataset, "images": images, "output": output, **options})
+        return {"status": "succeeded"}
+
+    monkeypatch.setattr("heatstressbench.app.cli.campaigns.start", start)
+    assert (
+        main(
+            [
+                "campaign",
+                "start",
+                str(tmp_path / "dataset"),
+                str(tmp_path / "campaign"),
+                "--image",
+                "target=tag",
+                "--max-rows-per-shard",
+                "240",
+            ]
+        )
+        == 0
+    )
+    assert captured["maximum_rows_per_shard"] == 240
+
+    rebound: list[tuple[Path, Path]] = []
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.verify",
+        lambda output, dataset: rebound.append((output, dataset)) or {"status": "succeeded"},
+    )
+    assert (
+        main(
+            [
+                "campaign",
+                "verify",
+                str(tmp_path / "campaign"),
+                "--dataset",
+                str(tmp_path / "moved"),
+            ]
+        )
+        == 0
+    )
+    assert rebound == [(tmp_path / "campaign", tmp_path / "moved")]

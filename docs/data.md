@@ -137,6 +137,19 @@ The utility submits at most five asynchronous CDS jobs by default; use
 `--max-active-jobs` to select a value from 1 through 10. The raw responses cover
 the complete 0.25° grid. Land-only selection remains a later local operation.
 
+### Prepared global ERA5 contract
+
+Sharded campaigns consume schema `hsb-wbgt-era5-global-hourly-sharded-v1`.
+Its canonical manifest declares one two-dimensional `land-mask` NetCDF artifact
+and an ordered list of daily NetCDF artifacts. Every day contains exactly 24
+UTC `valid_time` values and the `t2m`, `d2m`, `u10`, `v10`, `sp`, `ssrd`, and
+`fdir` variables on the same descending-latitude, ascending `[-180, 180)`
+longitude grid. All files are checksum-pinned and the inventory is closed.
+
+The production monthly-to-daily preparation command is not yet implemented.
+The format-v2 verifier and campaign execution path are available as the
+foundation for that preparation step.
+
 ## Campaign input
 
 `hsb campaign start` accepts all four built-in bundle formats. It identifies the
@@ -148,6 +161,7 @@ artifact paths are rejected before a campaign directory is created.
 Generator N's declared `workload.csv` and local CSV's role-`data` artifact use
 the canonical generated projection. NASA POWER's `workload` declaration and
 ERA5's single role-`data` declaration select their realistic projections.
+Prepared global ERA5 manifests select the format-v2 sharded path instead.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

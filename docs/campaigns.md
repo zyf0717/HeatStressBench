@@ -86,3 +86,55 @@ image ID emitted by an adapter. Explicit non-success result statuses are valid
 campaign output and remain available to comparison workflows; process,
 identity, and transport failures make the target attempt fail. Verification
 does not inspect or execute Docker.
+
+## Sharded campaigns
+
+Campaign format version 2 is provider-neutral: a registered dataset adapter
+verifies the immutable source, plans bounded shards, materializes transient
+canonical rows, and projects each target workload. Source-specific partitioning
+remains in the adapter; execution, checkpoint/resume, and Parquet persistence do
+not depend on NetCDF or ERA5.
+
+Prepared global ERA5 is the first registered adapter. Install the ERA5 extra and
+optionally override the default one-million-row shard bound:
+
+```sh
+uv run --extra era5 hsb campaign start /shared/era5-prepared \
+  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 \
+  --image heatstress=hsb/heatstress:era5 \
+  --image heatstress-r=hsb/heatstress-r:era5 \
+  --image heatstress-jl=hsb/heatstress-jl:era5 \
+  --image liljegren-c=hsb/liljegren-c:era5 \
+  --image thermofeel=hsb/thermofeel:era5 \
+  --image pywbgt=hsb/pywbgt:era5
+```
+
+The bound must be at least 24; all 24 hours for one land cell remain together.
+Shards are ordered by UTC day and row-major land-cell position. Normalized and
+target CSV workloads are transient. Each target emits its existing CSV, which
+is validated and converted with pinned PyArrow into authoritative Zstandard
+Parquet:
+
+```text
+state/YYYY-MM-DD/NNNN/<target>.json
+results/YYYY-MM-DD/NNNN/<target>/adapter-result-manifest.json
+results/YYYY-MM-DD/NNNN/<target>/result-manifest.json
+results/YYYY-MM-DD/NNNN/<target>/results.parquet
+results/YYYY-MM-DD/NNNN/<target>/diagnostics.parquet  # when emitted
+```
+
+`results.parquet` contains non-null `uint32 cycle_ordinal`, UTF-8 `row_id`,
+`uint32 row_ordinal`, dictionary-encoded UTF-8 `status`, and nullable `float64`
+`value_c`. The source ERA5 row identity is retained across every target. Shard
+states checkpoint independently, so resume retries only failed, missing, or
+interrupted target/shard units.
+
+Format-v2 verification requires the referenced dataset. If the shared dataset
+has moved without changing identity, provide its new location:
+
+```sh
+uv run --extra era5 hsb campaign resume .hsb/campaigns/era5-2025 \
+  --dataset /new/shared/era5-prepared
+uv run --extra era5 hsb campaign verify .hsb/campaigns/era5-2025 \
+  --dataset /new/shared/era5-prepared
+```

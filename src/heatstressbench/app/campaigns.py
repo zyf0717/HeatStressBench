@@ -446,7 +446,27 @@ def start(
     *,
     cycles: int,
     timeout: int,
+    maximum_rows_per_shard: int | None = None,
 ) -> dict[str, object]:
+    from heatstressbench.app.campaigns_sharded import DEFAULT_MAXIMUM_ROWS_PER_SHARD
+    from heatstressbench.app.campaigns_sharded import start as start_sharded
+    from heatstressbench.app.data.sharded import adapter_for_manifest
+
+    if adapter_for_manifest(dataset.resolve() / "manifest.json") is not None:
+        return start_sharded(
+            dataset,
+            output,
+            images,
+            cycles=cycles,
+            timeout=timeout,
+            maximum_rows_per_shard=(
+                DEFAULT_MAXIMUM_ROWS_PER_SHARD
+                if maximum_rows_per_shard is None
+                else maximum_rows_per_shard
+            ),
+        )
+    if maximum_rows_per_shard is not None:
+        raise CampaignError("--max-rows-per-shard requires a supported sharded dataset")
     campaign = _prepare_campaign(dataset.resolve(), output.resolve(), images, cycles, timeout)
     return _execute(output.resolve(), campaign)
 
@@ -550,8 +570,18 @@ def _require_resume_images(campaign: dict[str, object]) -> None:
             )
 
 
-def resume(root: Path) -> dict[str, object]:
+def resume(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
     root = root.resolve()
+    try:
+        format_version = read_object(root / CAMPAIGN_FILENAME).get("format_version")
+    except RecordError:
+        format_version = None
+    if format_version == 2:
+        from heatstressbench.app.campaigns_sharded import resume as resume_sharded
+
+        return resume_sharded(root, dataset=dataset)
+    if dataset is not None:
+        raise CampaignError("--dataset is only supported by sharded ERA5 campaigns")
     campaign = _load(root, terminal=False)
     _require_current_source(campaign)
     if campaign["status"] == "succeeded":
@@ -563,8 +593,18 @@ def resume(root: Path) -> dict[str, object]:
     return _execute(root, campaign)
 
 
-def verify(root: Path) -> dict[str, object]:
+def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
     root = root.resolve()
+    try:
+        format_version = read_object(root / CAMPAIGN_FILENAME).get("format_version")
+    except RecordError:
+        format_version = None
+    if format_version == 2:
+        from heatstressbench.app.campaigns_sharded import verify as verify_sharded
+
+        return verify_sharded(root, dataset=dataset)
+    if dataset is not None:
+        raise CampaignError("--dataset is only supported by sharded ERA5 campaigns")
     campaign = _load(root, terminal=True)
     _require_current_source(campaign)
     targets = campaign["targets"]

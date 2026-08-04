@@ -239,17 +239,22 @@ def _campaign(args: argparse.Namespace) -> object:
     output = Path(args.output)
     if args.action == "start":
         images = campaigns.resolve_images(args.image)
-        result = campaigns.start(
-            Path(args.dataset),
-            output,
-            images,
-            cycles=args.cycles,
-            timeout=args.timeout,
-        )
+        options = {"cycles": args.cycles, "timeout": args.timeout}
+        if args.max_rows_per_shard is not None:
+            options["maximum_rows_per_shard"] = args.max_rows_per_shard
+        result = campaigns.start(Path(args.dataset), output, images, **options)
     elif args.action == "resume":
-        result = campaigns.resume(output)
+        result = (
+            campaigns.resume(output, dataset=Path(args.dataset))
+            if args.dataset
+            else campaigns.resume(output)
+        )
     else:
-        result = campaigns.verify(output)
+        result = (
+            campaigns.verify(output, dataset=Path(args.dataset))
+            if args.dataset
+            else campaigns.verify(output)
+        )
     return _response(result)
 
 
@@ -315,10 +320,13 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument("--image", action="append", required=True, metavar="TARGET=IMAGE")
     campaign_start.add_argument("--cycles", type=int, default=1)
     campaign_start.add_argument("--timeout", type=int, default=300)
+    campaign_start.add_argument("--max-rows-per-shard", type=int)
     campaign_resume = campaign.add_parser("resume")
     campaign_resume.add_argument("output")
+    campaign_resume.add_argument("--dataset")
     campaign_verify = campaign.add_parser("verify")
     campaign_verify.add_argument("output")
+    campaign_verify.add_argument("--dataset")
     return root
 
 

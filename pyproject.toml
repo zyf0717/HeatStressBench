@@ -18,6 +18,7 @@ era5 = [
   "ecmwf-datastores-client==0.5.3",
   "netCDF4>=1.7.2,<2",
   "numpy>=2,<3",
+  "pyarrow==25.0.0",
 ]
 
 [project.scripts]
