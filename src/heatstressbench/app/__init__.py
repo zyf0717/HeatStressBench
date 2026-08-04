@@ -1,0 +1,1 @@
+"""HeatStressBench application composition."""

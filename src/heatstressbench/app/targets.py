@@ -1,0 +1,174 @@
+"""Packaged target recipe checks and directly runnable Docker preparation."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from heatstressbench.app.catalog import load
+from heatstressbench.errors import TargetError
+from heatstressbench.framework.records import file_inventory, safe_relative, sha256_file
+
+
+def check(target_id: str) -> dict[str, object]:
+    recipe, path, digest = load("targets", target_id)
+    root = path.parent
+    required = [root / "adapters", root / "environment", root / "capabilities.json"]
+    if not all(item.exists() for item in required):
+        raise TargetError(f"target resources are incomplete: {target_id}")
+    revision = recipe.get("revision")
+    acquisition = recipe.get("acquisition")
+    if not isinstance(revision, dict) or not isinstance(acquisition, dict):
+        raise TargetError(f"target identity is incomplete: {target_id}")
+    immutable = any(
+        isinstance(revision.get(name), str) and revision[name]
+        for name in ("commit", "file_sha256", "sdist_sha256", "wheel_sha256")
+    )
+    if not immutable or not isinstance(acquisition.get("url"), str):
+        raise TargetError(f"target upstream identity is not immutable: {target_id}")
+    recipe_id = recipe.get("id")
+    if not isinstance(recipe_id, str) or not recipe_id:
+        raise TargetError(f"target recipe ID is invalid: {target_id}")
+    return {
+        "exploratory": True,
+        "files": file_inventory(root),
+        "recipe": recipe,
+        "recipe_sha256": digest,
+        "target": recipe_id,
+    }
+
+
+def _verify_source(recipe: dict[str, object], source: Path | None) -> None:
+    revision = recipe["revision"]
+    assert isinstance(revision, dict)
+    mode = recipe["acquisition"]["mode"]  # type: ignore[index]
+    if mode.startswith("pypi-"):
+        if source is not None:
+            raise TargetError("package target preparation does not accept a source tree")
+        return
+    if source is None or not source.is_dir():
+        raise TargetError("target preparation requires --source for this recipe")
+    if mode == "git-fetch-exact-commit-verify-single-blob":
+        relative = revision.get("path")
+        expected = revision.get("file_sha256")
+        if (
+            not isinstance(relative, str)
+            or sha256_file(source / safe_relative(relative)) != expected
+        ):
+            raise TargetError("target source file digest differs")
+        return
+    result = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "HEAD"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0 or result.stdout.strip() != revision.get("commit"):
+        raise TargetError("target source commit differs")
+
+
+def prepare(
+    target_id: str,
+    *,
+    source: Path | None,
+    image: str,
+    build_args: list[str],
+    variant: str,
+) -> dict[str, object]:
+    checked = check(target_id)
+    recipe = checked["recipe"]
+    assert isinstance(recipe, dict)
+    _, recipe_path, _ = load("targets", target_id)
+    root = recipe_path.parent
+    dockerfile_name = {
+        "generated": "Dockerfile",
+        "nasa-power": "Dockerfile.realistic",
+        "era5": "Dockerfile.era5",
+    }.get(variant)
+    if dockerfile_name is None or not (root / "environment" / dockerfile_name).is_file():
+        raise TargetError(f"target variant is unavailable: {target_id}/{variant}")
+    dockerfile_text = (root / "environment" / dockerfile_name).read_text(encoding="utf-8")
+    needs_source = "target-source/" in dockerfile_text
+    if needs_source:
+        _verify_source(recipe, source)
+    elif source is not None:
+        raise TargetError(f"target variant does not accept --source: {target_id}/{variant}")
+    recipe_id = str(checked["target"])
+    context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
+    try:
+        for item in (root / "environment").iterdir():
+            if item.is_file():
+                shutil.copy2(item, context / item.name)
+        adapters = root / "adapters"
+        for item in adapters.iterdir():
+            if item.is_file():
+                shutil.copy2(item, context / item.name)
+        primary = next(
+            (
+                item
+                for item in adapters.iterdir()
+                if item.name in {"adapter.py", "adapter.R", "adapter.jl", "adapter.c", "adapter.sh"}
+            ),
+            None,
+        )
+        if primary is not None:
+            shutil.copy2(primary, context / primary.name)
+        if source is not None and needs_source:
+            revision = recipe["revision"]
+            assert isinstance(revision, dict)
+            relative = revision.get("path")
+            if isinstance(relative, str):
+                target_source = context / "target-source"
+                target_source.mkdir()
+                shutil.copy2(source / relative, target_source / Path(relative).name)
+            else:
+                shutil.copytree(
+                    source, context / "target-source", ignore=shutil.ignore_patterns(".git")
+                )
+        command = [
+            "docker",
+            "build",
+            "--file",
+            str(context / dockerfile_name),
+            "--tag",
+            image,
+        ]
+        revision = recipe["revision"]
+        assert isinstance(revision, dict)
+        for name, value in (
+            ("TARGET_COMMIT", revision.get("commit")),
+            ("SOURCE_BLOB", revision.get("git_blob")),
+        ):
+            if isinstance(value, str):
+                command += ["--build-arg", f"{name}={value}"]
+        for item in build_args:
+            if "=" not in item:
+                raise TargetError("build arguments must be NAME=VALUE")
+            command += ["--build-arg", item]
+        command += [str(context)]
+        completed = subprocess.run(command, check=False, stdout=sys.stderr, stderr=sys.stderr)
+        if completed.returncode:
+            raise TargetError(f"target image build failed with exit {completed.returncode}")
+    except FileNotFoundError as error:
+        raise TargetError("Docker is unavailable") from error
+    finally:
+        shutil.rmtree(context, ignore_errors=True)
+    inspected = subprocess.run(
+        ["docker", "image", "inspect", image, "--format", "{{.Id}}"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if inspected.returncode or not inspected.stdout.strip():
+        raise TargetError("prepared image identity is unavailable")
+    return {
+        "exploratory": True,
+        "image": image,
+        "image_id": inspected.stdout.strip(),
+        "recipe_sha256": checked["recipe_sha256"],
+        "target": recipe_id,
+        "variant": variant,
+    }

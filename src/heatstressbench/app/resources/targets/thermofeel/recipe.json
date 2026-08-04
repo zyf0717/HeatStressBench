@@ -1,0 +1,58 @@
+{
+  "acquisition": {
+    "mode": "pypi-wheel-exact-version-and-sha256",
+    "retention": "local-work-only",
+    "url": "https://files.pythonhosted.org/packages/c1/e2/eac387d67ccf3df506e858af16d5a20201cbcf21dae53e923be2e70efbee/thermofeel-2.3.0-py3-none-any.whl"
+  },
+  "citations": [
+    {
+      "doi": "10.1016/j.softx.2022.101005",
+      "title": "Thermofeel: A python thermal comfort indices library"
+    },
+    {
+      "title": "thermofeel 2.3.0 calculate_wbgt_liljegren",
+      "url": "https://github.com/ecmwf/thermofeel/blob/5f3d05ec8f3520da39b8356ee3a032a4df944479/thermofeel/thermofeel.py"
+    }
+  ],
+  "display_name": "thermofeel 2.3.0",
+  "format_version": 1,
+  "id": "thermofeel",
+  "license": {
+    "concluded": "Apache-2.0",
+    "declared": "Apache Software License",
+    "redistribute_image": false,
+    "redistribute_source": true
+  },
+  "provenance": {
+    "canonical_repository": "https://github.com/ecmwf/thermofeel",
+    "publisher": "European Centre for Medium-Range Weather Forecasts (ECMWF)",
+    "pypi_project": "https://pypi.org/project/thermofeel/2.3.0/"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbol": "thermofeel.calculate_wbgt_liljegren",
+    "url": "https://github.com/ecmwf/thermofeel/blob/5f3d05ec8f3520da39b8356ee3a032a4df944479/thermofeel/thermofeel.py"
+  },
+  "repository": {
+    "canonical": true,
+    "owner": "ecmwf",
+    "url": "https://github.com/ecmwf/thermofeel"
+  },
+  "revision": {
+    "commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
+    "sdist_sha256": "3546db63e93737e91692973d642c016c1ae832626258e2d8d31aca82fc0fb254",
+    "tag": "2.3.0",
+    "tag_object": "6536c7041d362b7b40f5e703982bac7eb920eebd",
+    "version": "2.3.0",
+    "wheel_sha256": "32b9b1db96edaebbff84c82d78f8850400c84e7b5c0e5c2304a39942a67972ad"
+  },
+  "runtime": {
+    "abi": "python>=3.10",
+    "resolution": "packaged-lock"
+  },
+  "configurations": {
+    "era5": "era5-thermofeel",
+    "generated": "generated-thermofeel",
+    "nasa-power": "nasa-power-thermofeel"
+  }
+}

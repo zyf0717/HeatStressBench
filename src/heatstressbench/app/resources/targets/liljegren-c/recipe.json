@@ -1,0 +1,64 @@
+{
+  "acquisition": {
+    "mode": "git-fetch-exact-commit-verify-single-blob",
+    "retention": "local-work-only",
+    "url": "https://github.com/mdljts/wbgt.git"
+  },
+  "citations": [
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    },
+    {
+      "title": "Mirrored original WBGT C source",
+      "url": "https://github.com/mdljts/wbgt/blob/cd672a886880b67f3f27bdbf75038d8f7ff0bac2/src/wbgt.c.original"
+    }
+  ],
+  "display_name": "Liljegren C v1.1",
+  "format_version": 1,
+  "id": "liljegren-c",
+  "license": {
+    "concluded": "LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "declared": "embedded source header",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "provenance": {
+    "canonical_source_available": false,
+    "mirror": true,
+    "mirror_repository": "https://github.com/mdljts/wbgt",
+    "original_author": "James C. Liljegren",
+    "original_organization": "Argonne National Laboratory",
+    "source_authenticity": "mirror assertion; not independently authenticated"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbols": [
+      "calc_wbgt",
+      "esat"
+    ],
+    "url": "https://github.com/mdljts/wbgt/blob/cd672a886880b67f3f27bdbf75038d8f7ff0bac2/src/wbgt.c.original"
+  },
+  "repository": {
+    "canonical": false,
+    "owner": "mdljts",
+    "url": "https://github.com/mdljts/wbgt"
+  },
+  "revision": {
+    "commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
+    "file_sha256": "1bd6bd3a8365225dc9f872e8674c5f76b6fcd62a6edda08df087010e44617d90",
+    "git_blob": "7bc6e6ddd76a538d6454b27e9b252667846e6c9b",
+    "path": "src/wbgt.c.original",
+    "source_tree": "3f4bcd0a7f2b9e458b3fa4b299d9909644fdb599",
+    "version": "1.1"
+  },
+  "runtime": {
+    "abi": "gnu89-c",
+    "resolution": "packaged-lock"
+  },
+  "configurations": {
+    "era5": "era5-liljegren-c",
+    "generated": "generated-liljegren-c",
+    "nasa-power": "nasa-power-liljegren-c"
+  }
+}

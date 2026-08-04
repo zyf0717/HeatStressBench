@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from collections import Counter
+from hashlib import sha256
+
+import pytest
+
+from heatstressbench.app.data.generator_n.generator import (
+    DAYLIGHT_COUNT,
+    NIGHT_COUNT,
+    ROW_COUNT,
+    SEED,
+    SplitMix64,
+    generate_records,
+    midpoint_stratified,
+    permutation,
+)
+from heatstressbench.app.data.generator_n.serialization import (
+    canonical_row_line,
+    fixed_decimal,
+    serialize_workload,
+)
+from heatstressbench.errors import GenerationError
+
+EXPECTED_DRAWS = (
+    0x0A6A9D55DB13FB28,
+    0x34752CDB2125A3F1,
+    0x5CACB21787E04CD0,
+    0x4C3716D365B2FE4E,
+)
+EXPECTED_FIRST_ROW = (
+    b"wbgt-row-00000001,42.543334,22.788513,0.821752,0.000000,"
+    b"2024-03-21T07:22:33Z,-91.977540,14.515380,876.934814,0.000000000\n"
+)
+EXPECTED_LAST_ROW = (
+    b"wbgt-row-00004096,20.215454,10.186829,3.763891,933.496093,"
+    b"2024-09-22T13:01:30Z,11.997070,11.359619,973.431396,0.368603515\n"
+)
+EXPECTED_WORKLOAD_SHA256 = "1d78ad4c209a2a4d03fd48cee335cf41d7d9694f1dbbf679a66edaebdba9c995"
+
+
+def test_splitmix64_known_answers_and_wraparound() -> None:
+    random = SplitMix64(SEED)
+    assert tuple(random.next_u64() for _ in range(4)) == EXPECTED_DRAWS
+
+    wrapped = SplitMix64((1 << 64) - 1)
+    assert 0 <= wrapped.next_u64() < 1 << 64
+
+
+def test_random_bounds_and_permutation() -> None:
+    random = SplitMix64(SEED)
+    assert random.randbelow(1) == 0
+    with pytest.raises(GenerationError):
+        random.randbelow(0)
+    with pytest.raises(GenerationError):
+        random.randbelow((1 << 64) + 1)
+
+    first = permutation(32, SplitMix64(SEED))
+    second = permutation(32, SplitMix64(SEED))
+    assert first == second
+    assert sorted(first) == list(range(32))
+    with pytest.raises(GenerationError):
+        permutation(-1, SplitMix64(SEED))
+
+
+def test_midpoint_stratification_uses_exact_integers() -> None:
+    assert [midpoint_stratified(rank, 4, 0, 100) for rank in range(4)] == [12, 37, 62, 87]
+    assert midpoint_stratified(0, 4, -100, 100) == -75
+    with pytest.raises(GenerationError):
+        midpoint_stratified(4, 4, 0, 100)
+    with pytest.raises(GenerationError):
+        midpoint_stratified(0, 0, 0, 100)
+    with pytest.raises(GenerationError):
+        midpoint_stratified(0, 1, 1, 1)
+
+
+def test_generator_n_full_known_answer() -> None:
+    records = generate_records()
+    rows = tuple(record.row for record in records)
+    workload = serialize_workload(rows)
+
+    assert len(records) == ROW_COUNT
+    assert Counter(record.daylight for record in records) == {
+        True: DAYLIGHT_COUNT,
+        False: NIGHT_COUNT,
+    }
+    assert Counter(record.base_date.isoformat() for record in records) == {
+        "2024-03-20": 2_048,
+        "2024-09-22": 2_048,
+    }
+    assert canonical_row_line(rows[0]) == EXPECTED_FIRST_ROW
+    assert canonical_row_line(rows[-1]) == EXPECTED_LAST_ROW
+    assert sha256(EXPECTED_FIRST_ROW).hexdigest() == (
+        "286e6c3f3eee2f011fa0de9008887622e48af233dfc2efb88aaf61f194715b62"
+    )
+    assert sha256(EXPECTED_LAST_ROW).hexdigest() == (
+        "5d9bae09c7ddaa96a1fc8cdeeda908310dceef5b8cbffd17a37aede11585211e"
+    )
+    assert len(workload) == 501_941
+    assert sha256(workload).hexdigest() == EXPECTED_WORKLOAD_SHA256
+
+    assert all(row.dew_point_micro_c < row.air_temperature_micro_c for row in rows)
+    assert all(row.wind_speed_micro_m_s >= 200_000 for row in rows)
+    assert all(row.pressure_micro_hpa > 0 for row in rows)
+
+
+def test_fixed_decimal_never_uses_floating_point_syntax() -> None:
+    assert fixed_decimal(0, 1_000_000, 6) == "0.000000"
+    assert fixed_decimal(-1, 1_000_000, 6) == "-0.000001"
+    assert fixed_decimal(1_050_000_000, 1_000_000, 6) == "1050.000000"
+    with pytest.raises(GenerationError):
+        fixed_decimal(1, 100, 6)

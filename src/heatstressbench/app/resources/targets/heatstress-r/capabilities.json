@@ -1,0 +1,79 @@
+{
+  "controls": {
+    "dew_point_tolerance_c": {
+      "mapping": "dewpoint_tolerance",
+      "mode": "configurable",
+      "value": "0.0001"
+    },
+    "direct_fraction": {
+      "mapping": "direct_fraction",
+      "mode": "configurable",
+      "value": "0.8"
+    },
+    "globe_diameter_m": {
+      "mapping": "globe_diameter",
+      "mode": "configurable",
+      "value": "0.05"
+    },
+    "legacy_tolerance": {
+      "mapping": "tolerance",
+      "mode": "configurable",
+      "value": "0.0001"
+    },
+    "minimum_wind_speed_m_s": {
+      "mapping": "min_wind_speed",
+      "mode": "configurable",
+      "value": "0.1"
+    },
+    "pressure_hpa": {
+      "mapping": "pressure",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "residual_tolerance_k": {
+      "mapping": "residual_tolerance",
+      "mode": "configurable",
+      "value": "0.0001"
+    },
+    "root_tolerance_k": {
+      "mapping": "root_tolerance",
+      "mode": "configurable",
+      "value": "0.000001"
+    },
+    "surface_albedo": {
+      "mapping": "surface_albedo",
+      "mode": "configurable",
+      "value": "0.4"
+    },
+    "timestamp_policy": {
+      "mapping": "solar_time=timestamp over projected timestamps",
+      "mode": "configurable",
+      "value": "utc-hour"
+    },
+    "workers": {
+      "mapping": "workers",
+      "mode": "configurable",
+      "value": "1"
+    }
+  },
+  "format_version": 1,
+  "input": {
+    "batching": "row-aligned vector batch",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa",
+      "direct_fraction"
+    ],
+    "timestamp_precision": "whole-second UTC instant"
+  },
+  "mapping_revision": "heatstress-r-wbgt-legacy-common-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "4fe741fd6bdd15e556450283113069f62250e044",
+  "target_id": "heatstress-r"
+}

@@ -1,0 +1,9 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+COPY adapter-realistic.py realistic_timestamp.py /opt/
+RUN mv /opt/adapter-realistic.py /opt/adapter.py \
+    && chmod 0555 /opt/adapter.py /opt/realistic_timestamp.py \
+    && chmod a-w /opt
+USER 65532:65532

@@ -1,0 +1,70 @@
+{
+  "controls": {
+    "direct_fraction": {
+      "mapping": "calculate_wbgt_liljegren fdir",
+      "mode": "configurable",
+      "value": "0.8"
+    },
+    "humidity_method": {
+      "mapping": "calculate_relative_humidity_percent(t2_k,td_k)",
+      "mode": "fixed",
+      "value": "thermofeel-relative-humidity-percent"
+    },
+    "pressure_hpa": {
+      "mapping": "calculate_wbgt_liljegren pressure",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "solar_zenith_method": {
+      "mapping": "earthkit.meteo.solar.array.cos_solar_zenith_angle",
+      "mode": "fixed",
+      "value": "earthkit-meteo-1.0.0-instantaneous"
+    },
+    "timestamp_policy": {
+      "mapping": "grouped naive UTC datetime values",
+      "mode": "configurable",
+      "value": "utc-hour"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "calculate_wbgt_liljegren va",
+      "mode": "fixed",
+      "value": "10"
+    },
+    "wind_scaling": {
+      "mapping": "calculate_wbgt_liljegren wind_scaling",
+      "mode": "configurable",
+      "value": "liljegren"
+    },
+    "workers": {
+      "mapping": "single Python process and NumPy batch",
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "format_version": 1,
+  "implementation_observations": {
+    "direct_fraction": "target clamps to [0,0.9] and zero below its solar threshold",
+    "minimum_wind_speed_m_s_at_10m": "0.62",
+    "non_convergence": "NaN",
+    "output_unit": "kelvin converted to Celsius by adapter"
+  },
+  "input": {
+    "batching": "row-aligned NumPy vector batch per cycle",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa",
+      "direct_fraction"
+    ],
+    "timestamp_precision": "integer UTC hour"
+  },
+  "mapping_revision": "thermofeel-wbgt-liljegren-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
+  "target_id": "thermofeel"
+}

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+fail <- function(message) {
+  writeLines(paste0("adapter-error: ", message), stderr())
+  quit(status = 2L)
+}
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 4L) fail("expected INPUT OUTPUT_DIR CYCLES RUN_CONFIG")
+cycles <- suppressWarnings(as.integer(args[[3L]]))
+image_id <- Sys.getenv("HSB_IMAGE_ID")
+if (is.na(cycles) || cycles < 1L || !dir.exists(args[[2L]]) ||
+    !grepl("^sha256:[0-9a-f]{64}$", image_id)) fail("invocation differs")
+config_text <- paste(readLines(args[[4L]], warn = FALSE), collapse = "")
+if (!grepl('"target_id":"heatstress"', config_text, fixed = TRUE) ||
+    !grepl('"operation_id":"liljegren-outdoor-wbgt-v1"', config_text, fixed = TRUE) ||
+    !grepl('"mode":"native-use"', config_text, fixed = TRUE)) fail("run configuration differs")
+config_digest <- strsplit(system2("sha256sum", args[[4L]], stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
+expected <- c("row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s", "solar_radiation_w_m2", "timestamp_utc", "longitude_deg_east", "latitude_deg_north", "pressure_hpa", "direct_fraction")
+input <- read.csv(args[[1L]], stringsAsFactors = FALSE, check.names = FALSE)
+if (!identical(names(input), expected) || nrow(input) < 1L || anyDuplicated(input$row_id)) fail("input differs")
+times <- as.POSIXct(input$timestamp_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+if (anyNA(times) || any(format(times, "%M:%S", tz = "UTC") != "00:00") || any(input$pressure_hpa != 1010) || any(input$direct_fraction != 0.8)) fail("legacy input capability differs")
+suppressPackageStartupMessages(library(HeatStress))
+results_path <- file.path(args[[2L]], "results.csv")
+stream <- file(results_path, open = "wt", encoding = "UTF-8")
+writeLines("cycle_ordinal,row_id,row_ordinal,status,value_c", stream)
+for (cycle in seq_len(cycles)) for (ordinal in seq_len(nrow(input))) {
+  result <- tryCatch(wbgt.Liljegren(tas = input$air_temperature_c[[ordinal]], dewp = input$dew_point_c[[ordinal]], wind = input$wind_speed_m_s[[ordinal]], radiation = input$solar_radiation_w_m2[[ordinal]], dates = times[ordinal], lon = input$longitude_deg_east[[ordinal]], lat = input$latitude_deg_north[[ordinal]], tolerance = 1e-4, noNAs = TRUE, swap = FALSE, hour = TRUE), error = function(error) NULL)
+  if (is.null(result)) { status <- "target-error"; value <- "" } else if (is.na(result$data[[1L]])) { status <- "non-convergent"; value <- "" } else if (!is.finite(result$data[[1L]])) { status <- "non-finite"; value <- "" } else { status <- "ok"; value <- sprintf("%.17g", result$data[[1L]]) }
+  writeLines(paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","), stream)
+}
+close(stream)
+digest <- strsplit(system2("sha256sum", results_path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
+manifest <- sprintf('{"adapter_revision":"heatstress-era5-land-native-v1","cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"1.0.8.1"}\n', cycles, image_id, nrow(input) * cycles, digest, config_digest)
+writeChar(manifest, file.path(args[[2L]], "result-manifest.json"), eos = NULL, useBytes = TRUE)

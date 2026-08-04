@@ -1,0 +1,65 @@
+{
+  "controls": {
+    "averaging_period_minutes": {
+      "mapping": "calc_wbgt avg",
+      "mode": "configurable",
+      "value": "0"
+    },
+    "gmt_offset_hours": {
+      "mapping": "calc_wbgt gmt",
+      "mode": "configurable",
+      "value": "0"
+    },
+    "pressure_hpa": {
+      "mapping": "calc_wbgt pres",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "timestamp_policy": {
+      "mapping": "UTC calendar fields at exact hour",
+      "mode": "configurable",
+      "value": "utc-hour"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "calc_wbgt zspeed at REF_HEIGHT",
+      "mode": "fixed",
+      "value": "2"
+    },
+    "workers": {
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "format_version": 1,
+  "implementation_observations": {
+    "arithmetic": "single-precision float",
+    "convergence": "0.02 with MAX_ITER=50",
+    "direct_fraction": "derived internally by calc_solar_parameters; serialized field verified but not passed",
+    "globe_diameter_m": "0.0508",
+    "humidity_mapping": "100 * esat(Tdew + 273.15, 0) / esat(Tair + 273.15, 0)",
+    "minimum_wind_speed_m_s": "0.13",
+    "surface_albedo": "0.45"
+  },
+  "input": {
+    "batching": "adapter loop in canonical row order",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa"
+    ],
+    "ignored_transport_fields": [
+      "direct_fraction"
+    ],
+    "timestamp_precision": "integer UTC hour"
+  },
+  "mapping_revision": "liljegren-c-wbgt-native-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "source_blob": "7bc6e6ddd76a538d6454b27e9b252667846e6c9b",
+  "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
+  "target_id": "liljegren-c"
+}

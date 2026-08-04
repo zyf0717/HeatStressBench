@@ -1,0 +1,7 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+COPY adapter-era5.R /opt/adapter.R
+RUN chmod 0555 /opt/adapter.R && chmod a-w /opt
+USER 65532:65532

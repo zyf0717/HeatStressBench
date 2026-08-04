@@ -1,0 +1,53 @@
+{
+  "acquisition": {
+    "mode": "git-fetch-exact-commit",
+    "retention": "local-work-only",
+    "url": "https://github.com/zyf0717/HeatStress.jl.git"
+  },
+  "citations": [
+    {
+      "title": "HeatStress.jl",
+      "url": "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/CITATION.cff"
+    },
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    }
+  ],
+  "display_name": "HeatStress.jl",
+  "format_version": 1,
+  "id": "heatstress-jl",
+  "license": {
+    "concluded": "MIT",
+    "declared": "MIT",
+    "license_file_blob": "0267e6a2bb98dae757d6ebf151b33a3d1faf1bcb",
+    "redistribute_image": false
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "urls": [
+      "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/docs/src/api.md",
+      "https://github.com/zyf0717/HeatStress.jl/blob/2544a6d620b5283a912f008bd951f1952a54a4c5/docs/src/inputs.md",
+      "https://github.com/zyf0717/HeatStress.jl/releases/tag/v0.3.2"
+    ]
+  },
+  "repository": {
+    "canonical": "https://github.com/zyf0717/HeatStress.jl",
+    "owner": "Yifei Zheng"
+  },
+  "revision": {
+    "commit": "2544a6d620b5283a912f008bd951f1952a54a4c5",
+    "source_tree": "f51acba6de48ea930865b21a0af5e3f8846ca344",
+    "tag": "v0.3.2",
+    "tag_object": "4a6a70773e28898150ed42cebdc5cfe712c179b0"
+  },
+  "runtime": {
+    "compatibility": "julia >=1.10",
+    "resolution": "packaged-lock"
+  },
+  "configurations": {
+    "era5": "era5-heatstress-jl",
+    "generated": "generated-heatstress-jl",
+    "nasa-power": "nasa-power-heatstress-jl"
+  }
+}

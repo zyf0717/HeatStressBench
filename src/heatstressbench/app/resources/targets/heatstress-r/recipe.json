@@ -1,0 +1,56 @@
+{
+  "acquisition": {
+    "mode": "git-fetch-exact-commit",
+    "retention": "local-work-only",
+    "url": "https://github.com/zyf0717/HeatStressR.git"
+  },
+  "citations": [
+    {
+      "title": "HeatStressR",
+      "url": "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/DESCRIPTION"
+    },
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    }
+  ],
+  "display_name": "HeatStressR",
+  "format_version": 1,
+  "id": "heatstress-r",
+  "license": {
+    "concluded": "GPL-3.0-only",
+    "declared": "GPL-3",
+    "redistribute_image": false
+  },
+  "provenance": {
+    "fork": true,
+    "parent": "https://github.com/anacv/HeatStress",
+    "parent_author": "Ana Casanueva"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "urls": [
+      "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/inst/doc/liljegren-inputs.md",
+      "https://github.com/zyf0717/HeatStressR/blob/4fe741fd6bdd15e556450283113069f62250e044/man/wbgt.Liljegren.Rd"
+    ]
+  },
+  "repository": {
+    "canonical": "https://github.com/zyf0717/HeatStressR",
+    "owner": "Yifei Zheng"
+  },
+  "revision": {
+    "commit": "4fe741fd6bdd15e556450283113069f62250e044",
+    "source_tree": "0d66d9dca19c5f7dcbf77331b53f9593894cde82",
+    "tag": "v2.2.0",
+    "tag_object": null
+  },
+  "runtime": {
+    "compatibility": "r >=3.4.0",
+    "resolution": "packaged-lock"
+  },
+  "configurations": {
+    "era5": "era5-heatstress-r",
+    "generated": "generated-common",
+    "nasa-power": "nasa-power-heatstress-r"
+  }
+}

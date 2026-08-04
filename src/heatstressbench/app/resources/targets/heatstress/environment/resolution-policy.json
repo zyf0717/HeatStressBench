@@ -1,0 +1,10 @@
+{
+  "allowed_image_repository": "docker.io/rocker/r-ver",
+  "dependency_source": "runtime-image-package-manager",
+  "format_version": 1,
+  "native_platform_required": true,
+  "prerelease_allowed": false,
+  "runtime_compatibility": "r >=2.10.0",
+  "selection": "packaged-lock",
+  "target_commit": "f77a263ba6820a79b7092518ff4376c787ac45b2"
+}
