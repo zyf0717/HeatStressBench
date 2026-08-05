@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -9,6 +10,7 @@ from heatstressbench.errors import GenerationError
 
 SCHEMA_ID = "hsb-wbgt-input-v1"
 RECIPE_ID = "generator-n-v2"
+SCALABLE_RECIPE_ID = "generator-n-v3"
 SEED = 0x4853425F57424754
 ROW_COUNT = 4_096
 DAYLIGHT_COUNT = 3_072
@@ -125,8 +127,8 @@ def _permutations(random: SplitMix64) -> dict[str, list[int]]:
     return {name: permutation(size, random) for name, size in specifications}
 
 
-def generate_records() -> tuple[GeneratedRecord, ...]:
-    """Generate all rows and internal phase/date facts in canonical order."""
+def _generate_canonical_records() -> tuple[GeneratedRecord, ...]:
+    """Generate the fixed v2 known-answer workload."""
 
     ranks = _permutations(SplitMix64(SEED))
     records: list[GeneratedRecord] = []
@@ -204,7 +206,65 @@ def generate_records() -> tuple[GeneratedRecord, ...]:
     return tuple(records)
 
 
-def generate_rows() -> tuple[WorkloadRow, ...]:
+def _sample(random: SplitMix64, lower: int, upper: int) -> int:
+    if lower >= upper:
+        raise GenerationError("sample lower bound must be less than upper bound")
+    return lower + random.randbelow(upper - lower)
+
+
+def _scalable_record(index: int) -> GeneratedRecord:
+    """Generate one independently seeded v3 record in constant memory."""
+
+    seed = SplitMix64(SEED ^ index).next_u64()
+    random = SplitMix64(seed)
+    air = _sample(random, 10_000_000, 45_000_000)
+    depression = _sample(random, 500_000, 20_000_000)
+    daylight = random.randbelow(4) < 3
+    base_date = date(2024, 3, 20) if random.randbelow(2) == 0 else date(2024, 9, 22)
+    longitude = _sample(random, -180_000_000, 180_000_000)
+    if daylight:
+        local_solar_second = _sample(random, 36_000, 50_400)
+        radiation = _sample(random, 100_000_000, 1_100_000_000)
+        direct_fraction = _sample(random, 50_000_000, 950_000_000)
+    else:
+        local_solar_second = _sample(random, 79_200, 93_600)
+        radiation = 0
+        direct_fraction = 0
+
+    row = WorkloadRow(
+        row_id=f"wbgt-row-{index:08d}",
+        air_temperature_micro_c=air,
+        dew_point_micro_c=air - depression,
+        wind_speed_micro_m_s=_sample(random, 200_000, 8_000_000),
+        solar_radiation_micro_w_m2=radiation,
+        timestamp_utc=_nearest_utc_hour(base_date, local_solar_second, longitude),
+        longitude_micro_deg_east=longitude,
+        latitude_micro_deg_north=_sample(random, -23_000_000, 23_000_000),
+        pressure_micro_hpa=_sample(random, 800_000_000, 1_050_000_000),
+        direct_fraction_nano=direct_fraction,
+    )
+    return GeneratedRecord(row=row, daylight=daylight, base_date=base_date)
+
+
+def iter_records(row_count: int = ROW_COUNT) -> Iterator[GeneratedRecord]:
+    """Iterate deterministic records without retaining a custom-size workload."""
+
+    if isinstance(row_count, bool) or not isinstance(row_count, int) or row_count < 1:
+        raise GenerationError("Generator N row count must be a positive integer")
+    if row_count == ROW_COUNT:
+        yield from _generate_canonical_records()
+        return
+    for index in range(1, row_count + 1):
+        yield _scalable_record(index)
+
+
+def generate_records(row_count: int = ROW_COUNT) -> tuple[GeneratedRecord, ...]:
+    """Generate rows and internal phase/date facts in canonical order."""
+
+    return tuple(iter_records(row_count))
+
+
+def generate_rows(row_count: int = ROW_COUNT) -> tuple[WorkloadRow, ...]:
     """Generate the canonical public workload rows."""
 
-    return tuple(record.row for record in generate_records())
+    return tuple(record.row for record in iter_records(row_count))

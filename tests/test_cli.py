@@ -27,6 +27,14 @@ def test_data_operations_return_artifact_local_results(tmp_path: Path, capsys) -
     assert _payload(capsys)["result"]["row_count"] > 0  # type: ignore[index]
 
 
+def test_generator_n_build_accepts_custom_row_count(tmp_path: Path, capsys) -> None:
+    bundle = tmp_path / "bundle"
+    assert main(["data", "build", "generator-n", str(bundle), "--rows", "257"]) == 0
+    assert _payload(capsys)["result"]["row_count"] == 257  # type: ignore[index]
+    assert main(["data", "verify", "generator-n", str(bundle)]) == 0
+    assert _payload(capsys)["result"]["row_count"] == 257  # type: ignore[index]
+
+
 def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:

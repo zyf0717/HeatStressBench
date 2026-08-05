@@ -94,8 +94,12 @@ def _data(args: argparse.Namespace) -> object:
     bundle = Path(args.output if args.action == "build" else args.bundle)
     if args.action == "build":
         source = Path(args.source) if args.source else None
+        if provider != "generated" and args.rows is not None:
+            raise RecordError("--rows is supported only for Generator N")
         if provider == "generated":
-            result = generate_bundle(bundle)
+            result = (
+                generate_bundle(bundle) if args.rows is None else generate_bundle(bundle, args.rows)
+            )
         elif provider == "local-csv":
             if source is None or not args.mapping:
                 raise RecordError("local-csv build requires --source and --mapping")
@@ -317,6 +321,11 @@ def parser() -> argparse.ArgumentParser:
     build.add_argument("--source")
     build.add_argument("--mapping")
     build.add_argument("--source-notes")
+    build.add_argument(
+        "--rows",
+        type=int,
+        help="Generator N row count (default: 4096)",
+    )
     verify = data.add_parser("verify")
     verify.add_argument("profile")
     verify.add_argument("bundle")

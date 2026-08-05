@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 from collections import Counter
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
+from heatstressbench.app.data.generator_n.bundle import generate_bundle, verify_bundle
 from heatstressbench.app.data.generator_n.generator import (
     DAYLIGHT_COUNT,
     NIGHT_COUNT,
@@ -12,6 +15,7 @@ from heatstressbench.app.data.generator_n.generator import (
     SEED,
     SplitMix64,
     generate_records,
+    iter_records,
     midpoint_stratified,
     permutation,
 )
@@ -106,6 +110,39 @@ def test_generator_n_full_known_answer() -> None:
         row.timestamp_utc.minute == row.timestamp_utc.second == row.timestamp_utc.microsecond == 0
         for row in rows
     )
+
+
+def test_generator_n_custom_size_is_unique_valid_and_reproducible(tmp_path: Path) -> None:
+    records = tuple(iter_records(10_000))
+    rows = tuple(record.row for record in records)
+
+    assert len({row.row_id for row in rows}) == 10_000
+    assert rows == tuple(record.row for record in iter_records(10_000))
+    assert 7_300 < sum(record.daylight for record in records) < 7_700
+    assert all(row.dew_point_micro_c < row.air_temperature_micro_c for row in rows)
+    assert all(row.wind_speed_micro_m_s >= 200_000 for row in rows)
+    assert all(row.pressure_micro_hpa > 0 for row in rows)
+    assert all(
+        row.solar_radiation_micro_w_m2 > 0 and row.direct_fraction_nano > 0
+        if record.daylight
+        else row.solar_radiation_micro_w_m2 == row.direct_fraction_nano == 0
+        for record, row in zip(records, rows, strict=True)
+    )
+
+    first = generate_bundle(tmp_path / "first", 10_000)
+    second = generate_bundle(tmp_path / "second", 10_000)
+    assert first.workload_sha256 == second.workload_sha256
+    assert first.row_digests_sha256 == second.row_digests_sha256
+    assert verify_bundle(tmp_path / "first") == first
+    manifest = json.loads((tmp_path / "first" / "manifest.json").read_text())
+    assert manifest["recipe"]["id"] == "generator-n-v3"
+    assert manifest["recipe"]["rows"] == 10_000
+
+
+@pytest.mark.parametrize("row_count", [0, -1, True, 1.5])
+def test_generator_n_rejects_invalid_custom_size(row_count: int) -> None:
+    with pytest.raises(GenerationError, match="positive integer"):
+        tuple(iter_records(row_count))
 
 
 def test_fixed_decimal_never_uses_floating_point_syntax() -> None:

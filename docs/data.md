@@ -36,7 +36,7 @@ bundles retain additional source and harmonization fields.
 
 ## Generator N
 
-Generator N creates exactly 4,096 rows using SplitMix64 and integer-only
+Generator N creates 4,096 rows by default using SplitMix64 and integer-only
 midpoint-stratified sampling. The fixed seed is `0x4853425f57424754`.
 It contains 3,072 daylight and 1,024 night rows across March and September
 2024 reference dates. It spans temperature, dew-point depression, wind,
@@ -46,9 +46,18 @@ depending on network data or binary floating-point generation. Recipe
 hour so the generated workload directly satisfies the fixed `utc-hour` target
 configuration.
 
+For throughput workloads, `--rows` selects a custom size. Recipe
+`generator-n-v3` independently seeds and samples each row, streams bundle
+generation in constant memory, and remains exactly reproducible. It preserves
+the same ranges, 75/25 daylight-night sampling, reference dates, and validity
+constraints without repeating a smaller workload.
+
 ```sh
 uv run hsb data build generator-n .hsb/data/generator-n
 uv run hsb data verify generator-n .hsb/data/generator-n
+
+# Approximately one million unique sampled rows
+uv run hsb data build generator-n .hsb/data/generator-n-1m --rows 1000000
 ```
 
 The bundle contains `workload.csv`, `row-digests.csv`, and `manifest.json`.
