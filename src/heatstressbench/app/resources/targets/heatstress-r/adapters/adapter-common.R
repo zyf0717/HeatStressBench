@@ -23,6 +23,9 @@ if (!grepl('"format_version":1', config_text, fixed = TRUE) ||
     !grepl('"heatstress-r"', config_text, fixed = TRUE)) {
   fail("run configuration does not support heatstress-r")
 }
+decomposition <- grepl(
+  '"schema_id":"hsb-wbgt-decomposition-sweep-v1"', config_text, fixed = TRUE
+)
 
 expected <- c(
   "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -45,8 +48,12 @@ if (anyNA(timestamps)) fail("timestamp is malformed")
 if (any(format(timestamps, "%M:%S", tz = "UTC") != "00:00")) {
   fail("timestamp is not on an exact UTC hour")
 }
-if (any(input$pressure_hpa != 1010)) fail("pressure differs from common configuration")
-if (any(input$direct_fraction != 0.8)) fail("direct fraction differs from common configuration")
+if (!decomposition && any(input$pressure_hpa != 1010)) {
+  fail("pressure differs from common configuration")
+}
+if (!decomposition && any(input$direct_fraction != 0.8)) {
+  fail("direct fraction differs from common configuration")
+}
 
 suppressPackageStartupMessages(library(HeatStressR))
 results_path <- file.path(output_dir, "results.csv")

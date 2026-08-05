@@ -48,6 +48,7 @@
     "resolution": "runtime-resolved"
   },
   "configurations": {
+    "decomposition": "decomposition-heatstress",
     "era5": "era5-heatstress",
     "generated": "generated-common",
     "nasa-power": "nasa-power-heatstress"

@@ -47,6 +47,7 @@
     "resolution": "runtime-resolved"
   },
   "configurations": {
+    "decomposition": "decomposition-thermofeel",
     "era5": "era5-thermofeel",
     "generated": "generated-thermofeel",
     "nasa-power": "nasa-power-thermofeel"

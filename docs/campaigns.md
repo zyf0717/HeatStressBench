@@ -95,6 +95,11 @@ canonical rows, and projects each target workload. Source-specific partitioning
 remains in the adapter; execution, checkpoint/resume, and Parquet persistence do
 not depend on NetCDF or ERA5.
 
+The decomposition sweep uses the normal format-v1 campaign path: its complete
+22,215-row workload runs once for each target, serially in canonical target
+order. It does not use the shard scheduler or accept `--max-rows-per-shard`,
+`--workers`, date selection, or target diagnostics.
+
 Global ERA5 can execute directly over the lightweight monthly-source dataset.
 Install the ERA5 extra and optionally override the default one-million-row shard
 bound:
@@ -167,8 +172,9 @@ uv run --extra era5 hsb campaign verify .hsb/campaigns/era5-2025 \
 
 ## Exploratory comparative analysis
 
-Successful format-v2 campaigns can be streamed into all-pairs CSV summaries and
-a Markdown report without reopening the source dataset:
+Successful format-v2 campaigns and normal format-v1 decomposition campaigns can
+be streamed into all-pairs CSV summaries and a Markdown report without reopening
+the source dataset:
 
 ```sh
 uv run --extra analysis hsb campaign analyze .hsb/campaigns/era5-2025
@@ -181,6 +187,12 @@ pair is reported once; signed differences are target A minus target B. Numerical
 metrics use only rows where both targets returned `ok`, while separate normalized
 tables retain every status combination. The ten largest successful discrepancies
 per pair are retained; no full row-level comparison is written.
+
+For a decomposition campaign the same command additionally writes main-effect,
+two-factor interaction, status-effect, effective-input, and contrast-envelope
+tables. Effects are signed target-A-minus-target-B contrasts relative to one
+declared anchor. Envelopes are unweighted descriptive summaries, not global
+factor-importance or correctness estimates.
 
 The same implementation can be imported from a notebook running in any Python
 environment that has HeatStressBench's `analysis` extra available:

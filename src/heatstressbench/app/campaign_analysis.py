@@ -1,4 +1,4 @@
-"""Streaming exploratory analysis for sharded Parquet campaigns."""
+"""Streaming exploratory analysis for campaign result bundles."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from itertools import combinations, zip_longest
 from pathlib import Path
 from typing import Any
 
-from heatstressbench.app.wbgt.comparison import STATUSES
+from heatstressbench.app.wbgt.comparison import STATUSES, read_results
 from heatstressbench.errors import CampaignError, RecordError
 from heatstressbench.framework.records import read_object
 
@@ -28,6 +28,11 @@ _FRAME_FILES = {
     "pairwise_summary": "pairwise-summary.csv",
     "pairwise_status_counts": "pairwise-status-counts.csv",
     "pairwise_outliers": "pairwise-outliers.csv",
+    "factor_main_effects": "factor-main-effects.csv",
+    "factor_interactions": "factor-interactions.csv",
+    "factor_status_effects": "factor-status-effects.csv",
+    "factor_envelopes": "factor-envelopes.csv",
+    "effective_inputs": "effective-inputs.csv",
 }
 
 
@@ -108,25 +113,33 @@ def _campaign_record(root: Path) -> dict[str, object]:
         campaign = read_object(campaign_path)
     except RecordError as error:
         raise CampaignError("campaign record is unavailable") from error
-    if campaign.get("format_version") != 2:
-        raise CampaignError("campaign analysis requires a format-v2 campaign")
+    format_version = campaign.get("format_version")
+    dataset = campaign.get("dataset")
+    normal_decomposition = (
+        format_version == 1
+        and isinstance(dataset, dict)
+        and dataset.get("profile") == "decomposition-sweep"
+    )
+    if format_version != 2 and not normal_decomposition:
+        raise CampaignError("campaign analysis requires format v2 or a decomposition campaign")
     if campaign.get("status") != "succeeded":
         raise CampaignError("campaign analysis requires a successful campaign")
     execution = campaign.get("execution")
-    scheduler = campaign.get("scheduler")
-    if not isinstance(execution, dict) or not isinstance(scheduler, dict):
+    if not isinstance(execution, dict):
         raise CampaignError("campaign execution record is malformed")
     targets = execution.get("target_order")
-    shards = execution.get("shard_order")
     if (
         not isinstance(targets, list)
         or len(targets) < 2
         or any(not isinstance(target, str) or not target for target in targets)
         or len(set(targets)) != len(targets)
-        or not isinstance(shards, list)
-        or not shards
     ):
         raise CampaignError("campaign analysis dimensions are malformed")
+    if format_version == 2:
+        scheduler = campaign.get("scheduler")
+        shards = execution.get("shard_order")
+        if not isinstance(scheduler, dict) or not isinstance(shards, list) or not shards:
+            raise CampaignError("campaign analysis dimensions are malformed")
     return campaign
 
 
@@ -192,6 +205,25 @@ def _parquet(campaign: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
     ):
         raise CampaignError(f"campaign analysis result identity differs: {target}")
     return parquet
+
+
+def _csv_table(campaign: Path, target: str, pa: Any) -> Any:
+    directory = campaign / "results" / target
+    if not _safe_path(campaign, directory):
+        raise CampaignError(f"campaign analysis result path is unsafe: {target}")
+    try:
+        rows = read_results(directory)
+    except Exception as error:
+        raise CampaignError(f"campaign analysis result is unavailable: {target}") from error
+    return pa.Table.from_pydict(
+        {
+            "cycle_ordinal": [row.cycle_ordinal for row in rows],
+            "row_id": [row.row_id for row in rows],
+            "row_ordinal": [row.row_ordinal for row in rows],
+            "status": [row.status for row in rows],
+            "value_c": [None if row.value_c is None else float(row.value_c) for row in rows],
+        }
+    )
 
 
 def _status_codes(statuses: Any, np: Any) -> tuple[Any, Counter[str]]:
@@ -271,15 +303,26 @@ def _frames(
     pd: Any,
 ) -> dict[str, Any]:
     execution = campaign["execution"]
-    scheduler = campaign["scheduler"]
-    assert isinstance(execution, dict) and isinstance(scheduler, dict)
+    assert isinstance(execution, dict)
     targets = [str(value) for value in execution["target_order"]]
-    shards = execution["shard_order"]
-    assert isinstance(shards, list)
+    sharded = campaign.get("format_version") == 2
+    scheduler = campaign.get("scheduler") if sharded else None
+    shards = execution.get("shard_order") if sharded else None
+    if sharded:
+        assert isinstance(scheduler, dict) and isinstance(shards, list)
     created = _parse_time(campaign.get("created_at_utc"))
     completed = _parse_time(campaign.get("completed_at_utc"))
-    candidate_rows = sum(
-        int(shard.get("candidate_rows", 0)) for shard in shards if isinstance(shard, dict)
+    dataset = campaign.get("dataset")
+    candidate_rows = (
+        sum(
+            int(shard.get("candidate_rows", 0))
+            for shard in shards
+            if isinstance(shard, dict)
+        )
+        if isinstance(shards, list)
+        else int(dataset.get("accepted_rows", 0))
+        if isinstance(dataset, dict)
+        else 0
     )
     date_range = execution.get("date_range")
     start = date_range.get("start") if isinstance(date_range, dict) else None
@@ -298,13 +341,15 @@ def _frames(
                 "date_from": start,
                 "date_to": end,
                 "cycles": cycles,
-                "shards": len(shards),
+                "shards": len(shards) if isinstance(shards, list) else 0,
                 "targets": len(targets),
                 "candidate_rows_per_target": candidate_rows,
                 "projected_rows_per_target": projected_rows,
                 "rejected_rows_per_target": candidate_rows - projected_rows,
                 "maximum_rows_per_shard": execution.get("maximum_rows_per_shard"),
-                "maximum_workers": scheduler.get("maximum_workers"),
+                "maximum_workers": (
+                    scheduler.get("maximum_workers") if isinstance(scheduler, dict) else 1
+                ),
                 "wall_seconds": (completed - created).total_seconds(),
                 "exploratory": bool(campaign.get("exploratory")),
             }
@@ -477,7 +522,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         if not status_overlap.empty
         else "All target pairs returned `ok` for every projected row."
     )
-    return (
+    report = (
         "# Exploratory campaign comparison\n\n"
         "Computational status and numerical agreement are reported separately. "
         "An `ok` status denotes computational completion, not scientific validity.\n\n"
@@ -502,10 +547,269 @@ def _markdown(frames: dict[str, Any]) -> str:
         "## Largest discrepancy per pair\n\n"
         f"{worst.to_markdown(index=False, floatfmt='.3f')}\n"
     )
+    if "factor_envelopes" in frames:
+        envelopes = frames["factor_envelopes"]
+        display = (
+            envelopes.sort_values(
+                ["maximum_absolute_effect_c", "rms_effect_c"], ascending=False
+            ).head(30)
+            if not envelopes.empty
+            else envelopes
+        )
+        report += (
+            "\n## Decomposition contrast envelopes\n\n"
+            "These are unweighted, anchor-conditional discrete contrasts, not global factor "
+            "importance estimates.\n\n"
+            f"{display.to_markdown(index=False, floatfmt='.6f')}\n"
+        )
+    return report
+
+
+def _exposure(target: str, factor: str, policies: dict[str, object]) -> str:
+    if factor not in {"pressure_hpa", "direct_fraction"}:
+        return "swept"
+    target_policy = policies.get(target)
+    if not isinstance(target_policy, dict):
+        raise CampaignError("decomposition target policy is malformed")
+    factor_policy = target_policy.get(factor)
+    if not isinstance(factor_policy, dict) or not isinstance(factor_policy.get("policy"), str):
+        raise CampaignError("decomposition factor policy is malformed")
+    return str(factor_policy["policy"])
+
+
+def _exposure_class(left: str, right: str) -> str:
+    policies = {left, right}
+    if "transformed" in policies:
+        return "transformed-comparison"
+    if "derived" in policies:
+        return "derived-comparison"
+    if policies == {"fixed"}:
+        return "fixed-comparison"
+    if "fixed" in policies:
+        return "asymmetric-sweep"
+    return "symmetric-sweep"
+
+
+def _decomposition_frames(
+    root: Path,
+    campaign: dict[str, object],
+    frames: dict[str, Any],
+    np: Any,
+    pd: Any,
+    pq: Any,
+) -> None:
+    dataset = campaign.get("dataset")
+    if not isinstance(dataset, dict) or dataset.get("profile") != "decomposition-sweep":
+        return
+    try:
+        design = read_object(root / "dataset" / "design.json")
+        cases = pd.read_csv(root / "dataset" / "design-cases.csv", dtype=str).fillna("")
+    except Exception as error:
+        raise CampaignError("decomposition campaign design metadata is unavailable") from error
+    policies = design.get("target_policies")
+    if not isinstance(policies, dict):
+        raise CampaignError("decomposition campaign target policies are malformed")
+    execution = campaign["execution"]
+    assert isinstance(execution, dict)
+    targets = [str(value) for value in execution["target_order"]]
+    results: dict[str, dict[tuple[int, str], tuple[str, float | None]]] = {
+        target: {} for target in targets
+    }
+    if campaign.get("format_version") == 2:
+        shards = execution["shard_order"]
+        assert isinstance(shards, list)
+        result_roots = [(_shard_location(root, record)[3], True) for record in shards]
+    else:
+        result_roots = [(root / "results", False)]
+    for result_root, parquet in result_roots:
+        for target in targets:
+            if parquet:
+                table = pq.read_table(
+                    result_root / target / "results.parquet",
+                    columns=["cycle_ordinal", "row_id", "status", "value_c"],
+                ).to_pydict()
+                rows = zip(
+                    table["cycle_ordinal"],
+                    table["row_id"],
+                    table["status"],
+                    table["value_c"],
+                    strict=True,
+                )
+            else:
+                rows = (
+                    (
+                        row.cycle_ordinal,
+                        row.row_id,
+                        row.status,
+                        None if row.value_c is None else float(row.value_c),
+                    )
+                    for row in read_results(result_root / target)
+                )
+            for cycle, row_id, status, value in rows:
+                identity = (int(cycle), str(row_id))
+                if identity in results[target]:
+                    raise CampaignError("decomposition result identity is duplicated")
+                results[target][identity] = (str(status), None if value is None else float(value))
+
+    main_rows: list[dict[str, object]] = []
+    interaction_rows: list[dict[str, object]] = []
+    status_rows: list[dict[str, object]] = []
+    cycles = int(execution["cycles"])
+
+    def delta(
+        left: str, right: str, cycle: int, row_id: str
+    ) -> tuple[float | None, str]:
+        left_status, left_value = results[left][cycle, row_id]
+        right_status, right_value = results[right][cycle, row_id]
+        status = f"{left_status}:{right_status}"
+        if left_status != "ok" or right_status != "ok":
+            return None, status
+        assert left_value is not None and right_value is not None
+        return left_value - right_value, status
+
+    for left, right in combinations(targets, 2):
+        for case in cases.itertuples(index=False):
+            if case.kind == "baseline":
+                continue
+            factor_a_policy = _exposure_class(
+                _exposure(left, case.factor_a, policies),
+                _exposure(right, case.factor_a, policies),
+            )
+            for cycle in range(1, cycles + 1):
+                current, current_status = delta(left, right, cycle, case.row_id)
+                baseline, baseline_status = delta(
+                    left, right, cycle, case.baseline_row_id
+                )
+                common = {
+                    "target_a": left,
+                    "target_b": right,
+                    "cycle_ordinal": cycle,
+                    "case_id": case.case_id,
+                    "anchor_id": case.anchor_id,
+                    "row_id": case.row_id,
+                    "factor_a": case.factor_a,
+                    "level_a": case.level_a,
+                    "tier_a": case.tier_a,
+                    "exposure_a": factor_a_policy,
+                }
+                if case.kind == "main":
+                    if current is None or baseline is None:
+                        status_rows.append(
+                            {
+                                **common,
+                                "kind": "main",
+                                "factor_b": "",
+                                "level_b": "",
+                                "required_statuses": (
+                                    f"current={current_status};baseline={baseline_status}"
+                                ),
+                            }
+                        )
+                        continue
+                    main_rows.append(
+                        {
+                            **common,
+                            "baseline_delta_c": baseline,
+                            "varied_delta_c": current,
+                            "effect_on_delta_c": current - baseline,
+                        }
+                    )
+                    continue
+                factor_b_policy = _exposure_class(
+                    _exposure(left, case.factor_b, policies),
+                    _exposure(right, case.factor_b, policies),
+                )
+                single_a = single_b = None
+                single_a_status = single_b_status = "structurally-unavailable"
+                if case.factor_a_row_id:
+                    single_a, single_a_status = delta(
+                        left, right, cycle, case.factor_a_row_id
+                    )
+                if case.factor_b_row_id:
+                    single_b, single_b_status = delta(
+                        left, right, cycle, case.factor_b_row_id
+                    )
+                interaction_common = {
+                    **common,
+                    "factor_b": case.factor_b,
+                    "level_b": case.level_b,
+                    "tier_b": case.tier_b,
+                    "exposure_b": factor_b_policy,
+                }
+                if any(value is None for value in (current, baseline, single_a, single_b)):
+                    status_rows.append(
+                        {
+                            **interaction_common,
+                            "kind": "interaction",
+                            "required_statuses": (
+                                f"joint={current_status};baseline={baseline_status};"
+                                f"single_a={single_a_status};single_b={single_b_status}"
+                            ),
+                        }
+                    )
+                    continue
+                assert current is not None and baseline is not None
+                assert single_a is not None and single_b is not None
+                interaction_rows.append(
+                    {
+                        **interaction_common,
+                        "baseline_delta_c": baseline,
+                        "single_a_delta_c": single_a,
+                        "single_b_delta_c": single_b,
+                        "joint_delta_c": current,
+                        "interaction_c": current - single_a - single_b + baseline,
+                    }
+                )
+
+    main = pd.DataFrame(main_rows)
+    interactions = pd.DataFrame(interaction_rows)
+    statuses = pd.DataFrame(status_rows)
+    envelope_rows: list[dict[str, object]] = []
+    if not main.empty:
+        for keys, group in main.groupby(
+            ["target_a", "target_b", "anchor_id", "factor_a", "exposure_a"], sort=True
+        ):
+            effects = group["effect_on_delta_c"].to_numpy(dtype=float)
+            envelope_rows.append(
+                {
+                    "target_a": keys[0],
+                    "target_b": keys[1],
+                    "anchor_id": keys[2],
+                    "factor": keys[3],
+                    "exposure": keys[4],
+                    "contrast_count": len(effects),
+                    "minimum_effect_c": float(effects.min()),
+                    "maximum_effect_c": float(effects.max()),
+                    "maximum_absolute_effect_c": float(np.abs(effects).max()),
+                    "rms_effect_c": float(np.sqrt(np.mean(effects * effects))),
+                }
+            )
+    effective_rows = []
+    for target in targets:
+        for factor in design["factors"]:
+            policy = _exposure(target, factor, policies)
+            record = policies.get(target, {}).get(factor, {}) if isinstance(policies.get(target), dict) else {}
+            effective_rows.append(
+                {
+                    "target": target,
+                    "factor": factor,
+                    "policy": policy,
+                    "declared_value": record.get("value", "") if isinstance(record, dict) else "",
+                }
+            )
+    frames.update(
+        {
+            "factor_main_effects": main,
+            "factor_interactions": interactions,
+            "factor_status_effects": statuses,
+            "factor_envelopes": pd.DataFrame(envelope_rows),
+            "effective_inputs": pd.DataFrame(effective_rows),
+        }
+    )
 
 
 def analyze_campaign(root: Path) -> CampaignAnalysis:
-    """Stream a successful format-v2 campaign into all-pairs summary tables."""
+    """Stream one successful campaign into all-pairs summary tables."""
 
     np, pd, arrow = _dependencies()
     pa, pq = arrow
@@ -515,8 +819,16 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
     execution = campaign["execution"]
     assert isinstance(execution, dict)
     targets = [str(value) for value in execution["target_order"]]
-    shards = execution["shard_order"]
-    assert isinstance(shards, list)
+    sharded = campaign.get("format_version") == 2
+    if sharded:
+        shards = execution["shard_order"]
+        assert isinstance(shards, list)
+        units = [
+            (record, _shard_location(root, record)[2], _shard_location(root, record)[3])
+            for record in shards
+        ]
+    else:
+        units = [(None, "campaign", root / "results")]
     pairs = list(combinations(targets, 2))
     target_moments = {target: _Moments() for target in targets}
     target_statuses = {target: Counter[str]() for target in targets}
@@ -526,14 +838,23 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
     status_count = len(status_names)
     ok_code = status_names.index("ok")
 
-    for shard_index, record in enumerate(shards):
-        partition, ordinal, shard_id, result_root = _shard_location(root, record)
-        del partition, ordinal
-        parquets = {target: _parquet(root, result_root, target, pa, pq) for target in targets}
-        iterators = {
-            target: parquets[target].iter_batches(batch_size=_BATCH_SIZE, columns=list(_COLUMNS))
-            for target in targets
-        }
+    for shard_index, (record, shard_id, result_root) in enumerate(units):
+        if sharded:
+            parquets = {
+                target: _parquet(root, result_root, target, pa, pq) for target in targets
+            }
+            iterators = {
+                target: parquets[target].iter_batches(
+                    batch_size=_BATCH_SIZE, columns=list(_COLUMNS)
+                )
+                for target in targets
+            }
+        else:
+            tables = {target: _csv_table(root, target, pa) for target in targets}
+            iterators = {
+                target: iter(tables[target].to_batches(max_chunksize=_BATCH_SIZE))
+                for target in targets
+            }
         sentinel = object()
         for grouped in zip_longest(*(iterators[target] for target in targets), fillvalue=sentinel):
             if any(batch is sentinel for batch in grouped):
@@ -609,37 +930,48 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                     ),
                 )
         for target in targets:
-            state_path = (
-                root
-                / "state"
-                / str(record["date"])
-                / f"{int(record['ordinal']):04d}"
-                / f"{target}.json"
-            )  # type: ignore[index]
-            if not _safe_path(root, state_path):
-                raise CampaignError(f"campaign analysis state path is unsafe: {shard_id}/{target}")
-            try:
-                state = read_object(state_path)
-                attempts = state["attempts"]
-                if not isinstance(attempts, list):
-                    raise TypeError
-                for attempt in attempts:
-                    if not isinstance(attempt, dict):
-                        raise TypeError
-                    measurement = attempt.get("measurement")
-                    if isinstance(measurement, dict):
-                        duration = measurement.get("duration_ns")
-                        if (
-                            not isinstance(duration, int)
-                            or isinstance(duration, bool)
-                            or duration < 0
-                        ):
-                            raise TypeError
-                        target_durations[target] += duration / 1_000_000_000
-            except (OSError, RecordError, KeyError, TypeError) as error:
+            if sharded:
+                assert isinstance(record, dict)
+                state_path = (
+                    root
+                    / "state"
+                    / str(record["date"])
+                    / f"{int(record['ordinal']):04d}"
+                    / f"{target}.json"
+                )
+                if not _safe_path(root, state_path):
+                    raise CampaignError(
+                        f"campaign analysis state path is unsafe: {shard_id}/{target}"
+                    )
+                try:
+                    state = read_object(state_path)
+                    attempts = state["attempts"]
+                except (OSError, RecordError, KeyError) as error:
+                    raise CampaignError(
+                        f"campaign analysis state is malformed: {shard_id}/{target}"
+                    ) from error
+            else:
+                campaign_targets = campaign.get("targets")
+                target_record = (
+                    campaign_targets.get(target) if isinstance(campaign_targets, dict) else None
+                )
+                attempts = target_record.get("attempts") if isinstance(target_record, dict) else None
+            if not isinstance(attempts, list):
                 raise CampaignError(
                     f"campaign analysis state is malformed: {shard_id}/{target}"
-                ) from error
+                )
+            for attempt in attempts:
+                measurement = attempt.get("measurement") if isinstance(attempt, dict) else None
+                duration = measurement.get("duration_ns") if isinstance(measurement, dict) else None
+                if (
+                    not isinstance(duration, int)
+                    or isinstance(duration, bool)
+                    or duration < 0
+                ):
+                    raise CampaignError(
+                        f"campaign analysis state is malformed: {shard_id}/{target}"
+                    )
+                target_durations[target] += duration / 1_000_000_000
 
     if any(moment.count == 0 for moment in target_moments.values()) or any(
         stats.differences.count == 0 for stats in pair_stats.values()
@@ -654,7 +986,9 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
         pair_stats,
         pd,
     )
-    return CampaignAnalysis(root, frames, _markdown(frames))
+    _decomposition_frames(root, campaign, frames, np, pd, pq)
+    markdown = _markdown(frames)
+    return CampaignAnalysis(root, frames, markdown)
 
 
 def write_campaign_analysis(
@@ -677,8 +1011,9 @@ def write_campaign_analysis(
     temporary = Path(tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent))
     backup: Path | None = None
     try:
-        for name, filename in _FRAME_FILES.items():
-            analysis.frames[name].to_csv(
+        for name, frame in analysis.frames.items():
+            filename = _FRAME_FILES[name]
+            frame.to_csv(
                 temporary / filename,
                 index=False,
                 lineterminator="\n",

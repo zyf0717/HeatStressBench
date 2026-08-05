@@ -28,6 +28,9 @@ occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_content) ||
 occursin("\"heatstress-jl\"", config_content) ||
     fail("run configuration does not support heatstress-jl")
 config_digest = bytes2hex(sha256(config_content))
+decomposition = occursin(
+    "\"schema_id\":\"hsb-wbgt-decomposition-sweep-v1\"", config_content
+)
 
 lines = readlines(input_path)
 isempty(lines) && fail("input is empty")
@@ -50,7 +53,7 @@ longitude = parse_column(7)
 latitude = parse_column(8)
 pressure = parse_column(9)
 serialized_direct = parse_column(10)
-all(==(1010.0), pressure) || fail("pressure differs from common configuration")
+decomposition || all(==(1010.0), pressure) || fail("pressure differs from common configuration")
 all(==(0.8), serialized_direct) ||
     fail("serialized direct fraction differs from projection identity")
 

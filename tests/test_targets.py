@@ -1,11 +1,43 @@
 from __future__ import annotations
 
 import subprocess
+from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
 from heatstressbench.app import targets
 from heatstressbench.errors import TargetError
+
+
+def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
+    content = b"#!/bin/sh\ncanonical bytes\n"
+    commit = "a" * 40
+    blob = "b" * 40
+    recipe = {
+        "acquisition": {"mode": "git-fetch-exact-commit-verify-single-blob"},
+        "revision": {
+            "commit": commit,
+            "file_sha256": sha256(content).hexdigest(),
+            "git_blob": blob,
+            "path": "src/source.c",
+        },
+    }
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        commands.append(command)
+        if command[-3:-1] == ["cat-file", "blob"]:
+            return subprocess.CompletedProcess(command, 0, content, b"")
+        return subprocess.CompletedProcess(command, 0, f"{blob}\n", "")
+
+    monkeypatch.setattr(targets.subprocess, "run", run)
+
+    assert targets._verify_source(recipe, tmp_path) == ("source.c", content)
+    assert commands == [
+        ["git", "-C", str(tmp_path), "rev-parse", f"{commit}:src/source.c"],
+        ["git", "-C", str(tmp_path), "cat-file", "blob", blob],
+    ]
 
 
 @pytest.mark.parametrize(

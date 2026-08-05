@@ -1,12 +1,12 @@
 # HeatStressBench
 
 HeatStressBench is a command-line application for executing and comparing six
-outdoor Wet Bulb Globe Temperature (WBGT) implementations. It provides four
+outdoor Wet Bulb Globe Temperature (WBGT) implementations. It provides five
 input profiles, upstream-pinned target recipes, isolated container adapters,
 manifest-backed six-target campaigns, and four analysis workflows.
 
 It answers exploratory questions about result coverage, numeric differences,
-fixed NIOSH work/rest classifications, and adapter timing. It does **not**
+anchor-conditional input decomposition, fixed NIOSH work/rest classifications, and adapter timing. It does **not**
 certify implementations, define a normative equation, validate against
 observations, or imply that agreement establishes correctness.
 
@@ -43,6 +43,13 @@ Build and verify Generator N:
 ```sh
 uv run hsb data build generator-n .hsb/data/generator-n
 uv run hsb data verify generator-n .hsb/data/generator-n
+```
+
+Build and verify the deterministic decomposition sweep:
+
+```sh
+uv run hsb data build decomposition-sweep .hsb/data/decomposition-sweep
+uv run hsb data verify decomposition-sweep .hsb/data/decomposition-sweep
 ```
 
 Commands emit JSON to standard output and target process output to standard

@@ -25,9 +25,13 @@ grep -F '"operation_id":"liljegren-outdoor-wbgt-v1"' "$config_path" >/dev/null |
     fail "run configuration operation differs"
 grep -F '"liljegren-c"' "$config_path" >/dev/null ||
     fail "run configuration does not support liljegren-c"
+mode=generated
+if grep -F '"schema_id":"hsb-wbgt-decomposition-sweep-v1"' "$config_path" >/dev/null; then
+    mode=decomposition
+fi
 
 results_path="$output_dir/results.csv"
-result_rows=$(/opt/liljegren-c-adapter "$input_path" "$results_path" "$cycles")
+result_rows=$(/opt/liljegren-c-adapter "$input_path" "$results_path" "$cycles" "$mode")
 results_sha256=$(sha256sum "$results_path" | cut -d ' ' -f 1)
 
 printf '%s\n' \

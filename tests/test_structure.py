@@ -20,6 +20,7 @@ def test_resource_index_is_complete() -> None:
         "thermofeel",
     }
     assert set(ids("profiles")) == {
+        "decomposition-sweep",
         "era5-global-2025",
         "era5-land-2025-pilot",
         "generator-n",
@@ -27,7 +28,7 @@ def test_resource_index_is_complete() -> None:
         "nasa-power-2025",
     }
     assert len(ids("runs")) == 4
-    assert len(ids("configurations")) == 17
+    assert len(ids("configurations")) == 23
     assert len(ids("wbgt")) == 2
     assert index()["format_version"] == 1
     configurations = set(ids("configurations"))
@@ -127,3 +128,9 @@ def test_adapters_validate_operation_without_fixed_configuration_digest() -> Non
         content = path.read_text(encoding="utf-8")
         assert "EXPECTED_CONFIG" not in content
         assert "liljegren-outdoor-wbgt-v1" in content
+
+
+def test_shell_adapters_use_lf_line_endings() -> None:
+    targets = ROOT / "src/heatstressbench/app/resources/targets"
+    for path in targets.glob("*/adapters/*.sh"):
+        assert b"\r\n" not in path.read_bytes(), path

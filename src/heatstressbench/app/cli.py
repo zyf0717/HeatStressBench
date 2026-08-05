@@ -15,12 +15,11 @@ from heatstressbench import __version__
 from heatstressbench.app import campaigns, runs
 from heatstressbench.app.catalog import describe, ids, load
 from heatstressbench.app.data.bundle import verify_dataset_bundle
-from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
-from heatstressbench.app.data.era5_global import acquire_global_era5
-from heatstressbench.app.data.era5_monthly_sharded import (
-    build_monthly_era5_bundle,
-    verify_monthly_era5_bundle,
+from heatstressbench.app.data.decomposition import (
+    generate_decomposition_bundle,
+    verify_decomposition_bundle,
 )
+from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
 from heatstressbench.app.data.generator_n import generate_bundle, verify_bundle
 from heatstressbench.app.data.local_csv import build_local_csv_bundle
 from heatstressbench.app.data.nasa_power import (
@@ -65,7 +64,9 @@ def _profile(reference: str) -> tuple[str, Path]:
     provider = definition.get("provider")
     if provider is None and definition.get("profile_id") == "hsb-era5-land-2025-pilot-v1":
         provider = "era5"
-    if provider not in {"generated", "local-csv", "nasa-power", "era5", "era5-global"}:
+    if provider not in {
+        "decomposition", "generated", "local-csv", "nasa-power", "era5", "era5-global"
+    }:
         raise RecordError(f"data profile provider is unsupported: {reference}")
     return str(provider), path
 
@@ -82,6 +83,8 @@ def _data(args: argparse.Namespace) -> object:
         elif provider == "era5":
             result = acquire_era5(profile_path, output)
         elif provider == "era5-global":
+            from heatstressbench.app.data.era5_global import acquire_global_era5
+
             definition, _, _ = load("profiles", profile)
             year = definition.get("year")
             if not isinstance(year, int) or isinstance(year, bool):
@@ -96,7 +99,9 @@ def _data(args: argparse.Namespace) -> object:
         source = Path(args.source) if args.source else None
         if provider != "generated" and args.rows is not None:
             raise RecordError("--rows is supported only for Generator N")
-        if provider == "generated":
+        if provider == "decomposition":
+            result = generate_decomposition_bundle(bundle)
+        elif provider == "generated":
             result = (
                 generate_bundle(bundle) if args.rows is None else generate_bundle(bundle, args.rows)
             )
@@ -117,18 +122,28 @@ def _data(args: argparse.Namespace) -> object:
         elif provider == "era5-global":
             if source is None:
                 raise RecordError("global ERA5 build requires --source")
+            from heatstressbench.app.data.era5_monthly_sharded import (
+                build_monthly_era5_bundle,
+            )
+
             result = build_monthly_era5_bundle(source, bundle)
         else:
             raise RecordError(f"unknown data profile: {profile}")
         return _response(result)
 
-    if provider == "generated":
+    if provider == "decomposition":
+        result = verify_decomposition_bundle(bundle)
+    elif provider == "generated":
         result = verify_bundle(bundle)
     elif provider == "nasa-power":
         result = verify_nasa_power_bundle(bundle)
     elif provider == "era5":
         result = verify_era5_bundle(bundle)
     elif provider == "era5-global":
+        from heatstressbench.app.data.era5_monthly_sharded import (
+            verify_monthly_era5_bundle,
+        )
+
         result = verify_monthly_era5_bundle(bundle)
     elif provider == "local-csv":
         result = verify_dataset_bundle(bundle)
@@ -346,7 +361,9 @@ def parser() -> argparse.ArgumentParser:
     prepare.add_argument("--source")
     prepare.add_argument("--image", required=True)
     prepare.add_argument(
-        "--variant", choices=("generated", "nasa-power", "era5"), default="generated"
+        "--variant",
+        choices=("decomposition", "generated", "nasa-power", "era5"),
+        default="generated",
     )
     prepare.add_argument("--build-arg", action="append", default=[])
 

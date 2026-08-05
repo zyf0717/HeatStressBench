@@ -12,6 +12,22 @@ uv run pytest
 uv build
 ```
 
+## Windows
+
+Use Docker Desktop with the WSL 2 backend and Linux containers for target builds
+and campaigns. Its initial installation requires Windows elevation. Start Docker
+Desktop and open a new terminal after installation so that `docker` is available
+on `PATH`; verify the backend with `docker info` before preparing targets.
+
+The global ERA5 downloader uses a non-blocking OS-native file lock, including
+`msvcrt` byte-range locking on Windows, to reject concurrent writers to one
+acquisition directory. General CLI startup lazily imports global ERA5 support.
+Native Windows target checks currently leave their read-only staging files under
+`.hsb/work`; WSL 2 remains the clean execution path until cleanup clears Windows
+file attributes before removing those workspaces. Native test runs also require
+an LF-preserving checkout (`core.autocrlf=false`) for byte-canonical JSON and
+Windows Developer Mode or elevation for symlink-security tests.
+
 Run one focused module while developing:
 
 ```sh

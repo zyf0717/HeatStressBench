@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -305,3 +306,95 @@ def test_analysis_output_failure_leaves_no_partial_directory(tmp_path: Path, mon
         write_campaign_analysis(analysis, output)
     assert not output.exists()
     assert not list(tmp_path.glob(".analysis.tmp-*"))
+
+
+def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Path) -> None:
+    root = tmp_path / ".hsb" / "campaigns" / "decomposition"
+    for target in TARGETS:
+        directory = root / "results" / target
+        directory.mkdir(parents=True, exist_ok=True)
+        content = "cycle_ordinal,row_id,row_ordinal,status,value_c\n" + "".join(
+            f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]}\n"
+            for index in range(4)
+        )
+        (directory / "results.csv").write_text(content, encoding="ascii", newline="\n")
+        (directory / "result-manifest.json").write_bytes(
+            canonical_json(
+                {
+                    "result_rows": 4,
+                    "results_sha256": hashlib.sha256(content.encode("ascii")).hexdigest(),
+                    "target_id": target,
+                }
+            )
+        )
+    dataset = root / "dataset"
+    dataset.mkdir()
+    (dataset / "design.json").write_bytes(
+        canonical_json(
+            {
+                "factors": {"air_temperature_c": [], "wind_speed_m_s": []},
+                "target_policies": {
+                    target: {
+                        "pressure_hpa": {"policy": "swept"},
+                        "direct_fraction": {"policy": "swept"},
+                    }
+                    for target in TARGETS
+                },
+            }
+        )
+    )
+    (dataset / "design-cases.csv").write_text(
+        "case_id,row_id,anchor_id,kind,factor_a,level_a,tier_a,factor_b,level_b,"
+        "tier_b,baseline_row_id,factor_a_row_id,factor_b_row_id\n"
+        "case-1,row-000,anchor,baseline,,,,,,,row-000,,\n"
+        "case-2,row-001,anchor,main,air_temperature_c,30,reference,,,,row-000,row-001,\n"
+        "case-3,row-002,anchor,main,wind_speed_m_s,2,reference,,,,row-000,row-002,\n"
+        "case-4,row-003,anchor,interaction,air_temperature_c,30,reference,"
+        "wind_speed_m_s,2,reference,row-000,row-001,row-002\n",
+        encoding="ascii",
+    )
+    (root / "campaign.json").write_bytes(
+        canonical_json(
+            {
+                "completed_at_utc": "2025-01-01T00:10:00Z",
+                "created_at_utc": "2025-01-01T00:00:00Z",
+                "dataset": {"accepted_rows": 4, "profile": "decomposition-sweep"},
+                "execution": {"cycles": 1, "target_order": list(TARGETS)},
+                "exploratory": True,
+                "format_version": 1,
+                "id": "campaign-decomposition-test",
+                "status": "succeeded",
+                "targets": {
+                    target: {
+                        "attempts": [{"measurement": {"duration_ns": 1_000_000_000}}]
+                    }
+                    for target in TARGETS
+                },
+            }
+        )
+    )
+
+    analysis = analyze_campaign(root)
+    main = analysis.frames["factor_main_effects"]
+    row = main[
+        (main.target_a == "heatstress")
+        & (main.target_b == "heatstress-r")
+        & (main.factor_a == "air_temperature_c")
+    ].iloc[0]
+    assert row["effect_on_delta_c"] == pytest.approx(0)
+    interaction = analysis.frames["factor_interactions"]
+    row = interaction[
+        (interaction.target_a == "heatstress")
+        & (interaction.target_b == "heatstress-r")
+    ].iloc[0]
+    assert row["interaction_c"] == pytest.approx(0)
+    assert not analysis.frames["factor_envelopes"].empty
+    assert "not global factor importance" in analysis.markdown
+
+    output = tmp_path / "decomposition-analysis"
+    write_campaign_analysis(analysis, output)
+    assert (output / "factor-main-effects.csv").is_file()
+    assert (output / "factor-interactions.csv").is_file()
+    assert (output / "factor-status-effects.csv").is_file()
+    assert (output / "factor-envelopes.csv").is_file()
+    assert (output / "effective-inputs.csv").is_file()

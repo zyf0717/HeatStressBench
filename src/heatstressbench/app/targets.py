@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
@@ -15,7 +16,6 @@ from heatstressbench.framework.records import (
     file_inventory,
     read_object,
     safe_relative,
-    sha256_file,
 )
 
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
@@ -128,25 +128,46 @@ def check(target_id: str) -> dict[str, object]:
     }
 
 
-def _verify_source(recipe: dict[str, object], source: Path | None) -> None:
+def _verify_source(recipe: dict[str, object], source: Path | None) -> tuple[str, bytes] | None:
     revision = recipe["revision"]
     assert isinstance(revision, dict)
     mode = recipe["acquisition"]["mode"]  # type: ignore[index]
     if mode.startswith("pypi-"):
         if source is not None:
             raise TargetError("package target preparation does not accept a source tree")
-        return
+        return None
     if source is None or not source.is_dir():
         raise TargetError("target preparation requires --source for this recipe")
     if mode == "git-fetch-exact-commit-verify-single-blob":
         relative = revision.get("path")
-        expected = revision.get("file_sha256")
-        if (
-            not isinstance(relative, str)
-            or sha256_file(source / safe_relative(relative)) != expected
-        ):
+        commit = revision.get("commit")
+        expected_blob = revision.get("git_blob")
+        expected_sha256 = revision.get("file_sha256")
+        if not all(isinstance(value, str) for value in (relative, commit, expected_blob)):
+            raise TargetError("target source identity is incomplete")
+        assert isinstance(relative, str)
+        assert isinstance(commit, str)
+        assert isinstance(expected_blob, str)
+        safe_relative(relative)
+        try:
+            resolved = subprocess.run(
+                ["git", "-C", str(source), "rev-parse", f"{commit}:{relative}"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            extracted = subprocess.run(
+                ["git", "-C", str(source), "cat-file", "blob", expected_blob],
+                check=False,
+                capture_output=True,
+            )
+        except FileNotFoundError as error:
+            raise TargetError("Git is unavailable") from error
+        if resolved.returncode or resolved.stdout.strip() != expected_blob:
+            raise TargetError("target source Git blob differs")
+        if extracted.returncode or sha256(extracted.stdout).hexdigest() != expected_sha256:
             raise TargetError("target source file digest differs")
-        return
+        return Path(relative).name, extracted.stdout
     result = subprocess.run(
         ["git", "-C", str(source), "rev-parse", "HEAD"],
         check=False,
@@ -155,6 +176,7 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> None:
     )
     if result.returncode != 0 or result.stdout.strip() != revision.get("commit"):
         raise TargetError("target source commit differs")
+    return None
 
 
 def _implementation_identity(recipe: dict[str, object]) -> tuple[str, str]:
@@ -209,6 +231,7 @@ def prepare(
     _, recipe_path, _ = load("targets", target_id)
     root = recipe_path.parent
     dockerfile_name = {
+        "decomposition": "Dockerfile",
         "generated": "Dockerfile",
         "nasa-power": "Dockerfile.realistic",
         "era5": "Dockerfile.era5",
@@ -217,12 +240,13 @@ def prepare(
         raise TargetError(f"target variant is unavailable: {target_id}/{variant}")
     dockerfile_text = (root / "environment" / dockerfile_name).read_text(encoding="utf-8")
     needs_source = "target-source/" in dockerfile_text
+    verified_blob = None
     if needs_source:
-        _verify_source(recipe, source)
+        verified_blob = _verify_source(recipe, source)
     elif source is not None:
         raise TargetError(f"target variant does not accept --source: {target_id}/{variant}")
     resolved_build_args = list(build_args)
-    if variant != "generated" and "ARG BASE_IMAGE" in dockerfile_text:
+    if variant not in {"decomposition", "generated"} and "ARG BASE_IMAGE" in dockerfile_text:
         base_arguments = [item for item in build_args if item.startswith("BASE_IMAGE=")]
         if len(base_arguments) != 1:
             raise TargetError("derived target preparation requires one BASE_IMAGE argument")
@@ -250,13 +274,11 @@ def prepare(
         if primary is not None:
             shutil.copy2(primary, context / primary.name)
         if source is not None and needs_source:
-            revision = recipe["revision"]
-            assert isinstance(revision, dict)
-            relative = revision.get("path")
-            if isinstance(relative, str):
+            if verified_blob is not None:
+                name, content = verified_blob
                 target_source = context / "target-source"
                 target_source.mkdir()
-                shutil.copy2(source / relative, target_source / Path(relative).name)
+                (target_source / name).write_bytes(content)
             else:
                 shutil.copytree(
                     source, context / "target-source", ignore=shutil.ignore_patterns(".git")

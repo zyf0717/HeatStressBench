@@ -158,7 +158,7 @@ static void strip_canonical_line(char *line, ssize_t length)
     line[length - 1] = '\0';
 }
 
-static InputRow *read_input(const char *path, size_t *row_count)
+static InputRow *read_input(const char *path, size_t *row_count, int decomposition)
 {
     FILE *stream = fopen(path, "r");
     if (stream == NULL) {
@@ -219,7 +219,8 @@ static InputRow *read_input(const char *path, size_t *row_count)
         float direct_fraction = parse_float(fields[9], "direct fraction", ordinal);
 
         if (row->dew_c > row->air_c || row->wind_m_s < 0.0f ||
-            row->radiation_w_m2 < 0.0f || row->pressure_hpa != 1010.0f ||
+            row->radiation_w_m2 < 0.0f || row->pressure_hpa <= 0.0f ||
+            (!decomposition && row->pressure_hpa != 1010.0f) ||
             direct_fraction != 0.8f) {
             fail_row("input violates the target-native configuration", ordinal);
         }
@@ -348,8 +349,8 @@ static void write_results(
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fail("expected INPUT RESULTS CYCLES");
+    if (argc != 5) {
+        fail("expected INPUT RESULTS CYCLES MODE");
     }
     if (setlocale(LC_NUMERIC, "C") == NULL) {
         fail("cannot select C numeric locale");
@@ -357,7 +358,11 @@ int main(int argc, char **argv)
 
     long cycles = parse_cycles(argv[3]);
     size_t row_count = 0;
-    InputRow *rows = read_input(argv[1], &row_count);
+    int decomposition = strcmp(argv[4], "decomposition") == 0;
+    if (!decomposition && strcmp(argv[4], "generated") != 0) {
+        fail("input mode differs");
+    }
+    InputRow *rows = read_input(argv[1], &row_count, decomposition);
     write_results(argv[2], rows, row_count, cycles);
     free(rows);
 

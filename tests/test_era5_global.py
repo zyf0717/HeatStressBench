@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from heatstressbench.app.data.era5_global import (
     Era5DownloadRequest,
     acquire_global_era5,
@@ -10,6 +12,17 @@ from heatstressbench.app.data.era5_global import (
     expected_times,
     verify_global_era5_acquisition,
 )
+from heatstressbench.errors import BundleError
+from heatstressbench.framework.locking import exclusive_file_lock
+
+
+def test_acquisition_rejects_concurrent_writer(tmp_path: Path) -> None:
+    tmp_path.mkdir(exist_ok=True)
+    with (
+        exclusive_file_lock(tmp_path / ".download.lock"),
+        pytest.raises(BundleError, match="another ERA5 downloader"),
+    ):
+        acquire_global_era5(2025, tmp_path)
 
 
 def test_requests_cover_full_common_and_leap_years() -> None:

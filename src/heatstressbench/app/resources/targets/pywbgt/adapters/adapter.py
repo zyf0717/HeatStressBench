@@ -56,7 +56,9 @@ def parse_float(value: str, *, field: str, ordinal: int) -> float:
     return parsed
 
 
-def read_input(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray]:
+def read_input(
+    path: Path, *, decomposition: bool = False
+) -> tuple[list[str], dict[str, np.ndarray], np.ndarray]:
     try:
         content = path.read_bytes()
     except OSError as error:
@@ -113,7 +115,8 @@ def read_input(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray
         or np.any(radiation < 0)
         or np.any((longitude < -180) | (longitude > 180))
         or np.any((latitude < -90) | (latitude > 90))
-        or np.any(pressure != 1010)
+        or np.any(pressure <= 0)
+        or (not decomposition and np.any(pressure != 1010))
         or np.any(direct != 0.8)
     ):
         fail("input violates the pywbgt run configuration")
@@ -183,7 +186,10 @@ def main(arguments: list[str]) -> None:
     config_digest = hashlib.sha256(config_content).hexdigest()
     target_version = importlib.metadata.version("pywbgt")
 
-    row_ids, arrays, timestamps = read_input(input_path)
+    decomposition = config.get("source") == {
+        "schema_id": "hsb-wbgt-decomposition-sweep-v1"
+    }
+    row_ids, arrays, timestamps = read_input(input_path, decomposition=decomposition)
     results_path = output_dir / "results.csv"
     try:
         with results_path.open("w", encoding="ascii", newline="\n") as stream:

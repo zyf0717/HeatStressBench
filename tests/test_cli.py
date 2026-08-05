@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -8,6 +10,16 @@ import pytest
 
 from heatstressbench.app.cli import main, parser
 from heatstressbench.framework.execution import Measurement
+
+
+def test_cli_does_not_eagerly_import_global_era5() -> None:
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; import heatstressbench.app.cli; "
+        "assert 'heatstressbench.app.data.era5_global' not in sys.modules",
+    ]
+    assert subprocess.run(command, check=False).returncode == 0
 
 
 def _payload(capsys) -> dict[str, object]:
@@ -35,6 +47,16 @@ def test_generator_n_build_accepts_custom_row_count(tmp_path: Path, capsys) -> N
     assert _payload(capsys)["result"]["row_count"] == 257  # type: ignore[index]
 
 
+def test_decomposition_sweep_builds_and_verifies(tmp_path: Path, capsys) -> None:
+    bundle = tmp_path / "decomposition"
+    assert main(["data", "build", "decomposition-sweep", str(bundle)]) == 0
+    result = _payload(capsys)["result"]
+    assert result["row_count"] == 22_215  # type: ignore[index]
+    assert result["case_count"] == 22_219  # type: ignore[index]
+    assert main(["data", "verify", "decomposition-sweep", str(bundle)]) == 0
+    assert _payload(capsys)["result"]["omitted_cases"] == 1_156  # type: ignore[index]
+
+
 def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
@@ -42,13 +64,13 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     output = tmp_path / "dataset"
     calls: list[tuple[str, Path, Path | None]] = []
     monkeypatch.setattr(
-        "heatstressbench.app.cli.build_monthly_era5_bundle",
+        "heatstressbench.app.data.era5_monthly_sharded.build_monthly_era5_bundle",
         lambda given_source, given_output: (
             calls.append(("build", given_output, given_source)) or {"output": given_output}
         ),
     )
     monkeypatch.setattr(
-        "heatstressbench.app.cli.verify_monthly_era5_bundle",
+        "heatstressbench.app.data.era5_monthly_sharded.verify_monthly_era5_bundle",
         lambda given_output: (
             calls.append(("verify", given_output, None)) or {"output": given_output}
         ),

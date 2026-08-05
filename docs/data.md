@@ -9,6 +9,7 @@ profile-specific scientific and structural invariants.
 
 | ID | Classification | Purpose | Remote acquisition |
 |---|---|---|---|
+| `decomposition-sweep` | generated | Target-aware anchored factor decomposition | No |
 | `generator-n` | generated | Exact deterministic coverage workload | No |
 | `local-csv` | declared by mapping | Import user-supplied tabular inputs | No |
 | `nasa-power-2025` | model-derived | Fixed 2025 hourly point sampling profile | Yes, NASA POWER API |
@@ -16,7 +17,7 @@ profile-specific scientific and structural invariants.
 
 List profiles with `uv run hsb data list`. A packaged ID may be replaced by a
 `path:<profile.json>` reference, but provider dispatch remains restricted to the
-four implemented providers.
+six implemented providers.
 
 ## Canonical WBGT inputs
 
@@ -62,6 +63,25 @@ uv run hsb data build generator-n .hsb/data/generator-n-1m --rows 1000000
 
 The bundle contains `workload.csv`, `row-digests.csv`, and `manifest.json`.
 Verification regenerates the expected bytes and requires exact equality.
+
+## Decomposition sweep
+
+`decomposition-sweep-v1` generates 22,219 anchored design cases mapped onto
+22,215 unique canonical rows. Five declared reference scenarios are expanded
+through every valid one-factor level and every valid two-factor combination.
+Levels are labeled as reference, physical stress, or implementation boundary;
+they are engineering probes rather than climate-frequency claims.
+
+```sh
+uv run hsb data build decomposition-sweep .hsb/data/decomposition-sweep
+uv run hsb data verify decomposition-sweep .hsb/data/decomposition-sweep
+```
+
+The bundle includes the workload, a many-to-many design-case map, the complete
+factor/anchor/policy definition, row digests, and a manifest. Pressure and
+direct fraction vary in the source. Campaign projection preserves them for
+targets with row-varying controls and applies each other target's declared
+fixed or internally derived policy.
 
 ## Local CSV
 

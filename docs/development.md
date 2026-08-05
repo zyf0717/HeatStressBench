@@ -33,7 +33,7 @@ are a supported input path.
 ## Adding resources
 
 Packaged resources live under `src/heatstressbench/app/resources` and must be
-registered in `index.json`. Tests require six targets, four profiles, four runs,
+registered in `index.json`. Tests require six targets, six profiles, four runs,
 17 configurations, and two WBGT capability matrices at present. If the catalog
 changes intentionally, update the index, relevant closed validators, adapters,
 documentation, and resource-count tests together.

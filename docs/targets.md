@@ -71,6 +71,11 @@ not Generator N lineage. Campaigns therefore reuse the same configurations for
 Generator N and mapped local CSV inputs while recording each dataset's own
 manifest and row map.
 
+Decomposition configurations use a separate target-aware schema and variant.
+Canonical pressure and direct-fraction levels are passed only where the target
+accepts them as row-varying inputs. Fixed values, internal derivations, and
+target transformations remain native and are recorded in decomposition output.
+
 ## Building images
 
 Package target example:
@@ -96,8 +101,11 @@ adapter metadata are descriptive and are not checked during preparation.
 HeatStressR resolves its exact version from CRAN first and then the zyf0717
 r-universe, with dependencies resolved from CRAN. Its build fails when neither
 current repository index exposes the pinned version. HeatStress still uses one
-exact GitHub commit through `remotes`. Liljegren C alone requires a verified
-local source tree through `--source`.
+exact GitHub commit through `remotes`. Liljegren C alone requires a local Git
+repository through `--source`. Preparation resolves the recipe's recorded
+`<commit>:<path>` to its expected Git blob, reads the blob directly from Git,
+and verifies its SHA-256 before staging it. The checked-out branch, working-tree
+modifications, and platform line-ending conversion are not used as source input.
 Extra Docker build arguments use repeated `--build-arg NAME=VALUE` options.
 Runtime selections are informational; the resolved image ID is the authoritative
 identity of the built environment.

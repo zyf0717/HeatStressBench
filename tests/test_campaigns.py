@@ -10,6 +10,7 @@ import pytest
 from heatstressbench.app import campaigns, provenance
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
+from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.local_csv import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
@@ -382,6 +383,31 @@ def test_campaign_success_resume_verify_and_closed_inventory(tmp_path: Path, mon
     results.write_bytes(original)
     results.chmod(0o444)
     assert campaigns.verify(output)["status"] == "succeeded"
+
+
+def test_decomposition_campaign_runs_once_per_target_serially(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "decomposition"
+    generate_decomposition_bundle(dataset)
+    calls: list[str] = []
+    monkeypatch.setattr(campaigns, "run_process", _fake_process(calls=calls))
+
+    result = campaigns.start(
+        dataset,
+        tmp_path / "campaign",
+        _images(),
+        cycles=1,
+        timeout=5,
+    )
+
+    assert result["format_version"] == 1
+    assert calls == list(TARGETS)
+    assert "scheduler" not in result
+    assert result["dataset"]["profile"] == "decomposition-sweep"  # type: ignore[index]
+    assert {
+        artifact["path"] for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
+    } == {"dataset/design-cases.csv", "dataset/design.json"}
 
 
 def test_campaign_attempts_all_targets_then_resumes_only_failure(

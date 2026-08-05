@@ -15,6 +15,7 @@ from pathlib import Path
 
 from heatstressbench.app.catalog import load
 from heatstressbench.app.data.adapters import wbgt_bundle
+from heatstressbench.app.data.decomposition import project_decomposition_workload
 from heatstressbench.app.provenance import resolve_source_identity, validate_source_identity
 from heatstressbench.app.targets import check as check_target
 from heatstressbench.app.targets import validate_upstream_identity
@@ -216,6 +217,8 @@ def _prepare_campaign(
         projector = (
             project_canonical_workload
             if variant == "generated"
+            else project_decomposition_workload
+            if variant == "decomposition"
             else project_realistic_workload
             if variant == "nasa-power"
             else project_gridded_realistic_workload
@@ -236,32 +239,48 @@ def _prepare_campaign(
                 "workload_path": f"workloads/{target}.csv",
                 "workload_sha256": projected.input_sha256,
             }
-        if variant == "generated":
+        if variant in {"generated", "decomposition"}:
             validate_canonical_projection_maps(maps)
         elif variant == "nasa-power":
             validate_projection_maps(maps)
         else:
             validate_gridded_projection_maps(maps)
 
+        analysis_artifacts: list[dict[str, str]] = []
+        if variant == "decomposition":
+            for role in ("design", "design-cases"):
+                artifact = bundle.artifacts[role]
+                relative = Path("dataset") / artifact.name
+                destination = output / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(artifact, destination)
+                destination.chmod(0o444)
+                analysis_artifacts.append(
+                    {"path": relative.as_posix(), "sha256": sha256_file(destination)}
+                )
+
         created = _now()
         manifest_path = dataset.resolve() / "manifest.json"
+        dataset_record: dict[str, object] = {
+            "accepted_rows": bundle.accepted_rows,
+            "bundle_id": bundle.bundle_id,
+            "classification": bundle.classification,
+            "executable_artifact": {
+                "path": source.relative_to(bundle.root).as_posix(),
+                "sha256": sha256_file(source),
+            },
+            "manifest_sha256": sha256_file(manifest_path),
+            "profile": profile,
+            "schema_id": bundle.schema_id,
+            "source_path": str(bundle.root),
+        }
+        if analysis_artifacts:
+            dataset_record["analysis_artifacts"] = analysis_artifacts
         campaign: dict[str, object] = {
             "artifacts": [],
             "completed_at_utc": None,
             "created_at_utc": created,
-            "dataset": {
-                "accepted_rows": bundle.accepted_rows,
-                "bundle_id": bundle.bundle_id,
-                "classification": bundle.classification,
-                "executable_artifact": {
-                    "path": source.relative_to(bundle.root).as_posix(),
-                    "sha256": sha256_file(source),
-                },
-                "manifest_sha256": sha256_file(manifest_path),
-                "profile": profile,
-                "schema_id": bundle.schema_id,
-                "source_path": str(bundle.root),
-            },
+            "dataset": dataset_record,
             "execution": {
                 "cycles": cycles,
                 "target_order": list(TARGETS),
@@ -634,12 +653,14 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
         raise CampaignError("campaign dataset identity is malformed")
     profile = dataset.get("profile")
     variants = {
+        "decomposition-sweep": "decomposition",
         "generator-n": "generated",
         "local-csv": "generated",
         "nasa-power": "nasa-power",
         "era5": "era5",
     }
     schemas = {
+        "decomposition-sweep": "hsb-wbgt-decomposition-sweep-v1",
         "generator-n": "hsb-wbgt-input-v1",
         "local-csv": "hsb-wbgt-dataset-v1",
         "nasa-power": "hsb-wbgt-realistic-input-v1",
@@ -647,18 +668,20 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
     }
     variant = variants.get(profile)
     executable = dataset.get("executable_artifact")
+    dataset_keys = {
+        "accepted_rows",
+        "bundle_id",
+        "classification",
+        "executable_artifact",
+        "manifest_sha256",
+        "profile",
+        "schema_id",
+        "source_path",
+    }
+    if profile == "decomposition-sweep":
+        dataset_keys.add("analysis_artifacts")
     if (
-        set(dataset)
-        != {
-            "accepted_rows",
-            "bundle_id",
-            "classification",
-            "executable_artifact",
-            "manifest_sha256",
-            "profile",
-            "schema_id",
-            "source_path",
-        }
+        set(dataset) != dataset_keys
         or variant is None
         or not isinstance(dataset.get("accepted_rows"), int)
         or isinstance(dataset.get("accepted_rows"), bool)
@@ -676,6 +699,29 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
         safe_relative(str(executable["path"]))
     except RecordError as error:
         raise CampaignError("campaign dataset artifact identity differs") from error
+    if profile == "decomposition-sweep":
+        analysis_artifacts = dataset.get("analysis_artifacts")
+        expected_paths = {"dataset/design-cases.csv", "dataset/design.json"}
+        if (
+            not isinstance(analysis_artifacts, list)
+            or {
+                artifact.get("path")
+                for artifact in analysis_artifacts
+                if isinstance(artifact, dict)
+            }
+            != expected_paths
+        ):
+            raise CampaignError("campaign analysis artifact identity differs")
+        for artifact in analysis_artifacts:
+            if (
+                not isinstance(artifact, dict)
+                or set(artifact) != {"path", "sha256"}
+                or SHA256.fullmatch(str(artifact.get("sha256"))) is None
+            ):
+                raise CampaignError("campaign analysis artifact identity differs")
+            path = _owned_path(root, artifact.get("path"))
+            if sha256_file(path) != artifact["sha256"]:
+                raise CampaignError("campaign analysis artifact identity differs")
     canonical_map: bytes | None = None
     succeeded = 0
     for target in TARGETS:

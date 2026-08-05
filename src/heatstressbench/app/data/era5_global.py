@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import calendar
-import fcntl
 import importlib.metadata
 import json
 import os
@@ -26,6 +25,7 @@ from heatstressbench.app.data.era5 import (
     VARIABLES,
 )
 from heatstressbench.errors import BundleError, RecordError
+from heatstressbench.framework.locking import LockUnavailableError, exclusive_file_lock
 from heatstressbench.framework.records import (
     atomic_write,
     canonical_json_bytes,
@@ -530,7 +530,7 @@ def _final_record(
     }
 
 
-def acquire_global_era5(
+def _acquire_global_era5_locked(
     year: int,
     output: Path,
     *,
@@ -544,25 +544,6 @@ def acquire_global_era5(
     sleeper: Callable[[float], None] = time.sleep,
 ) -> Era5DownloadSummary:
     """Acquire one full global year with bounded asynchronous CDS jobs."""
-
-    if not 1 <= maximum_active_jobs <= 10:
-        raise BundleError("ERA5 maximum active jobs must be between 1 and 10")
-    if maximum_download_attempts < 1:
-        raise BundleError("ERA5 maximum download attempts must be positive")
-    if poll_seconds < 0 or minimum_free_bytes < 0 or download_free_floor < 0:
-        raise BundleError("ERA5 timing and free-space limits must be non-negative")
-    output = output.expanduser()
-    if output.is_symlink():
-        raise BundleError(f"ERA5 acquisition output cannot be a symlink: {output}")
-    output = output.resolve()
-    if output.exists() and not output.is_dir():
-        raise BundleError(f"ERA5 acquisition output is not a directory: {output}")
-    output.mkdir(parents=True, exist_ok=True)
-    lock = (output / ".download.lock").open("w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as error:
-        raise BundleError("another ERA5 downloader holds the acquisition lock") from error
 
     requests = acquisition_requests(year)
     by_path = {request.path: request for request in requests}
@@ -755,6 +736,52 @@ def acquire_global_era5(
     progress["status"] = "completed"
     _write_record(progress_path, progress)
     return Era5DownloadSummary(output, len(requests), int(final["total_bytes"]))
+
+
+def acquire_global_era5(
+    year: int,
+    output: Path,
+    *,
+    maximum_active_jobs: int = DEFAULT_MAXIMUM_ACTIVE_JOBS,
+    poll_seconds: float = DEFAULT_POLL_SECONDS,
+    minimum_free_bytes: int = DEFAULT_MINIMUM_FREE_BYTES,
+    download_free_floor: int = DEFAULT_DOWNLOAD_FREE_FLOOR,
+    maximum_download_attempts: int = DEFAULT_MAXIMUM_DOWNLOAD_ATTEMPTS,
+    client: Client | None = None,
+    validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> Era5DownloadSummary:
+    """Acquire one full global year under an exclusive output lock."""
+
+    if not 1 <= maximum_active_jobs <= 10:
+        raise BundleError("ERA5 maximum active jobs must be between 1 and 10")
+    if maximum_download_attempts < 1:
+        raise BundleError("ERA5 maximum download attempts must be positive")
+    if poll_seconds < 0 or minimum_free_bytes < 0 or download_free_floor < 0:
+        raise BundleError("ERA5 timing and free-space limits must be non-negative")
+    resolved_output = output.expanduser()
+    if resolved_output.is_symlink():
+        raise BundleError(f"ERA5 acquisition output cannot be a symlink: {resolved_output}")
+    resolved_output = resolved_output.resolve()
+    if resolved_output.exists() and not resolved_output.is_dir():
+        raise BundleError(f"ERA5 acquisition output is not a directory: {resolved_output}")
+    resolved_output.mkdir(parents=True, exist_ok=True)
+    try:
+        with exclusive_file_lock(resolved_output / ".download.lock"):
+            return _acquire_global_era5_locked(
+                year,
+                resolved_output,
+                maximum_active_jobs=maximum_active_jobs,
+                poll_seconds=poll_seconds,
+                minimum_free_bytes=minimum_free_bytes,
+                download_free_floor=download_free_floor,
+                maximum_download_attempts=maximum_download_attempts,
+                client=client,
+                validator=validator,
+                sleeper=sleeper,
+            )
+    except LockUnavailableError as error:
+        raise BundleError("another ERA5 downloader holds the acquisition lock") from error
 
 
 def parser() -> argparse.ArgumentParser:
