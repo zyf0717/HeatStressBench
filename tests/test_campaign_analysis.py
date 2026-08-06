@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.campaign_analysis import (
+from heatstressbench.app.campaigns.analysis import (
     analyze_campaign,
     default_analysis_output,
     write_campaign_analysis,
@@ -157,7 +157,7 @@ def _pair(analysis, left: str, right: str):
 def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setattr("heatstressbench.app.campaign_analysis._BATCH_SIZE", 3)
+    monkeypatch.setattr("heatstressbench.app.campaigns.analysis._BATCH_SIZE", 3)
     root = _campaign(tmp_path)
     analysis = analyze_campaign(root)
 

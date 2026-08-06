@@ -83,7 +83,7 @@ def _data(args: argparse.Namespace) -> object:
         elif provider == "era5":
             result = acquire_era5(profile_path, output)
         elif provider == "era5-global":
-            from heatstressbench.app.data.era5_global import acquire_global_era5
+            from heatstressbench.app.data.era5.global_source import acquire_global_era5
 
             definition, _, _ = load("profiles", profile)
             year = definition.get("year")
@@ -122,7 +122,7 @@ def _data(args: argparse.Namespace) -> object:
         elif provider == "era5-global":
             if source is None:
                 raise RecordError("global ERA5 build requires --source")
-            from heatstressbench.app.data.era5_monthly_sharded import (
+            from heatstressbench.app.data.era5.monthly import (
                 build_monthly_era5_bundle,
             )
 
@@ -140,7 +140,7 @@ def _data(args: argparse.Namespace) -> object:
     elif provider == "era5":
         result = verify_era5_bundle(bundle)
     elif provider == "era5-global":
-        from heatstressbench.app.data.era5_monthly_sharded import (
+        from heatstressbench.app.data.era5.monthly import (
             verify_monthly_era5_bundle,
         )
 
@@ -274,7 +274,7 @@ def _run(args: argparse.Namespace) -> object:
 
 def _campaign(args: argparse.Namespace) -> object:
     if args.action == "analyze":
-        from heatstressbench.app.campaign_analysis import (
+        from heatstressbench.app.campaigns.analysis import (
             analyze_campaign,
             default_analysis_output,
             write_campaign_analysis,
@@ -288,6 +288,8 @@ def _campaign(args: argparse.Namespace) -> object:
             )
         )
     output = Path(args.output)
+    if args.verification_workers is not None and args.verification_workers < 1:
+        raise CampaignError("--verification-workers must be a positive integer")
     if args.action == "start":
         if args.workers is not None and args.workers < 1:
             raise CampaignError("--workers must be a positive integer")
@@ -303,23 +305,21 @@ def _campaign(args: argparse.Namespace) -> object:
             options["maximum_workers"] = args.workers
         if args.materializers is not None:
             options["maximum_materializers"] = args.materializers
+        if args.verification_workers is not None:
+            options["verification_workers"] = args.verification_workers
         if args.date_from is not None:
             options["date_from"] = args.date_from
         if args.date_to is not None:
             options["date_to"] = args.date_to
         result = campaigns.start(Path(args.dataset), output, images, **options)
-    elif args.action == "resume":
-        result = (
-            campaigns.resume(output, dataset=Path(args.dataset))
-            if args.dataset
-            else campaigns.resume(output)
-        )
     else:
-        result = (
-            campaigns.verify(output, dataset=Path(args.dataset))
-            if args.dataset
-            else campaigns.verify(output)
-        )
+        options = {}
+        if args.dataset:
+            options["dataset"] = Path(args.dataset)
+        if args.verification_workers is not None:
+            options["verification_workers"] = args.verification_workers
+        operation = campaigns.resume if args.action == "resume" else campaigns.verify
+        result = operation(output, **options)
     return _response(result)
 
 
@@ -394,20 +394,27 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument(
         "--timeout",
         type=int,
-        help="per-target override in seconds (default: 120 per 100,000 rows or part thereof)",
+        help="per-target override in seconds (default: 240 per 100,000 rows or part thereof)",
     )
-    campaign_start.add_argument("--max-rows-per-shard", type=int)
+    campaign_start.add_argument(
+        "--max-rows-per-shard",
+        type=int,
+        help="maximum candidate rows per shard (default: 1,055,544)",
+    )
     campaign_start.add_argument("--workers", type=int, default=None)
     campaign_start.add_argument("--materializers", type=int, default=None)
+    campaign_start.add_argument("--verification-workers", type=int, default=None)
     campaign_start.add_argument("--diagnostics", action="store_true")
     campaign_start.add_argument("--date-from", type=date.fromisoformat)
     campaign_start.add_argument("--date-to", type=date.fromisoformat)
     campaign_resume = campaign.add_parser("resume")
     campaign_resume.add_argument("output")
     campaign_resume.add_argument("--dataset")
+    campaign_resume.add_argument("--verification-workers", type=int, default=None)
     campaign_verify = campaign.add_parser("verify")
     campaign_verify.add_argument("output")
     campaign_verify.add_argument("--dataset")
+    campaign_verify.add_argument("--verification-workers", type=int, default=None)
     campaign_analyze = campaign.add_parser("analyze")
     campaign_analyze.add_argument("campaign")
     campaign_analyze.add_argument("--output")

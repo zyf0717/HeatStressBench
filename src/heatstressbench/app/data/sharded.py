@@ -60,8 +60,8 @@ class ShardedDatasetAdapter(Protocol):
 def adapter_for_schema(schema_id: str) -> ShardedDatasetAdapter:
     """Resolve one explicitly supported sharded dataset schema."""
 
-    from heatstressbench.app.data.era5_monthly_sharded import ADAPTER as era5_monthly
-    from heatstressbench.app.data.era5_sharded import ADAPTER as era5
+    from heatstressbench.app.data.era5.monthly import ADAPTER as era5_monthly
+    from heatstressbench.app.data.era5.sharded import ADAPTER as era5
 
     adapters: tuple[ShardedDatasetAdapter, ...] = (era5, era5_monthly)
     for adapter in adapters:

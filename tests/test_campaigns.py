@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import campaigns, provenance
-from heatstressbench.app.campaign_timeout import timeout_for_rows
+from heatstressbench.app.campaigns.timeout import timeout_for_rows
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
@@ -346,7 +346,7 @@ def test_all_bundle_profiles_generate_six_target_projections(
 
 @pytest.mark.parametrize(
     ("row_count", "expected"),
-    [(1, 120), (100_000, 120), (100_001, 240), (200_000, 240), (200_001, 360)],
+    [(1, 240), (100_000, 240), (100_001, 480), (200_000, 480), (200_001, 720)],
 )
 def test_campaign_target_timeout_scales_by_row_count(row_count: int, expected: int) -> None:
     assert timeout_for_rows(row_count) == expected
@@ -362,7 +362,7 @@ def test_campaign_default_timeout_uses_projected_row_count(tmp_path: Path, monke
         dataset, tmp_path / "campaign", _images(), cycles=1, timeout=None
     )
 
-    assert campaign["execution"]["timeout_seconds"] == 120  # type: ignore[index]
+    assert campaign["execution"]["timeout_seconds"] == 240  # type: ignore[index]
 
 
 def test_campaign_success_resume_verify_and_closed_inventory(

@@ -17,7 +17,7 @@ observations, or imply that agreement establishes correctness.
 | `src/heatstressbench/framework` | Canonical records, atomic writes, resumable state, and isolated process execution |
 | `src/heatstressbench/app/data` | Generator N, local CSV, NASA POWER, and ERA5 acquisition/build/verification |
 | `src/heatstressbench/app/wbgt` | Projection, result transport, comparison, performance, and NIOSH analysis |
-| `src/heatstressbench/app/campaigns*.py` | Resumable serial and bounded-shard campaign execution and verification |
+| `src/heatstressbench/app/campaigns` | Resumable serial and bounded-shard campaign execution, verification, and analysis |
 | `src/heatstressbench/app/resources` | Packaged profiles, targets, configurations, capabilities, and run definitions |
 | `tests` | Offline unit, contract, resource, campaign, and CLI tests |
 
@@ -87,9 +87,9 @@ hsb target list
 hsb target show TARGET
 hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
 hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG] [--cycles N] [--timeout SECONDS]
-hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--diagnostics] [--date-from DATE --date-to DATE]
-hsb campaign resume OUTPUT [--dataset PATH]
-hsb campaign verify OUTPUT [--dataset PATH]
+hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--verification-workers N] [--diagnostics] [--date-from DATE --date-to DATE]
+hsb campaign resume OUTPUT [--dataset PATH] [--verification-workers N]
+hsb campaign verify OUTPUT [--dataset PATH] [--verification-workers N]
 hsb campaign analyze OUTPUT [--output PATH] [--overwrite]
 hsb run list
 hsb run validate DEFINITION

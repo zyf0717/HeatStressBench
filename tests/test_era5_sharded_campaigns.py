@@ -9,14 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app import campaigns, campaigns_sharded
-from heatstressbench.app.data.era5_sharded import (
+from heatstressbench.app import campaigns
+from heatstressbench.app.campaigns import sharded as campaigns_sharded
+from heatstressbench.app.data.era5.sharded import (
     SCHEMA_ID,
     execution_shards,
     sharded_bundle_id,
     verify_sharded_era5_dataset,
 )
-from heatstressbench.app.parquet_results import (
+from heatstressbench.app.parquet import (
     DIAGNOSTIC_HEADER,
     PYARROW_VERSION,
     convert_adapter_result,
@@ -300,7 +301,7 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
     assert "materialization_sha256" in state["projection"]
     assert "canonical_sha256" not in state["projection"]
     calls.clear()
-    assert campaigns.resume(output)["status"] == "succeeded"
+    assert campaigns.resume(output, verification_workers=2)["status"] == "succeeded"
     assert calls == []
 
     calls.clear()
@@ -311,8 +312,8 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
         _images(),
         cycles=1,
     )
-    assert default_result["execution"]["maximum_rows_per_shard"] == 1_000_000
-    assert default_result["execution"]["timeout_seconds"] == 120
+    assert default_result["execution"]["maximum_rows_per_shard"] == 1_055_544
+    assert default_result["execution"]["timeout_seconds"] == 240
     assert default_result["execution"]["diagnostics"] is False
     assert default_result["scheduler"] == {
         "maximum_materializers": 1,
@@ -387,6 +388,7 @@ def test_campaign_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monk
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
+        verification_workers=2,
         date_from=date(2025, 1, 2),
         date_to=date(2025, 1, 2),
     )
@@ -397,7 +399,7 @@ def test_campaign_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monk
     }
     assert calls == list(TARGETS) * 2
     assert {path.name for path in (output / "results").iterdir()} == {"2025-01-02"}
-    assert campaigns.verify(output)["status"] == "succeeded"
+    assert campaigns.verify(output, verification_workers=2)["status"] == "succeeded"
     assert campaigns.resume(output)["status"] == "succeeded"
 
     with pytest.raises(CampaignError, match="ordered start and end"):
@@ -558,6 +560,16 @@ def test_parquet_conversion_is_deterministic_and_rejects_bad_values(tmp_path: Pa
         )
         digests.append(sha256_file(destination / "results.parquet"))
     assert len(set(digests)) == 1
+    destination = tmp_path / "converted-1"
+    assert verify_parquet_result(destination, workload=workload, cycles=1)["result_rows"] == 1
+    changed_workload = tmp_path / "changed-workload.csv"
+    changed_workload.write_text(
+        "row_id,air_temperature_c\nera5-global-cell-2025010101,30\n", encoding="ascii"
+    )
+    with pytest.raises(CampaignError, match="identities differ"):
+        verify_parquet_result(destination, workload=changed_workload, cycles=1)
+    with pytest.raises(CampaignError, match="coverage inputs are incomplete"):
+        verify_parquet_result(destination, workload=workload)
 
     bad = results.replace(b"30.5", b"nan")
     (adapter / "results.csv").write_bytes(bad)

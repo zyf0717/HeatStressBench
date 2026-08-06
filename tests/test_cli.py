@@ -17,7 +17,7 @@ def test_cli_does_not_eagerly_import_global_era5() -> None:
         sys.executable,
         "-c",
         "import sys; import heatstressbench.app.cli; "
-        "assert 'heatstressbench.app.data.era5_global' not in sys.modules",
+        "assert 'heatstressbench.app.data.era5.global_source' not in sys.modules",
     ]
     assert subprocess.run(command, check=False).returncode == 0
 
@@ -64,13 +64,13 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     output = tmp_path / "dataset"
     calls: list[tuple[str, Path, Path | None]] = []
     monkeypatch.setattr(
-        "heatstressbench.app.data.era5_monthly_sharded.build_monthly_era5_bundle",
+        "heatstressbench.app.data.era5.monthly.build_monthly_era5_bundle",
         lambda given_source, given_output: (
             calls.append(("build", given_output, given_source)) or {"output": given_output}
         ),
     )
     monkeypatch.setattr(
-        "heatstressbench.app.data.era5_monthly_sharded.verify_monthly_era5_bundle",
+        "heatstressbench.app.data.era5.monthly.verify_monthly_era5_bundle",
         lambda given_output: (
             calls.append(("verify", given_output, None)) or {"output": given_output}
         ),
@@ -290,6 +290,8 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
                 "4",
                 "--materializers",
                 "2",
+                "--verification-workers",
+                "3",
                 "--diagnostics",
                 "--date-from",
                 "2025-01-02",
@@ -302,14 +304,18 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
     assert captured["maximum_rows_per_shard"] == 240
     assert captured["maximum_workers"] == 4
     assert captured["maximum_materializers"] == 2
+    assert captured["verification_workers"] == 3
     assert captured["diagnostics"] is True
     assert captured["date_from"] == date(2025, 1, 2)
     assert captured["date_to"] == date(2025, 1, 3)
 
-    rebound: list[tuple[Path, Path]] = []
+    rebound: list[tuple[Path, Path, int]] = []
     monkeypatch.setattr(
         "heatstressbench.app.cli.campaigns.verify",
-        lambda output, dataset: rebound.append((output, dataset)) or {"status": "succeeded"},
+        lambda output, dataset, verification_workers: (
+            rebound.append((output, dataset, verification_workers))
+            or {"status": "succeeded"}
+        ),
     )
     assert (
         main(
@@ -319,11 +325,13 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
                 str(tmp_path / "campaign"),
                 "--dataset",
                 str(tmp_path / "moved"),
+                "--verification-workers",
+                "3",
             ]
         )
         == 0
     )
-    assert rebound == [(tmp_path / "campaign", tmp_path / "moved")]
+    assert rebound == [(tmp_path / "campaign", tmp_path / "moved", 3)]
 
 
 @pytest.mark.parametrize("workers", ["0", "-1"])
@@ -378,3 +386,20 @@ def test_campaign_cli_rejects_nonpositive_materializers(
         == 2
     )
     assert _payload(capsys)["error"] == "--materializers must be a positive integer"
+
+
+@pytest.mark.parametrize("action", ["start", "resume", "verify"])
+def test_campaign_cli_rejects_nonpositive_verification_workers(
+    tmp_path: Path, capsys, monkeypatch, action: str
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.resolve_images",
+        lambda values: pytest.fail("images must not be resolved"),
+    )
+    command = ["campaign", action, str(tmp_path / "campaign")]
+    if action == "start":
+        command.extend([str(tmp_path / "output"), "--image", "target=tag"])
+    command.extend(["--verification-workers", "0"])
+
+    assert main(command) == 2
+    assert _payload(capsys)["error"] == "--verification-workers must be a positive integer"

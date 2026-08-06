@@ -10,11 +10,11 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from heatstressbench.app.data.era5 import EXPECTED_UNITS, NETCDF_NAMES, VARIABLES
-from heatstressbench.app.data.era5_global import (
+from heatstressbench.app.data.era5.global_source import (
     VerifiedEra5Acquisition,
     verify_global_era5_acquisition,
 )
-from heatstressbench.app.data.era5_sharded import (
+from heatstressbench.app.data.era5.sharded import (
     Era5ArrayLoader,
     Era5ShardedAdapter,
     _latitude_chunk_size,

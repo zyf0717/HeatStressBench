@@ -11,17 +11,18 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.data import era5_monthly_sharded, era5_sharded
 from heatstressbench.app.data.era5 import _fixed, coordinate_token
-from heatstressbench.app.data.era5_global import VerifiedEra5Acquisition
-from heatstressbench.app.data.era5_monthly_sharded import (
+from heatstressbench.app.data.era5 import monthly as era5_monthly_sharded
+from heatstressbench.app.data.era5 import sharded as era5_sharded
+from heatstressbench.app.data.era5.global_source import VerifiedEra5Acquisition
+from heatstressbench.app.data.era5.monthly import (
     Era5MonthlyDataset,
     Era5MonthlyDay,
     Era5MonthlyFiles,
     build_monthly_era5_bundle,
     verify_monthly_era5_dataset,
 )
-from heatstressbench.app.data.era5_sharded import (
+from heatstressbench.app.data.era5.sharded import (
     _PROJECTION_HEADERS,
     Era5ArrayLoader,
     Era5Day,

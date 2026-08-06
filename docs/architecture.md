@@ -14,6 +14,8 @@ internal and are not a supported v1 API.
 
 Dependencies point from `app` to `framework`; tests prohibit the reverse.
 Definitions select explicit code paths and cannot register modules or plugins.
+Campaign execution, Parquet transport, ERA5, and NASA POWER each occupy a
+focused subpackage, and application imports use their canonical paths.
 
 ## Runtime data flow
 
@@ -69,7 +71,9 @@ workspace survives until all six targets have consumed its shared files, then
 is removed. Durable state stores materialization and workload identities;
 validated adapter CSV results are converted to Zstandard Parquet. Resume can
 adopt identity-matching orphan results, and verification regenerates the four
-workloads once per shard to validate state and result coverage.
+workloads once per shard to validate state and result coverage. Verification is
+shard-parallel only when explicitly bounded; each worker streams all six target
+results against one shared materialization before cleaning its workspace.
 
 ## Persistent state
 

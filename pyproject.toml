@@ -29,7 +29,7 @@ analysis = [
 
 [project.scripts]
 hsb = "heatstressbench.app.cli:main"
-hsb-era5-download = "heatstressbench.app.data.era5_global:main"
+hsb-era5-download = "heatstressbench.app.data.era5.global_source:main"
 
 [dependency-groups]
 dev = [

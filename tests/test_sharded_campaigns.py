@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app import campaigns, campaigns_sharded
+from heatstressbench.app import campaigns
+from heatstressbench.app.campaigns import sharded as campaigns_sharded
 from heatstressbench.app.data import sharded
 from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
 from heatstressbench.app.wbgt.realistic import TARGETS
@@ -127,11 +128,13 @@ def test_campaign_dispatch_uses_sharded_adapter_capability(
             maximum_rows_per_shard=37,
             maximum_workers=3,
             maximum_materializers=2,
+            verification_workers=4,
         )
         == expected
     )
     assert captured["maximum_workers"] == 3
     assert captured["maximum_materializers"] == 2
+    assert captured["verification_workers"] == 4
 
 
 def test_campaign_rejects_workers_for_nonsharded_dataset(
@@ -157,6 +160,92 @@ def test_campaign_rejects_workers_for_nonsharded_dataset(
             timeout=1,
             maximum_materializers=2,
         )
+    with pytest.raises(CampaignError, match="--verification-workers requires"):
+        campaigns.start(
+            tmp_path / "dataset",
+            tmp_path / "campaign",
+            {},
+            cycles=1,
+            timeout=1,
+            verification_workers=2,
+        )
+
+
+def test_verification_workers_bound_shards_and_preserve_result_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(4))
+    lock = threading.Lock()
+    pair_started = threading.Barrier(2)
+    active = 0
+    maximum_active = 0
+    calls: list[str] = []
+
+    def verify_shard(
+        root: Path,
+        campaign: dict[str, object],
+        adapter: object,
+        dataset: object,
+        shard: object,
+    ) -> campaigns_sharded._VerifiedShard:
+        nonlocal active, maximum_active
+        del campaign, adapter, dataset
+        assert isinstance(shard, FakeShard)
+        with lock:
+            active += 1
+            maximum_active = max(maximum_active, active)
+            calls.append(shard.id)
+        if shard in shards[:2]:
+            pair_started.wait(timeout=1)
+        threading.Event().wait(0.01)
+        with lock:
+            active -= 1
+        return campaigns_sharded._VerifiedShard((root / f"{shard.id}.json",), 1)
+
+    monkeypatch.setattr(campaigns_sharded, "_verify_shard", verify_shard)
+    results = campaigns_sharded._verify_shards(
+        tmp_path / "campaign",
+        {},
+        FakeAdapter(),
+        FakeDataset(tmp_path),
+        shards,
+        verification_workers=2,
+    )
+
+    assert maximum_active == 2
+    assert sorted(calls) == sorted(shard.id for shard in shards)
+    assert [result.expected_files[0].stem for result in results] == [
+        shard.id for shard in shards
+    ]
+
+
+def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
+    tmp_path: Path,
+) -> None:
+    shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(4))
+
+    class FailingVerificationAdapter(FakeAdapter):
+        def materialize_target_shards(
+            self, dataset: object, shard: object, output: Path
+        ) -> MaterializedShard:
+            del dataset
+            assert isinstance(shard, FakeShard)
+            output.mkdir(parents=True)
+            raise RuntimeError(f"verification failure: {shard.id}")
+
+    root = tmp_path / "campaign"
+    root.mkdir()
+    with pytest.raises(RuntimeError, match="verification failure: part-0"):
+        campaigns_sharded._verify_shards(
+            root,
+            {"execution": {}, "targets": {}},
+            FailingVerificationAdapter(),
+            FakeDataset(tmp_path),
+            shards,
+            verification_workers=2,
+        )
+
+    assert not tuple(tmp_path.glob(f".{root.name}-verify-*"))
 
 
 def test_shard_affine_scheduler_bounds_and_orders_work(

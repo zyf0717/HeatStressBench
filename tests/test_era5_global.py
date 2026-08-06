@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.data.era5_global import (
+from heatstressbench.app.data.era5.global_source import (
     Era5DownloadRequest,
     acquire_global_era5,
     acquisition_requests,

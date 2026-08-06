@@ -101,18 +101,17 @@ The decomposition sweep uses the normal format-v1 campaign path: its complete
 order. It does not use the shard scheduler or accept `--max-rows-per-shard`,
 `--workers`, date selection, or target diagnostics.
 
-Unless `--timeout` is provided, each target process receives 120 seconds for
+Unless `--timeout` is provided, each target process receives 240 seconds for
 every 100,000 input rows or part thereof. Sharded campaigns derive the default
 from the largest planned shard; an explicit timeout remains a fixed override.
 
 Global ERA5 can execute directly over the lightweight monthly-source dataset.
-Install the ERA5 extra and optionally override the default one-million-row shard
-bound:
+Install the ERA5 extra. The default shard bound is 1,055,544 rows:
 
 ```sh
 uv run --extra era5 hsb campaign start .hsb/data/era5-global-2025 \
-  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 \
-  --materializers 2 --workers 4 \
+  .hsb/campaigns/era5-2025 \
+  --materializers 2 --workers 4 --verification-workers 4 \
   --date-from 2025-01-01 --date-to 2025-12-31 \
   --image heatstress=hsb/heatstress:era5 \
   --image heatstress-r=hsb/heatstress-r:era5 \
@@ -190,16 +189,19 @@ interrupted target/shard units. Projection state records accepted/rejected row
 coverage, rejection counts, ordered row-ID digest, materialization digest, and
 the executable workload digest. Verification rematerializes the four workloads
 once per shard and checks these identities and durable result coverage before
-removing its temporary workspace.
+removing its temporary workspace. Validation defaults to one shard at a time;
+`--verification-workers` explicitly bounds concurrent shard validation for
+start, resume, and verify. Each validation worker owns one temporary shard
+workspace and validates its six targets serially.
 
 Format-v2 verification requires the referenced dataset. If the shared dataset
 has moved without changing identity, provide its new location:
 
 ```sh
 uv run --extra era5 hsb campaign resume .hsb/campaigns/era5-2025 \
-  --dataset /new/path/to/era5-global-2025
+  --dataset /new/path/to/era5-global-2025 --verification-workers 4
 uv run --extra era5 hsb campaign verify .hsb/campaigns/era5-2025 \
-  --dataset /new/path/to/era5-global-2025
+  --dataset /new/path/to/era5-global-2025 --verification-workers 4
 ```
 
 ## Exploratory comparative analysis
@@ -232,7 +234,7 @@ environment that has HeatStressBench's `analysis` extra available:
 ```python
 from pathlib import Path
 
-from heatstressbench.app.campaign_analysis import (
+from heatstressbench.app.campaigns.analysis import (
     analyze_campaign,
     default_analysis_output,
     write_campaign_analysis,
