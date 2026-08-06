@@ -120,7 +120,10 @@ def _valid_image(value: object) -> bool:
 
 
 def resolve_images(
-    values: list[str], resolver: Callable[[str], dict[str, object]] = inspect_image
+    values: list[str],
+    resolver: Callable[[str], dict[str, object]] = inspect_image,
+    *,
+    targets: tuple[str, ...] = TARGETS,
 ) -> dict[str, dict[str, object]]:
     references: dict[str, str] = {}
     for value in values:
@@ -128,15 +131,23 @@ def resolve_images(
         if not separator or not target or not reference or target in references:
             raise CampaignError("campaign images must be distinct TARGET=IMAGE mappings")
         references[target] = reference
-    if set(references) != set(TARGETS):
-        raise CampaignError("campaign image mappings must identify all six packaged targets")
+    if set(references) != set(targets):
+        raise CampaignError("campaign image mappings must identify every selected target")
     resolved = {}
-    for target in TARGETS:
+    for target in targets:
         image = resolver(references[target])
         if not _valid_image(image) or image["reference"] != references[target]:
             raise CampaignError(f"campaign image identity differs: {target}")
         resolved[target] = image
     return resolved
+
+
+def resolve_targets(values: list[str] | None) -> tuple[str, ...]:
+    if values is None:
+        return TARGETS
+    if not values or len(values) != len(set(values)) or not set(values).issubset(TARGETS):
+        raise CampaignError("campaign targets must be distinct packaged target IDs")
+    return tuple(target for target in TARGETS if target in values)
 
 
 def _prepare_campaign(
@@ -475,6 +486,7 @@ def start(
     diagnostics: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
+    target_order: tuple[str, ...] | None = None,
 ) -> dict[str, object]:
     from heatstressbench.app.campaigns.sharded import (
         DEFAULT_MAXIMUM_MATERIALIZERS,
@@ -513,7 +525,10 @@ def start(
             diagnostics=diagnostics,
             date_from=date_from,
             date_to=date_to,
+            target_order=TARGETS if target_order is None else target_order,
         )
+    if target_order is not None and target_order != TARGETS:
+        raise CampaignError("--target requires a supported sharded dataset")
     if maximum_rows_per_shard is not None:
         raise CampaignError("--max-rows-per-shard requires a supported sharded dataset")
     if maximum_workers is not None:

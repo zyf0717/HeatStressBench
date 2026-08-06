@@ -37,6 +37,7 @@ def _prepare(
     diagnostics: bool,
     date_from: date | None,
     date_to: date | None,
+    target_order: tuple[str, ...],
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
     source_identity = runtime.resolve_source_identity()
     if source_identity["source_state"] == "dirty":
@@ -45,6 +46,11 @@ def _prepare(
         raise CampaignError(f"campaign output already exists: {output}")
     if not isinstance(diagnostics, bool):
         raise CampaignError("campaign diagnostics setting must be boolean")
+    if (
+        not target_order
+        or target_order != tuple(target for target in TARGETS if target in target_order)
+    ):
+        raise CampaignError("campaign target order must be a canonical nonempty subset")
     if (
         not isinstance(maximum_workers, int)
         or isinstance(maximum_workers, bool)
@@ -81,7 +87,9 @@ def _prepare(
         effective_timeout = timeout_for_rows(
             max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
         )
-    target_records, configurations = _configured_targets(images, adapter.configuration_variant)
+    target_records, configurations = _configured_targets(
+        images, adapter.configuration_variant, target_order
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.mkdir()
     try:
@@ -101,7 +109,7 @@ def _prepare(
                 "diagnostics": diagnostics,
                 "maximum_rows_per_shard": maximum_rows_per_shard,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
-                "target_order": list(TARGETS),
+                "target_order": list(target_order),
                 "timeout_seconds": effective_timeout,
             },
             "exploratory": True,
@@ -123,5 +131,4 @@ def _prepare(
     except BaseException:
         remove_tree(output)
         raise
-
 

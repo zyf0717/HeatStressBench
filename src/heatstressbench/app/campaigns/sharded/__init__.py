@@ -154,15 +154,19 @@ def _execution_shards(
 
 
 def _configured_targets(
-    images: dict[str, dict[str, object]], configuration_variant: str
+    images: dict[str, dict[str, object]],
+    configuration_variant: str,
+    target_order: tuple[str, ...],
 ) -> tuple[dict[str, dict[str, object]], dict[str, Path]]:
     from heatstressbench.app.campaigns import _valid_image
 
-    if set(images) != set(TARGETS) or any(not _valid_image(image) for image in images.values()):
+    if set(images) != set(target_order) or any(
+        not _valid_image(image) for image in images.values()
+    ):
         raise CampaignError("campaign image identities differ")
     records: dict[str, dict[str, object]] = {}
     paths: dict[str, Path] = {}
-    for target in TARGETS:
+    for target in target_order:
         checked = check_target(target)
         recipe = checked.get("recipe")
         configured = recipe.get("configurations") if isinstance(recipe, dict) else None
@@ -207,6 +211,7 @@ def _prepare(
     diagnostics: bool,
     date_from: date | None,
     date_to: date | None,
+    target_order: tuple[str, ...],
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
     from heatstressbench.app.campaigns.sharded.preparation import _prepare as prepare
 
@@ -223,6 +228,7 @@ def _prepare(
         diagnostics=diagnostics,
         date_from=date_from,
         date_to=date_to,
+        target_order=target_order,
     )
 
 
@@ -424,6 +430,7 @@ def start(
     diagnostics: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
+    target_order: tuple[str, ...] = TARGETS,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     adapter = adapter_for_manifest(dataset.resolve() / "manifest.json")
@@ -442,6 +449,7 @@ def start(
         diagnostics=diagnostics,
         date_from=date_from,
         date_to=date_to,
+        target_order=target_order,
     )
     return _execute(
         output.absolute(),
@@ -551,7 +559,10 @@ def _campaign_shards(
             "target_order",
             "timeout_seconds",
         }
-        or execution.get("target_order") != list(TARGETS)
+        or not isinstance(execution.get("target_order"), list)
+        or not execution["target_order"]
+        or tuple(execution["target_order"])
+        != tuple(target for target in TARGETS if target in execution["target_order"])
         or not isinstance(execution.get("diagnostics"), bool)
         or not isinstance(execution.get("cycles"), int)
         or isinstance(execution.get("cycles"), bool)
@@ -582,7 +593,7 @@ def _require_images(
     incomplete = {
         target
         for shard in shards
-        for target in TARGETS
+        for target in campaign["execution"]["target_order"]
         if (_load_state(_state_path(root, adapter, shard, target)) or {}).get("status")
         != "succeeded"
     }

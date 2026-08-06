@@ -96,13 +96,16 @@ def _verify_shard(
     targets = campaign["targets"]
     execution = campaign["execution"]
     assert isinstance(targets, dict) and isinstance(execution, dict)
+    target_order = execution.get("target_order")
+    if not isinstance(target_order, list):
+        target_order = list(TARGETS)
     try:
         materialized = adapter.materialize_target_shards(
             dataset, shard, temporary / "workloads"
         )
         if set(materialized.targets) != set(TARGETS):
             raise CampaignError(f"campaign shard materialization differs: {shard_id}")
-        for target in TARGETS:
+        for target in target_order:
             state_path = _state_path(root, adapter, shard, target)
             state = _load_state(state_path)
             if state is None:
@@ -244,9 +247,11 @@ def verify(
     shards = _campaign_shards(campaign, adapter, verified)
     targets = campaign.get("targets")
     execution = campaign.get("execution")
+    target_order = execution.get("target_order") if isinstance(execution, dict) else None
     if (
         not isinstance(targets, dict)
-        or set(targets) != set(TARGETS)
+        or not isinstance(target_order, list)
+        or set(targets) != set(target_order)
         or not isinstance(execution, dict)
     ):
         raise CampaignError("sharded campaign target identities differ")
@@ -254,7 +259,7 @@ def verify(
     succeeded = 0
     from heatstressbench.app.campaigns import _valid_image
 
-    for target in TARGETS:
+    for target in target_order:
         record = targets[target]
         if (
             not isinstance(record, dict)
@@ -294,7 +299,7 @@ def verify(
         path.is_symlink() for path in root.rglob("*")
     ):
         raise CampaignError("sharded campaign inventory differs")
-    expected_status = "succeeded" if succeeded == len(shards) * len(TARGETS) else "failed"
+    expected_status = "succeeded" if succeeded == len(shards) * len(target_order) else "failed"
     if campaign["status"] != expected_status:
         raise CampaignError("sharded campaign aggregate status differs")
     return campaign

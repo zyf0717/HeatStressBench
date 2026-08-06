@@ -352,6 +352,31 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
         )
 
 
+def test_sharded_campaign_can_select_targets(tmp_path: Path, monkeypatch) -> None:
+    dataset = _dataset(tmp_path / "dataset")
+    calls: list[str] = []
+    monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process(calls=calls))
+    output = tmp_path / "campaign"
+    selected = TARGETS[1:]
+
+    result = campaigns.start(
+        dataset,
+        output,
+        {target: image for target, image in _images().items() if target in selected},
+        cycles=1,
+        timeout=5,
+        maximum_rows_per_shard=48,
+        target_order=selected,
+    )
+
+    assert result["execution"]["target_order"] == list(selected)
+    assert set(result["targets"]) == set(selected)
+    assert calls == list(selected) * 2
+    assert not (output / "state" / "2025-01-01" / "0001" / f"{TARGETS[0]}.json").exists()
+    assert campaigns.verify(output)["status"] == "succeeded"
+    assert campaigns.resume(output)["status"] == "succeeded"
+
+
 def test_sharded_campaign_can_enable_heatstress_jl_diagnostics(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
     monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process())

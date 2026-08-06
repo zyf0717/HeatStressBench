@@ -175,8 +175,12 @@ def _execute_prepared_shard(
     prepared: _PreparedShard,
 ) -> bool:
     succeeded = True
+    execution = campaign.get("execution")
+    target_order = execution.get("target_order") if isinstance(execution, dict) else None
+    if not isinstance(target_order, list):
+        target_order = list(TARGETS)
     try:
-        for target in TARGETS:
+        for target in target_order:
             if not runtime._execute_unit(
                 root,
                 campaign,
@@ -311,4 +315,3 @@ def _execute(
         if verification_workers == DEFAULT_VERIFICATION_WORKERS
         else runtime.verify(root, verification_workers=verification_workers)
     )
-

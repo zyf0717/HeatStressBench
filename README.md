@@ -87,7 +87,7 @@ hsb target list
 hsb target show TARGET
 hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
 hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG] [--cycles N] [--timeout SECONDS]
-hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--verification-workers N] [--diagnostics] [--date-from DATE --date-to DATE]
+hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--target TARGET]... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--verification-workers N] [--diagnostics] [--date-from DATE --date-to DATE]
 hsb campaign resume OUTPUT [--dataset PATH] [--verification-workers N]
 hsb campaign verify OUTPUT [--dataset PATH] [--verification-workers N]
 hsb campaign analyze OUTPUT [--output PATH] [--overwrite]

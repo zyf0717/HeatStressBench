@@ -295,8 +295,15 @@ def _campaign(args: argparse.Namespace) -> object:
             raise CampaignError("--workers must be a positive integer")
         if args.materializers is not None and args.materializers < 1:
             raise CampaignError("--materializers must be a positive integer")
-        images = campaigns.resolve_images(args.image)
+        target_order = campaigns.resolve_targets(args.target)
+        images = (
+            campaigns.resolve_images(args.image)
+            if args.target is None
+            else campaigns.resolve_images(args.image, targets=target_order)
+        )
         options = {"cycles": args.cycles, "timeout": args.timeout}
+        if args.target is not None:
+            options["target_order"] = target_order
         if args.diagnostics:
             options["diagnostics"] = True
         if args.max_rows_per_shard is not None:
@@ -390,6 +397,7 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument("dataset")
     campaign_start.add_argument("output")
     campaign_start.add_argument("--image", action="append", required=True, metavar="TARGET=IMAGE")
+    campaign_start.add_argument("--target", action="append", choices=campaigns.TARGETS)
     campaign_start.add_argument("--cycles", type=int, default=1)
     campaign_start.add_argument(
         "--timeout",

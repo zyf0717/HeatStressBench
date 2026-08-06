@@ -276,10 +276,29 @@ def test_image_mappings_are_exact_and_resolved_in_target_order() -> None:
     result = campaigns.resolve_images(values, resolver)
     assert list(result) == list(TARGETS)
     assert seen == [f"tag-{target}" for target in TARGETS]
-    with pytest.raises(CampaignError, match="all six"):
+    with pytest.raises(CampaignError, match="every selected"):
         campaigns.resolve_images(values[:-1], resolver)
     with pytest.raises(CampaignError, match="distinct"):
         campaigns.resolve_images([*values, values[0]], resolver)
+
+
+def test_campaign_targets_are_canonical_and_images_match_selection() -> None:
+    selected = TARGETS[1:]
+    values = [f"{target}=tag-{target}" for target in reversed(selected)]
+
+    def resolver(reference: str) -> dict[str, object]:
+        return {
+            "reference": reference,
+            "resolved_id": "sha256:" + "a" * 64,
+            "platform": dict(PLATFORM),
+        }
+
+    assert campaigns.resolve_targets(list(reversed(selected))) == selected
+    assert tuple(campaigns.resolve_images(values, resolver, targets=selected)) == selected
+    with pytest.raises(CampaignError, match="every selected"):
+        campaigns.resolve_images(values[:-1], resolver, targets=selected)
+    with pytest.raises(CampaignError, match="distinct packaged"):
+        campaigns.resolve_targets([selected[0], selected[0]])
 
 
 @pytest.mark.parametrize("case", ["absolute", "duplicate", "traversal", "missing", "malformed"])

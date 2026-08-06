@@ -334,6 +334,39 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
     assert rebound == [(tmp_path / "campaign", tmp_path / "moved", 3)]
 
 
+def test_campaign_cli_forwards_selected_targets(tmp_path: Path, monkeypatch) -> None:
+    selected = ("heatstress-r", "pywbgt")
+    resolved = {target: {"reference": target} for target in selected}
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.resolve_images",
+        lambda values, *, targets: resolved if targets == selected else {},
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.start",
+        lambda dataset, output, images, **options: captured.update(options)
+        or {"status": "succeeded"},
+    )
+
+    assert main(
+        [
+            "campaign",
+            "start",
+            str(tmp_path / "dataset"),
+            str(tmp_path / "campaign"),
+            "--target",
+            "pywbgt",
+            "--target",
+            "heatstress-r",
+            "--image",
+            "heatstress-r=image-r",
+            "--image",
+            "pywbgt=image-py",
+        ]
+    ) == 0
+    assert captured["target_order"] == selected
+
+
 @pytest.mark.parametrize("workers", ["0", "-1"])
 def test_campaign_cli_rejects_nonpositive_workers(
     tmp_path: Path, capsys, monkeypatch, workers: str

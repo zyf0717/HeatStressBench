@@ -1,8 +1,10 @@
 # Campaigns
 
-A campaign projects one verified dataset across all six packaged targets and
-executes each target once per requested cycle count. It accepts Generator N,
-local CSV, NASA POWER, and ERA5 bundles by inspecting `manifest.json`.
+A campaign projects one verified dataset across packaged targets and executes
+each selected target once per requested cycle count. It accepts Generator N,
+local CSV, NASA POWER, and ERA5 bundles by inspecting `manifest.json`. Format-v1
+campaigns use all six targets; format-v2 sharded campaigns may select a nonempty
+subset with repeatable `--target` options.
 
 ## Start
 
@@ -17,6 +19,10 @@ uv run hsb campaign start .hsb/data/generator-n .hsb/campaigns/generator-n \
   --image thermofeel=hsb/thermofeel:generated \
   --image pywbgt=hsb/pywbgt:generated
 ```
+
+For a sharded campaign, each explicit `--target` requires one matching image;
+the manifest records the selected targets in canonical order. Omitting
+`--target` preserves the six-target default.
 
 Every reference is resolved to Docker's immutable `sha256:` image ID before the
 exclusive output directory is created. The Docker inspection also records the
