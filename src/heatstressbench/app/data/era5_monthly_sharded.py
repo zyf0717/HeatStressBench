@@ -14,7 +14,12 @@ from heatstressbench.app.data.era5_global import (
     VerifiedEra5Acquisition,
     verify_global_era5_acquisition,
 )
-from heatstressbench.app.data.era5_sharded import Era5ShardedAdapter, _open_netcdf
+from heatstressbench.app.data.era5_sharded import (
+    Era5ArrayLoader,
+    Era5ShardedAdapter,
+    _latitude_chunk_size,
+    _open_netcdf,
+)
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
     atomic_write,
@@ -71,21 +76,26 @@ class Era5MonthlyDataset:
             _open_netcdf(day.files.instantaneous) as instantaneous,  # type: ignore[attr-defined]
             _open_netcdf(day.files.accumulated) as accumulated,  # type: ignore[attr-defined]
         ):
-            yield (
-                lambda lat_index: {
+            variables = tuple(
+                instantaneous.variables[name]
+                for name in INSTANTANEOUS  # type: ignore[attr-defined]
+            ) + tuple(accumulated.variables[name] for name in ACCUMULATED)  # type: ignore[attr-defined]
+            yield Era5ArrayLoader(
+                _latitude_chunk_size(variables, len(self.latitude)),
+                lambda latitude_start, latitude_stop: {
                     **{
-                        name: instantaneous.variables[name][start:stop, lat_index, :][  # type: ignore[attr-defined]
-                            :, self.longitude_source_indices
+                        name: instantaneous.variables[name][  # type: ignore[attr-defined]
+                            start:stop, latitude_start:latitude_stop, :
                         ]
                         for name in INSTANTANEOUS
                     },
                     **{
-                        name: accumulated.variables[name][start:stop, lat_index, :][  # type: ignore[attr-defined]
-                            :, self.longitude_source_indices
+                        name: accumulated.variables[name][  # type: ignore[attr-defined]
+                            start:stop, latitude_start:latitude_stop, :
                         ]
                         for name in ACCUMULATED
                     },
-                }
+                },
             )
 
 

@@ -42,6 +42,29 @@ Raw acquisitions, normalized data, campaigns, transient work, and target
 installations belong under ignored `.hsb/` storage or the local container
 engine, never the trusted development environment.
 
+Benchmark one production ERA5 shard independently of container execution. Use
+the same `--max-rows-per-shard` and filesystem that the campaign uses; dataset
+verification is timed and reported separately:
+
+```sh
+uv run --extra era5 python scripts/benchmark_era5_materialization.py \
+  .hsb/data/era5-global-2025 \
+  --work-root .hsb/benchmarks \
+  --max-rows-per-shard 1000000 \
+  --shard-id 2025-01-01-0001 \
+  --repetitions 3
+```
+
+The JSON result records the exact source revision, platform, work-root path,
+shard definition, accepted/rejected rows, four physical workload identities,
+bytes, per-run throughput, and duration summary. Machine-readable timing events
+are also emitted to standard error as each major step completes. Materialization
+is divided into source reads, invariant preparation, vector transforms, numeric
+formatting, Arrow projection assembly, CSV writes, close/flush, coverage
+validation, hashing/chmod, and identity finalization. Workspace creation, result
+inspection, cleanup, dataset verification, shard planning, and metadata
+collection are reported separately.
+
 Keep `heatstressbench.framework` independent of `heatstressbench.app`. Add
 scientific behavior directly to the application at its lowest cohesive module;
 avoid plugin discovery, task graphs, repository-state dependencies, and

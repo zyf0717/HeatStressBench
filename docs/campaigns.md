@@ -101,6 +101,10 @@ The decomposition sweep uses the normal format-v1 campaign path: its complete
 order. It does not use the shard scheduler or accept `--max-rows-per-shard`,
 `--workers`, date selection, or target diagnostics.
 
+Unless `--timeout` is provided, each target process receives 120 seconds for
+every 100,000 input rows or part thereof. Sharded campaigns derive the default
+from the largest planned shard; an explicit timeout remains a fixed override.
+
 Global ERA5 can execute directly over the lightweight monthly-source dataset.
 Install the ERA5 extra and optionally override the default one-million-row shard
 bound:

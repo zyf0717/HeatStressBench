@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime
 from multiprocessing import get_context
 from pathlib import Path
 
+from heatstressbench.app.campaign_timeout import timeout_for_rows
 from heatstressbench.app.catalog import load
 from heatstressbench.app.data.sharded import (
     MaterializedShard,
@@ -203,7 +204,7 @@ def _prepare(
     images: dict[str, dict[str, object]],
     *,
     cycles: int,
-    timeout: int,
+    timeout: int | None,
     maximum_rows_per_shard: int,
     maximum_workers: int,
     maximum_materializers: int,
@@ -234,9 +235,10 @@ def _prepare(
         not isinstance(cycles, int)
         or isinstance(cycles, bool)
         or cycles < 1
-        or not isinstance(timeout, int)
-        or isinstance(timeout, bool)
-        or timeout < 1
+        or (
+            timeout is not None
+            and (not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1)
+        )
     ):
         raise CampaignError("campaign cycles and timeout must be positive")
     selection = _date_range(date_from, date_to)
@@ -248,6 +250,11 @@ def _prepare(
         if isinstance(error, CampaignError):
             raise
         raise CampaignError(str(error)) from error
+    effective_timeout = timeout
+    if effective_timeout is None:
+        effective_timeout = timeout_for_rows(
+            max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
+        )
     target_records, configurations = _configured_targets(images, adapter.configuration_variant)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.mkdir()
@@ -269,7 +276,7 @@ def _prepare(
                 "maximum_rows_per_shard": maximum_rows_per_shard,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(TARGETS),
-                "timeout_seconds": timeout,
+                "timeout_seconds": effective_timeout,
             },
             "exploratory": True,
             "format_version": FORMAT_VERSION,
@@ -682,7 +689,7 @@ def start(
     images: dict[str, dict[str, object]],
     *,
     cycles: int,
-    timeout: int,
+    timeout: int | None = None,
     maximum_rows_per_shard: int = DEFAULT_MAXIMUM_ROWS_PER_SHARD,
     maximum_workers: int = DEFAULT_MAXIMUM_WORKERS,
     maximum_materializers: int = DEFAULT_MAXIMUM_MATERIALIZERS,

@@ -182,13 +182,16 @@ uv run --extra era5 hsb data verify era5-global-2025 \
 Schema `hsb-wbgt-era5-global-hourly-monthly-v1` contains only a canonical,
 content-addressed manifest referencing the completed acquisition. Its adapter
 plans logical UTC days and reads the required 24-hour slices from the monthly
-instantaneous and accumulated files. Bounded NumPy transformations preserve
-cell-major/hour-major ordering, row identities, rejection precedence, and
-half-even formatting while materializing four transient, container-ready CSVs
-per shard. Three targets share the same modern-schema file. No canonical CSV or
-Parquet shard is written. The descriptor records the absolute acquisition path
-and must be rebuilt if that source moves; rebuilding does not rewrite source
-data.
+instantaneous and accumulated files. Reads use each variable's actual NetCDF
+latitude chunk alignment, retain native source-longitude order until land-cell
+selection, and convert only selected values to `float64`. Bounded NumPy
+transformations preserve cell-major/hour-major ordering, row identities,
+rejection precedence, and half-even formatting. Projection batches contain at
+most 2,048 cells; exact strings are assembled into shared Arrow arrays and
+written to four transient, container-ready CSVs per shard. Three targets share
+the same modern-schema file. No canonical CSV or Parquet shard is written. The
+descriptor records the absolute acquisition path and must be rebuilt if that
+source moves; rebuilding does not rewrite source data.
 
 CDS monthly responses may encode longitude as ascending `[0, 360)`. The adapter
 maps values at or above 180° by subtracting 360°, then applies the resulting

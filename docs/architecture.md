@@ -46,10 +46,15 @@ use their existing source-specific projections.
 The format-v2 engine is provider-neutral; the ERA5 adapter owns NetCDF access,
 scientific transformation, rejection assignment, ordering, and target schemas.
 For each latitude-bounded shard it copies source arrays under a narrow,
-process-local NetCDF I/O lock, vectorizes transformations with NumPy, then
-writes four physical read-only CSVs directly: legacy HeatStress, a modern file
-shared by HeatStressR, Liljegren C, and thermofeel, HeatStress.jl, and pywbgt.
-There is no canonical tabular shard between NetCDF and container input.
+process-local NetCDF I/O lock. Monthly reads follow the files' latitude chunk
+alignment, select native-order land-cell coordinates before conversion, and
+avoid per-latitude decompression and full-longitude permutation. The adapter
+then vectorizes transformations and fixed-decimal formatting in bounded batches
+of at most 2,048 cells. Ambiguous half-even cases use the scalar Decimal oracle.
+Shared Arrow string arrays are projected into four physical read-only CSVs:
+legacy HeatStress, a modern file shared by HeatStressR, Liljegren C, and
+thermofeel, HeatStress.jl, and pywbgt. There is no canonical tabular shard
+between NetCDF and container input.
 
 Materialization and execution use separate bounds, both defaulting to one.
 ERA5 materialization uses spawned processes when its bound exceeds one;

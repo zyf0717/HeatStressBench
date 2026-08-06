@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Protocol
@@ -26,6 +26,7 @@ class MaterializedShard:
     rejection_counts: dict[str, int]
     materialization_sha256: str
     targets: dict[str, TargetShard]
+    operational_timings_ns: dict[str, int] = field(default_factory=dict, compare=False)
 
 
 class ShardedDatasetAdapter(Protocol):

@@ -13,6 +13,7 @@ from dataclasses import asdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from heatstressbench.app.campaign_timeout import timeout_for_rows
 from heatstressbench.app.catalog import load
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.decomposition import project_decomposition_workload
@@ -143,7 +144,7 @@ def _prepare_campaign(
     output: Path,
     images: dict[str, dict[str, object]],
     cycles: int,
-    timeout: int,
+    timeout: int | None,
 ) -> dict[str, object]:
     source_identity = resolve_source_identity()
     if source_identity["source_state"] == "dirty":
@@ -154,9 +155,10 @@ def _prepare_campaign(
         not isinstance(cycles, int)
         or isinstance(cycles, bool)
         or cycles < 1
-        or not isinstance(timeout, int)
-        or isinstance(timeout, bool)
-        or timeout < 1
+        or (
+            timeout is not None
+            and (not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1)
+        )
     ):
         raise CampaignError("campaign cycles and timeout must be positive")
     if set(images) != set(TARGETS):
@@ -165,6 +167,7 @@ def _prepare_campaign(
         if not _valid_image(image):
             raise CampaignError(f"campaign image identity differs: {target}")
     profile, variant, bundle = wbgt_bundle(dataset)
+    effective_timeout = timeout_for_rows(bundle.accepted_rows) if timeout is None else timeout
     source = bundle.artifacts.get("data")
     if source is None or not source.is_file():
         raise CampaignError("campaign dataset has no executable data artifact")
@@ -284,7 +287,7 @@ def _prepare_campaign(
             "execution": {
                 "cycles": cycles,
                 "target_order": list(TARGETS),
-                "timeout_seconds": timeout,
+                "timeout_seconds": effective_timeout,
             },
             "exploratory": True,
             "format_version": 1,
@@ -464,7 +467,7 @@ def start(
     images: dict[str, dict[str, object]],
     *,
     cycles: int,
-    timeout: int,
+    timeout: int | None = None,
     maximum_rows_per_shard: int | None = None,
     maximum_workers: int | None = None,
     maximum_materializers: int | None = None,

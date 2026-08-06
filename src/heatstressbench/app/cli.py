@@ -391,7 +391,11 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument("output")
     campaign_start.add_argument("--image", action="append", required=True, metavar="TARGET=IMAGE")
     campaign_start.add_argument("--cycles", type=int, default=1)
-    campaign_start.add_argument("--timeout", type=int, default=300)
+    campaign_start.add_argument(
+        "--timeout",
+        type=int,
+        help="per-target override in seconds (default: 120 per 100,000 rows or part thereof)",
+    )
     campaign_start.add_argument("--max-rows-per-shard", type=int)
     campaign_start.add_argument("--workers", type=int, default=None)
     campaign_start.add_argument("--materializers", type=int, default=None)

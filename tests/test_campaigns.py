@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import campaigns, provenance
+from heatstressbench.app.campaign_timeout import timeout_for_rows
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
@@ -341,6 +342,27 @@ def test_all_bundle_profiles_generate_six_target_projections(
         output / "workloads" / f"{target}.csv" for target in TARGETS
     }
     assert len(list((output / "maps").glob("*.csv"))) == 6
+
+
+@pytest.mark.parametrize(
+    ("row_count", "expected"),
+    [(1, 120), (100_000, 120), (100_001, 240), (200_000, 240), (200_001, 360)],
+)
+def test_campaign_target_timeout_scales_by_row_count(row_count: int, expected: int) -> None:
+    assert timeout_for_rows(row_count) == expected
+
+
+def test_campaign_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    bundle = _synthetic_bundle(dataset, "generator-n")
+    monkeypatch.setattr(campaigns, "wbgt_bundle", lambda path: bundle)
+
+    campaign = campaigns._prepare_campaign(
+        dataset, tmp_path / "campaign", _images(), cycles=1, timeout=None
+    )
+
+    assert campaign["execution"]["timeout_seconds"] == 120  # type: ignore[index]
 
 
 def test_campaign_success_resume_verify_and_closed_inventory(tmp_path: Path, monkeypatch) -> None:

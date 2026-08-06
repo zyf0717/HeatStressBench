@@ -310,9 +310,9 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
         default_output,
         _images(),
         cycles=1,
-        timeout=5,
     )
     assert default_result["execution"]["maximum_rows_per_shard"] == 1_000_000
+    assert default_result["execution"]["timeout_seconds"] == 120
     assert default_result["execution"]["diagnostics"] is False
     assert default_result["scheduler"] == {
         "maximum_materializers": 1,

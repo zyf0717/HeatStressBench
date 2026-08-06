@@ -223,6 +223,33 @@ def test_campaign_cli_resolves_images_before_start(tmp_path: Path, capsys, monke
     )
     result = _payload(capsys)["result"]
     assert result["images"] == resolved  # type: ignore[index]
+    assert result["timeout"] == 7  # type: ignore[index]
+
+
+def test_campaign_cli_uses_row_scaled_timeout_by_default(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr("heatstressbench.app.cli.campaigns.resolve_images", lambda values: {})
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.start",
+        lambda dataset, output, images, cycles, timeout: {"timeout": timeout},
+    )
+
+    assert (
+        main(
+            [
+                "campaign",
+                "start",
+                str(tmp_path / "data"),
+                str(tmp_path / "campaign"),
+                "--image",
+                "target=tag",
+            ]
+        )
+        == 0
+    )
+
+    assert _payload(capsys)["result"]["timeout"] is None  # type: ignore[index]
 
 
 @pytest.mark.parametrize("action", ["resume", "verify"])
