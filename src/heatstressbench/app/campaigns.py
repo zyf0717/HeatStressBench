@@ -34,6 +34,7 @@ from heatstressbench.errors import CampaignError, ExecutionError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
     inspect_image,
+    remove_tree,
     run_process,
 )
 from heatstressbench.framework.records import (
@@ -300,7 +301,7 @@ def _prepare_campaign(
         _checkpoint(output, campaign)
         return campaign
     except BaseException:
-        shutil.rmtree(output, ignore_errors=True)
+        remove_tree(output)
         raise
 
 
@@ -428,7 +429,7 @@ def _execute_target(root: Path, campaign: dict[str, object], target: str) -> Non
         destination = root / "results" / target
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
-            shutil.rmtree(destination)
+            remove_tree(destination)
         temporary.replace(destination)
         target_record.update({"failure": None, "result": result, "status": "succeeded"})
     except Exception as error:
@@ -436,7 +437,7 @@ def _execute_target(root: Path, campaign: dict[str, object], target: str) -> Non
         target_record.update({"failure": str(error), "result": None, "status": "failed"})
     finally:
         attempt["completed_at_utc"] = _now()
-        shutil.rmtree(temporary, ignore_errors=True)
+        remove_tree(temporary)
         _checkpoint(root, campaign)
 
 

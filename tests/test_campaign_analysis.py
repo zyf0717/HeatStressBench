@@ -284,12 +284,12 @@ def test_analysis_rejects_campaign_and_parent_as_outputs(tmp_path: Path) -> None
         write_campaign_analysis(analysis, root.parent)
 
 
-def test_analysis_rejects_symlinked_results(tmp_path: Path) -> None:
+def test_analysis_rejects_symlinked_results(tmp_path: Path, symlink_or_skip) -> None:
     root = _campaign(tmp_path)
     result = root / "results" / "2025-01-01" / "0001" / "heatstress" / "results.parquet"
     outside = tmp_path / "outside.parquet"
     result.replace(outside)
-    result.symlink_to(outside)
+    symlink_or_skip(result, outside)
     with pytest.raises(CampaignError, match="unsafe"):
         analyze_campaign(root)
 

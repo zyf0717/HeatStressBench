@@ -11,10 +11,23 @@ from heatstressbench.errors import ExecutionError
 from heatstressbench.framework.execution import (
     container_command,
     inspect_image,
+    remove_tree,
     resolve_image_identity,
     run_process,
     stage_container_input,
 )
+
+
+def test_remove_tree_handles_read_only_files(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    staged = root / "input.csv"
+    staged.write_text("input\n", encoding="ascii")
+    staged.chmod(0o444)
+
+    remove_tree(root)
+
+    assert not root.exists()
 
 
 def test_container_command_enforces_isolation(tmp_path: Path) -> None:

@@ -117,6 +117,8 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_SHA256=" in argument for argument in build)
     assert not any("PYTHON_IMAGE=" in argument for argument in build)
+    assert f"{targets.TARGET_LABEL}=pywbgt" in build
+    assert f"{targets.VARIANT_LABEL}=generated" in build
     assert result["image_id"] == "sha256:" + "a" * 64
 
 
@@ -191,7 +193,9 @@ def test_derived_prepare_verifies_upstream_identity(monkeypatch) -> None:
         commands.append(command)
         if command[:3] == ["docker", "image", "inspect"]:
             if "index .Config.Labels" in command[-1]:
-                output = f"sha256:{'b' * 64} {recipe['revision']['version']}\n"
+                output = (
+                    f"sha256:{'b' * 64} {recipe['revision']['version']} heatstress-r generated\n"
+                )
             else:
                 output = "sha256:" + "a" * 64 + "\n"
             return subprocess.CompletedProcess(command, 0, output, "")
@@ -212,4 +216,33 @@ def test_derived_prepare_verifies_upstream_identity(monkeypatch) -> None:
         if command[:3] == ["docker", "image", "inspect"] and "index .Config.Labels" in command[-1]
     )
     assert "org.opencontainers.image.version" in inspect[-1]
+    assert targets.TARGET_LABEL in inspect[-1]
+    assert targets.VARIANT_LABEL in inspect[-1]
     assert "BASE_IMAGE=hsb/heatstress-r:test" in build
+
+
+@pytest.mark.parametrize(
+    ("base_target", "base_variant", "message"),
+    [
+        ("pywbgt", "generated", "different target"),
+        ("heatstress-r", "nasa-power", "variant must be generated"),
+    ],
+)
+def test_derived_prepare_rejects_incompatible_base_contract(
+    monkeypatch, base_target: str, base_variant: str, message: str
+) -> None:
+    recipe = targets.check("heatstress-r")["recipe"]
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        output = f"sha256:{'b' * 64} {recipe['revision']['version']} {base_target} {base_variant}\n"
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(targets.subprocess, "run", run)
+    with pytest.raises(TargetError, match=message):
+        targets.prepare(
+            "heatstress-r",
+            source=None,
+            image="hsb/heatstress-r:test-realistic",
+            build_args=["BASE_IMAGE=hsb/heatstress-r:test"],
+            variant="nasa-power",
+        )

@@ -111,9 +111,11 @@ Extra Docker build arguments use repeated `--build-arg NAME=VALUE` options.
 Runtime selections are informational; the resolved image ID is the authoritative
 identity of the built environment.
 
-NASA POWER and ERA5 variants derive from a previously prepared image. Preparation
-requires `BASE_IMAGE` and verifies only that image's upstream implementation
-label (package version or source revision).
+Derived NASA POWER and ERA5 variants require `BASE_IMAGE`. Preparation verifies
+that image's target, predecessor variant, and upstream implementation label
+(package version or source revision). A derived NASA POWER image requires a
+`generated` base; an ERA5 image requires a `nasa-power` base. Self-contained
+variant Dockerfiles, including Liljegren C NASA POWER, do not require a base.
 No runtime or dependency version is checked; the resulting image ID identifies
 the resolved derivative.
 

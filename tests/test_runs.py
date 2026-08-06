@@ -216,7 +216,9 @@ def test_realistic_workflow_rejects_invalid_manifest_artifacts(
         runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), tmp_path / "run")
 
 
-def test_realistic_workflow_rejects_artifact_symlink_escape(tmp_path: Path) -> None:
+def test_realistic_workflow_rejects_artifact_symlink_escape(
+    tmp_path: Path, symlink_or_skip
+) -> None:
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "manifest.json").write_text(
@@ -230,6 +232,6 @@ def test_realistic_workflow_rejects_artifact_symlink_escape(tmp_path: Path) -> N
     )
     outside = tmp_path / "outside.csv"
     outside.write_text("outside\n", encoding="ascii")
-    (dataset / "workload.csv").symlink_to(outside)
+    symlink_or_skip(dataset / "workload.csv", outside)
     with pytest.raises(RunError, match="path escapes its bundle"):
         runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), tmp_path / "run")

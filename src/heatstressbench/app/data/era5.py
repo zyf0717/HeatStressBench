@@ -236,11 +236,12 @@ def load_source_profile(path: Path) -> Era5Profile:
         record = json.loads(content)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BundleError(f"ERA5 source profile is malformed: {path}") from error
-    if not isinstance(record, dict) or content != canonical_json_bytes(record):
+    canonical_content = canonical_json_bytes(record) if isinstance(record, dict) else b""
+    if not isinstance(record, dict) or content.replace(b"\r\n", b"\n") != canonical_content:
         raise BundleError("ERA5 source profile must be canonical ASCII JSON")
     if record != _expected_profile():
         raise BundleError("ERA5 source profile differs from the recorded pilot")
-    return Era5Profile(path.resolve(), record, sha256_hex(content))
+    return Era5Profile(path.resolve(), record, sha256_hex(canonical_content))
 
 
 def _request_bytes(payload: dict[str, object]) -> bytes:

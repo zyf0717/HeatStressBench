@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import uuid
 from dataclasses import asdict, is_dataclass
 from datetime import date
@@ -33,6 +32,7 @@ from heatstressbench.app.wbgt.performance import validate_wbgt_performance_outpu
 from heatstressbench.errors import CampaignError, HeatStressBenchError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
+    remove_tree,
     resolve_image_identity,
     run_process,
     stage_container_input,
@@ -231,7 +231,7 @@ def _target(args: argparse.Namespace) -> object:
         }
         return _response(result)
     finally:
-        shutil.rmtree(workspace, ignore_errors=True)
+        remove_tree(workspace)
 
 
 def _bindings(args: argparse.Namespace) -> dict[str, Path]:

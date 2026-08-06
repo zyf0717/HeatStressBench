@@ -307,14 +307,14 @@ def test_bundle_resolver_rejects_unsafe_executable_declarations(tmp_path: Path, 
         wbgt_bundle(root)
 
 
-def test_bundle_resolver_rejects_symlinked_executable(tmp_path: Path) -> None:
+def test_bundle_resolver_rejects_symlinked_executable(tmp_path: Path, symlink_or_skip) -> None:
     content = ",".join(_canonical_row().values()).encode("ascii") + b"\n"
     root = tmp_path / "bundle"
     digest = hashlib.sha256(content).hexdigest()
     _generic_bundle(root, [{"path": "data.csv", "role": "data", "sha256": digest}])
     (root / "data.csv").unlink()
     (root / "real.csv").write_bytes(content)
-    (root / "data.csv").symlink_to(root / "real.csv")
+    symlink_or_skip(root / "data.csv", root / "real.csv")
     with pytest.raises(BundleError, match="unsafe"):
         wbgt_bundle(root)
 
@@ -365,7 +365,9 @@ def test_campaign_default_timeout_uses_projected_row_count(tmp_path: Path, monke
     assert campaign["execution"]["timeout_seconds"] == 120  # type: ignore[index]
 
 
-def test_campaign_success_resume_verify_and_closed_inventory(tmp_path: Path, monkeypatch) -> None:
+def test_campaign_success_resume_verify_and_closed_inventory(
+    tmp_path: Path, monkeypatch, symlink_or_skip
+) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(campaigns, "run_process", _fake_process())
@@ -391,7 +393,7 @@ def test_campaign_success_resume_verify_and_closed_inventory(tmp_path: Path, mon
     extra.unlink()
 
     link = output / "linked-results.csv"
-    link.symlink_to(output / "results" / TARGETS[0] / "results.csv")
+    symlink_or_skip(link, output / "results" / TARGETS[0] / "results.csv")
     with pytest.raises(CampaignError, match="symlink"):
         campaigns.verify(output)
     link.unlink()

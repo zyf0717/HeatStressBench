@@ -21,6 +21,9 @@ from heatstressbench.framework.records import (
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 UPSTREAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?\Z")
+TARGET_LABEL = "org.heatstressbench.target"
+VARIANT_LABEL = "org.heatstressbench.variant"
+DERIVED_BASE_VARIANTS = {"nasa-power": "generated", "era5": "nasa-power"}
 
 
 def validate_upstream_identity(value: object) -> bool:
@@ -193,7 +196,14 @@ def _implementation_identity(recipe: dict[str, object]) -> tuple[str, str]:
     return label, value
 
 
-def _verify_base_image(image: str, label: str, expected_identity: str) -> None:
+def _verify_base_image(
+    image: str,
+    label: str,
+    expected_identity: str,
+    *,
+    expected_target: str,
+    expected_variant: str,
+) -> None:
     try:
         inspected = subprocess.run(
             [
@@ -202,7 +212,11 @@ def _verify_base_image(image: str, label: str, expected_identity: str) -> None:
                 "inspect",
                 image,
                 "--format",
-                f'{{{{.Id}}}} {{{{index .Config.Labels "{label}"}}}}',
+                (
+                    f'{{{{.Id}}}} {{{{index .Config.Labels "{label}"}}}} '
+                    f'{{{{index .Config.Labels "{TARGET_LABEL}"}}}} '
+                    f'{{{{index .Config.Labels "{VARIANT_LABEL}"}}}}'
+                ),
             ],
             check=False,
             capture_output=True,
@@ -211,10 +225,18 @@ def _verify_base_image(image: str, label: str, expected_identity: str) -> None:
     except FileNotFoundError as error:
         raise TargetError("Docker is unavailable") from error
     fields = inspected.stdout.split()
-    if inspected.returncode or len(fields) != 2 or fields[1] != expected_identity:
+    if inspected.returncode or len(fields) != 4:
+        raise TargetError("derived target base has no preparation contract")
+    if fields[1] != expected_identity:
         raise TargetError("derived target base has a different upstream identity")
     if not fields[0].startswith("sha256:"):
         raise TargetError("derived target base image identity is unavailable")
+    if fields[2] != expected_target:
+        raise TargetError("derived target base belongs to a different target")
+    if fields[3] != expected_variant:
+        raise TargetError(
+            f"derived target base variant must be {expected_variant}, not {fields[3]}"
+        )
 
 
 def prepare(
@@ -228,6 +250,7 @@ def prepare(
     checked = check(target_id)
     recipe = checked["recipe"]
     assert isinstance(recipe, dict)
+    recipe_id = str(checked["target"])
     _, recipe_path, _ = load("targets", target_id)
     root = recipe_path.parent
     dockerfile_name = {
@@ -252,8 +275,13 @@ def prepare(
             raise TargetError("derived target preparation requires one BASE_IMAGE argument")
         base_reference = base_arguments[0].split("=", 1)[1]
         label, expected_identity = _implementation_identity(recipe)
-        _verify_base_image(base_reference, label, expected_identity)
-    recipe_id = str(checked["target"])
+        _verify_base_image(
+            base_reference,
+            label,
+            expected_identity,
+            expected_target=recipe_id,
+            expected_variant=DERIVED_BASE_VARIANTS[variant],
+        )
     context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
     try:
         for item in (root / "environment").iterdir():
@@ -290,6 +318,10 @@ def prepare(
             str(context / dockerfile_name),
             "--tag",
             image,
+            "--label",
+            f"{TARGET_LABEL}={recipe_id}",
+            "--label",
+            f"{VARIANT_LABEL}={variant}",
         ]
         revision = recipe["revision"]
         assert isinstance(revision, dict)

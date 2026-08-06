@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +28,21 @@ class Measurement:
 
 _IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PLATFORM_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
+
+
+def remove_tree(path: Path) -> None:
+    """Remove a tree, retrying read-only entries staged for containers."""
+
+    def retry_read_only(
+        function: object, name: str, error: tuple[object, BaseException, object]
+    ) -> None:
+        if not isinstance(error[1], PermissionError):
+            raise error[1]
+        os.chmod(name, stat.S_IRWXU)
+        function(name)  # type: ignore[operator]
+
+    with suppress(FileNotFoundError):
+        shutil.rmtree(path, onerror=retry_read_only)
 
 
 def inspect_image(image: str) -> dict[str, object]:

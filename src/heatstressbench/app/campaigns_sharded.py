@@ -36,7 +36,12 @@ from heatstressbench.app.targets import check as check_target
 from heatstressbench.app.targets import validate_upstream_identity
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import CampaignError, ExecutionError, RecordError
-from heatstressbench.framework.execution import container_command, inspect_image, run_process
+from heatstressbench.framework.execution import (
+    container_command,
+    inspect_image,
+    remove_tree,
+    run_process,
+)
 from heatstressbench.framework.records import (
     atomic_write,
     canonical_json,
@@ -295,7 +300,7 @@ def _prepare(
         _write(output / "campaign.json", campaign)
         return campaign, dataset, shards
     except BaseException:
-        shutil.rmtree(output, ignore_errors=True)
+        remove_tree(output)
         raise
 
 
@@ -372,7 +377,7 @@ def _adopt_orphan(
     try:
         result = verify_parquet_result(destination)
     except CampaignError:
-        shutil.rmtree(destination)
+        remove_tree(destination)
         return None
     if (
         result.get("target_id") != target
@@ -381,7 +386,7 @@ def _adopt_orphan(
         or result.get("image_id") != image_id
         or result.get("workload_sha256") != projected.sha256
     ):
-        shutil.rmtree(destination)
+        remove_tree(destination)
         return None
     attempts = state.get("attempts")
     if not isinstance(attempts, list) or not attempts or not isinstance(attempts[-1], dict):
@@ -483,7 +488,7 @@ def _execute_unit(
             raise CampaignError("HeatStress.jl diagnostics execution differs")
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
-            shutil.rmtree(destination)
+            remove_tree(destination)
         converted.replace(destination)
         state.update({"failure": None, "result": result, "status": "succeeded"})
         return True
@@ -493,8 +498,8 @@ def _execute_unit(
         return False
     finally:
         attempt["completed_at_utc"] = _now()
-        shutil.rmtree(adapter_output, ignore_errors=True)
-        shutil.rmtree(converted, ignore_errors=True)
+        remove_tree(adapter_output)
+        remove_tree(converted)
         _write(state_path, state)
 
 
@@ -541,7 +546,7 @@ def _materialize_shard(
             raise CampaignError("target shard materialization coverage differs")
         return _PreparedShard(shard, materialized, temporary)
     except BaseException:
-        shutil.rmtree(temporary, ignore_errors=True)
+        remove_tree(temporary)
         raise
 
 
@@ -566,7 +571,7 @@ def _execute_prepared_shard(
                 succeeded = False
         return succeeded
     finally:
-        shutil.rmtree(prepared.temporary, ignore_errors=True)
+        remove_tree(prepared.temporary)
 
 
 def _scheduler_limits(campaign: dict[str, object]) -> tuple[int, int]:
@@ -659,7 +664,7 @@ def _execute(
             future.cancel()
         for future, prepared in executing.items():
             if future.cancel():
-                shutil.rmtree(prepared.temporary, ignore_errors=True)
+                remove_tree(prepared.temporary)
         materializer.shutdown(wait=True, cancel_futures=True)
         executor.shutdown(wait=True, cancel_futures=True)
         for future in materializing:
@@ -669,7 +674,7 @@ def _execute(
                 prepared = future.result()
             except BaseException:
                 continue
-            shutil.rmtree(prepared.temporary, ignore_errors=True)
+            remove_tree(prepared.temporary)
         raise
     else:
         materializer.shutdown(wait=True)
@@ -1038,7 +1043,7 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
                 ):
                     raise CampaignError(f"failed campaign shard state differs: {shard_id}/{target}")
         finally:
-            shutil.rmtree(temporary, ignore_errors=True)
+            remove_tree(temporary)
     actual_files = {path.resolve() for path in root.rglob("*") if path.is_file()}
     if actual_files != {path.resolve() for path in expected_files} or any(
         path.is_symlink() for path in root.rglob("*")
