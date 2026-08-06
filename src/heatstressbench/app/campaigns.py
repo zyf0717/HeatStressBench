@@ -467,11 +467,13 @@ def start(
     timeout: int,
     maximum_rows_per_shard: int | None = None,
     maximum_workers: int | None = None,
+    maximum_materializers: int | None = None,
     diagnostics: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> dict[str, object]:
     from heatstressbench.app.campaigns_sharded import (
+        DEFAULT_MAXIMUM_MATERIALIZERS,
         DEFAULT_MAXIMUM_ROWS_PER_SHARD,
         DEFAULT_MAXIMUM_WORKERS,
     )
@@ -493,6 +495,11 @@ def start(
             maximum_workers=(
                 DEFAULT_MAXIMUM_WORKERS if maximum_workers is None else maximum_workers
             ),
+            maximum_materializers=(
+                DEFAULT_MAXIMUM_MATERIALIZERS
+                if maximum_materializers is None
+                else maximum_materializers
+            ),
             diagnostics=diagnostics,
             date_from=date_from,
             date_to=date_to,
@@ -501,6 +508,8 @@ def start(
         raise CampaignError("--max-rows-per-shard requires a supported sharded dataset")
     if maximum_workers is not None:
         raise CampaignError("--workers requires a supported sharded dataset")
+    if maximum_materializers is not None:
+        raise CampaignError("--materializers requires a supported sharded dataset")
     if diagnostics:
         raise CampaignError("--diagnostics requires a supported sharded dataset")
     if date_from is not None or date_to is not None:

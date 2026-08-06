@@ -261,6 +261,8 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
                 "240",
                 "--workers",
                 "4",
+                "--materializers",
+                "2",
                 "--diagnostics",
                 "--date-from",
                 "2025-01-02",
@@ -272,6 +274,7 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
     )
     assert captured["maximum_rows_per_shard"] == 240
     assert captured["maximum_workers"] == 4
+    assert captured["maximum_materializers"] == 2
     assert captured["diagnostics"] is True
     assert captured["date_from"] == date(2025, 1, 2)
     assert captured["date_to"] == date(2025, 1, 3)
@@ -321,3 +324,30 @@ def test_campaign_cli_rejects_nonpositive_workers(
         == 2
     )
     assert _payload(capsys)["error"] == "--workers must be a positive integer"
+
+
+@pytest.mark.parametrize("materializers", ["0", "-1"])
+def test_campaign_cli_rejects_nonpositive_materializers(
+    tmp_path: Path, capsys, monkeypatch, materializers: str
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.cli.campaigns.resolve_images",
+        lambda values: pytest.fail("images must not be resolved"),
+    )
+
+    assert (
+        main(
+            [
+                "campaign",
+                "start",
+                str(tmp_path / "dataset"),
+                str(tmp_path / "campaign"),
+                "--image",
+                "target=tag",
+                "--materializers",
+                materializers,
+            ]
+        )
+        == 2
+    )
+    assert _payload(capsys)["error"] == "--materializers must be a positive integer"

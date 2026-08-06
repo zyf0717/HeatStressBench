@@ -33,6 +33,7 @@ Run one focused module while developing:
 ```sh
 uv run pytest tests/test_comparison.py
 uv run pytest tests/test_campaigns.py
+uv run --extra era5 pytest tests/test_sharded_campaigns.py
 uv run --extra era5 pytest tests/test_era5_sharded_campaigns.py
 ```
 

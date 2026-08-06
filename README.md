@@ -1,7 +1,7 @@
 # HeatStressBench
 
 HeatStressBench is a command-line application for executing and comparing six
-outdoor Wet Bulb Globe Temperature (WBGT) implementations. It provides five
+outdoor Wet Bulb Globe Temperature (WBGT) implementations. It provides six
 input profiles, upstream-pinned target recipes, isolated container adapters,
 manifest-backed six-target campaigns, and four analysis workflows.
 
@@ -17,7 +17,7 @@ observations, or imply that agreement establishes correctness.
 | `src/heatstressbench/framework` | Canonical records, atomic writes, resumable state, and isolated process execution |
 | `src/heatstressbench/app/data` | Generator N, local CSV, NASA POWER, and ERA5 acquisition/build/verification |
 | `src/heatstressbench/app/wbgt` | Projection, result transport, comparison, performance, and NIOSH analysis |
-| `src/heatstressbench/app/campaigns.py` | Resumable six-target campaign execution and verification |
+| `src/heatstressbench/app/campaigns*.py` | Resumable serial and bounded-shard campaign execution and verification |
 | `src/heatstressbench/app/resources` | Packaged profiles, targets, configurations, capabilities, and run definitions |
 | `tests` | Offline unit, contract, resource, campaign, and CLI tests |
 
@@ -60,17 +60,20 @@ is no detached evidence or pin store.
 ## End-to-end model
 
 ```text
-profile -> acquisition (remote only) -> normalized dataset bundle
-        -> campaign projection -> six isolated target executions
-        -> campaign.json + target result bundles
+profile -> acquisition (remote only) -> verified dataset bundle or descriptor
+        -> format-v1 projection or format-v2 direct shard materialization
+        -> six isolated target executions
+        -> campaign.json + durable CSV or Parquet target results
         -> pairwise/consequence/performance workflow -> optional report
 ```
 
 `target check` executes one already projected workload. `campaign start`
 verifies one supported dataset bundle, resolves all six image references to
-immutable Docker IDs, projects all target workloads, and attempts every target
-sequentially. Analysis workflows consume paths to existing results; they do not
-execute images.
+immutable Docker IDs, and attempts every target. Format-v1 campaigns persist
+projected workloads and execute targets sequentially. Format-v2 global ERA5
+campaigns vectorize bounded NetCDF slices directly into transient container-ready
+CSVs while a separate bounded pool executes shards. Analysis workflows consume
+existing results; they do not execute images.
 
 ## Command surface
 
@@ -84,9 +87,10 @@ hsb target list
 hsb target show TARGET
 hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
 hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG] [--cycles N] [--timeout SECONDS]
-hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--cycles N] [--timeout SECONDS]
-hsb campaign resume OUTPUT
-hsb campaign verify OUTPUT
+hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--diagnostics] [--date-from DATE --date-to DATE]
+hsb campaign resume OUTPUT [--dataset PATH]
+hsb campaign verify OUTPUT [--dataset PATH]
+hsb campaign analyze OUTPUT [--output PATH] [--overwrite]
 hsb run list
 hsb run validate DEFINITION
 hsb run start DEFINITION --input NAME=PATH... [--workspace PATH]

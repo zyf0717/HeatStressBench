@@ -154,7 +154,11 @@ def _mount(command: list[str], destination: str) -> Path:
     return Path(value.split(",src=", 1)[1].split(",dst=", 1)[0])
 
 
-def _fake_process(fail_once: set[str] | None = None, calls: list[str] | None = None):
+def _fake_process(
+    fail_once: set[str] | None = None,
+    calls: list[str] | None = None,
+    workloads: list[tuple[str, Path]] | None = None,
+):
     failures = fail_once if fail_once is not None else set()
     lock = threading.Lock()
 
@@ -175,6 +179,9 @@ def _fake_process(fail_once: set[str] | None = None, calls: list[str] | None = N
             return Measurement(1, 1, False, 0)
         output = _mount(command, "/output")
         workload = _mount(command, "/input/workload.csv")
+        if workloads is not None:
+            with lock:
+                workloads.append((target, workload))
         configuration = _mount(command, "/input/run-config.json")
         assert workload.parent.stat().st_mode & 0o777 == 0o777
         assert workload.stat().st_mode & 0o777 == 0o444
@@ -246,7 +253,12 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
 ) -> None:
     dataset = _dataset(tmp_path / "dataset")
     calls: list[str] = []
-    monkeypatch.setattr(campaigns_sharded, "run_process", _fake_process(calls=calls))
+    workloads: list[tuple[str, Path]] = []
+    monkeypatch.setattr(
+        campaigns_sharded,
+        "run_process",
+        _fake_process(calls=calls, workloads=workloads),
+    )
     output = tmp_path / "campaign"
     result = campaigns.start(
         dataset,
@@ -258,6 +270,14 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
     )
     assert result["status"] == "succeeded"
     assert calls == list(TARGETS) * 2
+    for offset in range(0, len(workloads), len(TARGETS)):
+        shard_workloads = dict(workloads[offset : offset + len(TARGETS)])
+        assert len(set(shard_workloads.values())) == 4
+        assert (
+            shard_workloads["heatstress-r"]
+            == shard_workloads["liljegren-c"]
+            == shard_workloads["thermofeel"]
+        )
     parquet_path = output / "results" / "2025-01-01" / "0001" / TARGETS[0]
     verified = verify_parquet_result(parquet_path)
     assert verified["result_rows"] == 48
@@ -274,6 +294,11 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
     )
     assert not (output / "workloads").exists()
     assert not (output / "maps").exists()
+    state = campaigns_sharded.read_object(
+        output / "state" / "2025-01-01" / "0001" / "thermofeel.json"
+    )
+    assert "materialization_sha256" in state["projection"]
+    assert "canonical_sha256" not in state["projection"]
     calls.clear()
     assert campaigns.resume(output)["status"] == "succeeded"
     assert calls == []
@@ -290,8 +315,9 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
     assert default_result["execution"]["maximum_rows_per_shard"] == 1_000_000
     assert default_result["execution"]["diagnostics"] is False
     assert default_result["scheduler"] == {
+        "maximum_materializers": 1,
         "maximum_workers": 1,
-        "mode": "shard-affine-v1",
+        "mode": "shard-affine-direct-csv-v2",
         "timings": "operational-only",
     }
     assert calls == list(TARGETS)
@@ -313,6 +339,15 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
             cycles=1,
             timeout=5,
             maximum_workers=0,
+        )
+    with pytest.raises(CampaignError, match="maximum materializers must be positive"):
+        campaigns.start(
+            dataset,
+            tmp_path / "campaign-invalid-materializers",
+            _images(),
+            cycles=1,
+            timeout=5,
+            maximum_materializers=0,
         )
 
 
@@ -431,6 +466,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
+        maximum_materializers=2,
         maximum_workers=3,
     )
 

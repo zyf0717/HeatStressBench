@@ -38,8 +38,8 @@ uv run hsb target check thermofeel \
 ```
 
 The workload must already match the target input schema. `target check` executes
-only that target. Use `campaign start` for manifest-backed projection and
-execution across all six targets.
+only that target. Use `campaign start` for manifest-backed projection or sharded
+materialization and execution across all six targets.
 
 Before execution, image tags are resolved to immutable IDs and input files are
 copied to mode-`0444` staging paths under `--work-root` (default `.hsb/work`).

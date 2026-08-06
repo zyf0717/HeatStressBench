@@ -11,9 +11,11 @@ Current scope limits:
 - no empirical heat-stress dataset or validation study;
 - no correctness tolerance, ranking, certification, or publication workflow;
 - only the Liljegren outdoor-WBGT operation and six packaged targets;
-- one fixed NASA POWER sampling profile and one small ERA5 pilot;
-- sequential Docker-only campaigns that require prebuilt images;
-- no remote artifact registry, scheduler, or supported Python API;
+- one fixed NASA POWER sampling profile, one small ERA5 pilot, and one global
+  full-year ERA5 acquisition/sharded-campaign path;
+- Docker-only campaigns that require prebuilt images; format-v1 execution is
+  serial and format-v2 uses bounded local materialization/execution pools;
+- no remote artifact registry, distributed scheduler, or supported Python API;
 - pairwise analysis is separate from six-target campaign execution;
 - limited Markdown reports; authoritative detail remains in JSON manifests.
 

@@ -12,20 +12,20 @@ from heatstressbench.framework.records import read_object
 
 
 @dataclass(frozen=True, slots=True)
-class CanonicalShard:
-    path: Path
-    row_count: int
-    rejected_rows: int
-    sha256: str
-    row_ids_sha256: str
-    rejection_counts: dict[str, int]
-
-
-@dataclass(frozen=True, slots=True)
 class TargetShard:
     path: Path
     row_count: int
     sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializedShard:
+    row_count: int
+    rejected_rows: int
+    row_ids_sha256: str
+    rejection_counts: dict[str, int]
+    materialization_sha256: str
+    targets: dict[str, TargetShard]
 
 
 class ShardedDatasetAdapter(Protocol):
@@ -33,6 +33,7 @@ class ShardedDatasetAdapter(Protocol):
 
     schema_id: str
     configuration_variant: str
+    process_safe_materialization: bool
 
     def verify_dataset(self, root: Path) -> object: ...
 
@@ -50,13 +51,9 @@ class ShardedDatasetAdapter(Protocol):
 
     def shard_record(self, shard: object) -> dict[str, object]: ...
 
-    def materialize_canonical_shard(
+    def materialize_target_shards(
         self, dataset: object, shard: object, output: Path
-    ) -> CanonicalShard: ...
-
-    def project_target_shard(
-        self, source: CanonicalShard, output: Path, target: str
-    ) -> TargetShard: ...
+    ) -> MaterializedShard: ...
 
 
 def adapter_for_schema(schema_id: str) -> ShardedDatasetAdapter:

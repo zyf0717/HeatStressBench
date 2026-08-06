@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import shutil
 import tempfile
-import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    wait,
+)
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
+from multiprocessing import get_context
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
 from heatstressbench.app.data.sharded import (
-    CanonicalShard,
+    MaterializedShard,
     ShardedDatasetAdapter,
     TargetShard,
     adapter_for_manifest,
@@ -41,6 +47,7 @@ from heatstressbench.framework.records import (
 FORMAT_VERSION = 2
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_000_000
 DEFAULT_MAXIMUM_WORKERS = 1
+DEFAULT_MAXIMUM_MATERIALIZERS = 1
 
 
 def _date_range(start: date | None, end: date | None) -> dict[str, str] | None:
@@ -199,6 +206,7 @@ def _prepare(
     timeout: int,
     maximum_rows_per_shard: int,
     maximum_workers: int,
+    maximum_materializers: int,
     diagnostics: bool,
     date_from: date | None,
     date_to: date | None,
@@ -216,6 +224,12 @@ def _prepare(
         or maximum_workers < 1
     ):
         raise CampaignError("campaign maximum workers must be positive")
+    if (
+        not isinstance(maximum_materializers, int)
+        or isinstance(maximum_materializers, bool)
+        or maximum_materializers < 1
+    ):
+        raise CampaignError("campaign maximum materializers must be positive")
     if (
         not isinstance(cycles, int)
         or isinstance(cycles, bool)
@@ -262,8 +276,9 @@ def _prepare(
             "heatstressbench": source_identity,
             "id": f"campaign-{uuid.uuid4().hex}",
             "scheduler": {
+                "maximum_materializers": maximum_materializers,
                 "maximum_workers": maximum_workers,
-                "mode": "shard-affine-v1",
+                "mode": "shard-affine-direct-csv-v2",
                 "timings": "operational-only",
             },
             "status": "running",
@@ -322,13 +337,15 @@ def _attempt_state(
     return state, attempt
 
 
-def _projection_record(canonical: CanonicalShard, projected: TargetShard) -> dict[str, object]:
+def _projection_record(
+    materialized: MaterializedShard, projected: TargetShard
+) -> dict[str, object]:
     return {
-        "accepted_rows": canonical.row_count,
-        "canonical_sha256": canonical.sha256,
-        "rejected_rows": canonical.rejected_rows,
-        "rejection_counts": canonical.rejection_counts,
-        "row_ids_sha256": canonical.row_ids_sha256,
+        "accepted_rows": materialized.row_count,
+        "materialization_sha256": materialized.materialization_sha256,
+        "rejected_rows": materialized.rejected_rows,
+        "rejection_counts": materialized.rejection_counts,
+        "row_ids_sha256": materialized.row_ids_sha256,
         "workload_sha256": projected.sha256,
     }
 
@@ -373,7 +390,7 @@ def _execute_unit(
     adapter: ShardedDatasetAdapter,
     shard: object,
     target: str,
-    canonical: CanonicalShard,
+    materialized: MaterializedShard,
     temporary: Path,
 ) -> bool:
     target_records = campaign["targets"]
@@ -390,11 +407,15 @@ def _execute_unit(
     if previous is not None and previous.get("status") == "succeeded":
         verify_parquet_result(destination)
         return True
-    workload = temporary / f"{target}.csv"
-    projected = adapter.project_target_shard(canonical, workload, target)
-    if projected.path != workload:
-        raise CampaignError("target shard projection path differs")
-    workload.chmod(0o444)
+    projected = materialized.targets.get(target)
+    if (
+        projected is None
+        or projected.row_count != materialized.row_count
+        or not projected.path.is_file()
+        or not projected.path.resolve().is_relative_to(temporary.resolve())
+    ):
+        raise CampaignError("target shard materialization differs")
+    workload = projected.path
     adopted = _adopt_orphan(
         destination,
         previous,
@@ -405,12 +426,11 @@ def _execute_unit(
         image_id=str(image["resolved_id"]),
     )
     if adopted is not None:
-        adopted["projection"] = _projection_record(canonical, projected)
+        adopted["projection"] = _projection_record(materialized, projected)
         _write(state_path, adopted)
-        workload.unlink(missing_ok=True)
         return True
     state, attempt = _attempt_state(previous, adapter, shard, target)
-    state["projection"] = _projection_record(canonical, projected)
+    state["projection"] = _projection_record(materialized, projected)
     _write(state_path, state)
     adapter_output = temporary / f"adapter-{target}"
     adapter_output.mkdir(mode=0o777)
@@ -466,50 +486,98 @@ def _execute_unit(
         return False
     finally:
         attempt["completed_at_utc"] = _now()
-        workload.unlink(missing_ok=True)
         shutil.rmtree(adapter_output, ignore_errors=True)
         shutil.rmtree(converted, ignore_errors=True)
         _write(state_path, state)
 
 
-def _execute_shard(
+@dataclass(frozen=True, slots=True)
+class _PreparedShard:
+    shard: object
+    materialized: MaterializedShard
+    temporary: Path
+
+
+_PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
+_PROCESS_DATASET: object | None = None
+
+
+def _initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
+    global _PROCESS_ADAPTER, _PROCESS_DATASET
+    _PROCESS_ADAPTER = adapter
+    _PROCESS_DATASET = dataset
+
+
+def _materialize_shard_in_process(root: Path, shard: object) -> _PreparedShard:
+    if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
+        raise CampaignError("materializer process is not initialized")
+    return _materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard)
+
+
+def _materialize_shard(
     root: Path,
-    campaign: dict[str, object],
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
-    materialize_lock: threading.Lock,
-) -> bool:
+) -> _PreparedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
     temporary.chmod(0o777)
+    try:
+        materialized = adapter.materialize_target_shards(dataset, shard, temporary / "workloads")
+        if (
+            set(materialized.targets) != set(TARGETS)
+            or materialized.row_count < 1
+            or materialized.row_count + materialized.rejected_rows
+            != adapter.shard_record(shard).get("candidate_rows")
+        ):
+            raise CampaignError("target shard materialization coverage differs")
+        return _PreparedShard(shard, materialized, temporary)
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+
+
+def _execute_prepared_shard(
+    root: Path,
+    campaign: dict[str, object],
+    adapter: ShardedDatasetAdapter,
+    prepared: _PreparedShard,
+) -> bool:
     succeeded = True
     try:
-        with materialize_lock:
-            canonical = adapter.materialize_canonical_shard(
-                dataset, shard, temporary / "canonical.csv"
-            )
         for target in TARGETS:
-            if not _execute_unit(root, campaign, adapter, shard, target, canonical, temporary):
+            if not _execute_unit(
+                root,
+                campaign,
+                adapter,
+                prepared.shard,
+                target,
+                prepared.materialized,
+                prepared.temporary,
+            ):
                 succeeded = False
         return succeeded
     finally:
-        shutil.rmtree(temporary, ignore_errors=True)
+        shutil.rmtree(prepared.temporary, ignore_errors=True)
 
 
-def _scheduler_workers(campaign: dict[str, object]) -> int:
+def _scheduler_limits(campaign: dict[str, object]) -> tuple[int, int]:
     scheduler = campaign.get("scheduler")
     if (
         not isinstance(scheduler, dict)
-        or set(scheduler) != {"maximum_workers", "mode", "timings"}
-        or scheduler.get("mode") != "shard-affine-v1"
+        or set(scheduler) != {"maximum_materializers", "maximum_workers", "mode", "timings"}
+        or scheduler.get("mode") != "shard-affine-direct-csv-v2"
         or scheduler.get("timings") != "operational-only"
+        or not isinstance(scheduler.get("maximum_materializers"), int)
+        or isinstance(scheduler.get("maximum_materializers"), bool)
+        or int(scheduler["maximum_materializers"]) < 1
         or not isinstance(scheduler.get("maximum_workers"), int)
         or isinstance(scheduler.get("maximum_workers"), bool)
         or int(scheduler["maximum_workers"]) < 1
     ):
         raise CampaignError("sharded campaign scheduler definition differs")
-    return int(scheduler["maximum_workers"])
+    return int(scheduler["maximum_materializers"]), int(scheduler["maximum_workers"])
 
 
 def _execute(
@@ -520,29 +588,85 @@ def _execute(
     shards: tuple[object, ...],
 ) -> dict[str, object]:
     succeeded = True
-    materialize_lock = threading.Lock()
-    maximum_workers = _scheduler_workers(campaign)
-    with ThreadPoolExecutor(max_workers=maximum_workers) as executor:
-        futures = [
-            executor.submit(
-                _execute_shard,
-                root,
-                campaign,
-                adapter,
-                dataset,
-                shard,
-                materialize_lock,
+    maximum_materializers, maximum_workers = _scheduler_limits(campaign)
+    process_materialization = maximum_materializers > 1 and bool(
+        getattr(adapter, "process_safe_materialization", False)
+    )
+    materializer = (
+        ProcessPoolExecutor(
+            max_workers=maximum_materializers,
+            initializer=_initialize_materializer_process,
+            initargs=(adapter, dataset),
+            mp_context=get_context("spawn"),
+        )
+        if process_materialization
+        else ThreadPoolExecutor(max_workers=maximum_materializers)
+    )
+    executor = ThreadPoolExecutor(max_workers=maximum_workers)
+    materializing: dict[Future[_PreparedShard], object] = {}
+    executing: dict[Future[bool], _PreparedShard] = {}
+    next_shard = 0
+
+    def fill_materializers() -> None:
+        nonlocal next_shard
+        while len(materializing) < maximum_materializers and next_shard < len(shards):
+            shard = shards[next_shard]
+            next_shard += 1
+            future = (
+                materializer.submit(_materialize_shard_in_process, root, shard)
+                if process_materialization
+                else materializer.submit(_materialize_shard, root, adapter, dataset, shard)
             )
-            for shard in shards
-        ]
-        try:
-            for future in as_completed(futures):
+            materializing[future] = shard
+
+    fill_materializers()
+    try:
+        while materializing or executing:
+            progressed = False
+            for future in tuple(executing):
+                if not future.done():
+                    continue
+                executing.pop(future)
                 if not future.result():
                     succeeded = False
-        except BaseException:
-            for future in futures:
-                future.cancel()
-            raise
+                progressed = True
+            for future in tuple(materializing):
+                if not future.done() or len(executing) >= maximum_workers:
+                    continue
+                materializing.pop(future)
+                prepared = future.result()
+                execution = executor.submit(
+                    _execute_prepared_shard, root, campaign, adapter, prepared
+                )
+                executing[execution] = prepared
+                fill_materializers()
+                progressed = True
+            if not progressed:
+                pending = tuple(
+                    future for future in (*materializing, *executing) if not future.done()
+                )
+                if pending:
+                    wait(pending, return_when=FIRST_COMPLETED)
+    except BaseException:
+        for future in materializing:
+            future.cancel()
+        for future, prepared in executing.items():
+            if future.cancel():
+                shutil.rmtree(prepared.temporary, ignore_errors=True)
+        materializer.shutdown(wait=True, cancel_futures=True)
+        executor.shutdown(wait=True, cancel_futures=True)
+        for future in materializing:
+            if future.cancelled():
+                continue
+            try:
+                prepared = future.result()
+            except BaseException:
+                continue
+            shutil.rmtree(prepared.temporary, ignore_errors=True)
+        raise
+    else:
+        materializer.shutdown(wait=True)
+        executor.shutdown(wait=True)
     campaign["status"] = "succeeded" if succeeded else "failed"
     campaign["completed_at_utc"] = _now()
     campaign["updated_at_utc"] = _now()
@@ -561,6 +685,7 @@ def start(
     timeout: int,
     maximum_rows_per_shard: int = DEFAULT_MAXIMUM_ROWS_PER_SHARD,
     maximum_workers: int = DEFAULT_MAXIMUM_WORKERS,
+    maximum_materializers: int = DEFAULT_MAXIMUM_MATERIALIZERS,
     diagnostics: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -577,6 +702,7 @@ def start(
         timeout=timeout,
         maximum_rows_per_shard=maximum_rows_per_shard,
         maximum_workers=maximum_workers,
+        maximum_materializers=maximum_materializers,
         diagnostics=diagnostics,
         date_from=date_from,
         date_to=date_to,
@@ -668,7 +794,7 @@ def _require_current_source(campaign: dict[str, object]) -> None:
 def _campaign_shards(
     campaign: dict[str, object], adapter: ShardedDatasetAdapter, dataset: object
 ) -> tuple[object, ...]:
-    _scheduler_workers(campaign)
+    _scheduler_limits(campaign)
     execution = campaign.get("execution")
     if (
         not isinstance(execution, dict)
@@ -839,9 +965,11 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
             tempfile.mkdtemp(prefix=f".{root.name}-verify-{shard_id}-", dir=root.parent)
         )
         try:
-            canonical = adapter.materialize_canonical_shard(
-                verified, shard, temporary / "canonical.csv"
+            materialized = adapter.materialize_target_shards(
+                verified, shard, temporary / "workloads"
             )
+            if set(materialized.targets) != set(TARGETS):
+                raise CampaignError(f"campaign shard materialization differs: {shard_id}")
             for target in TARGETS:
                 state_path = _state_path(root, adapter, shard, target)
                 state = _load_state(state_path)
@@ -870,10 +998,8 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
                 _validate_attempts(state, adapter, shard, target)
                 attempts = state["attempts"]
                 assert isinstance(attempts, list) and isinstance(attempts[-1], dict)
-                projected = adapter.project_target_shard(
-                    canonical, temporary / f"{target}.csv", target
-                )
-                if state.get("projection") != _projection_record(canonical, projected):
+                projected = materialized.targets[target]
+                if state.get("projection") != _projection_record(materialized, projected):
                     raise CampaignError(f"campaign shard projection differs: {shard_id}/{target}")
                 result_path = _result_path(root, adapter, shard, target)
                 if state["status"] == "succeeded":
@@ -904,7 +1030,6 @@ def verify(root: Path, *, dataset: Path | None = None) -> dict[str, object]:
                     or result_path.exists()
                 ):
                     raise CampaignError(f"failed campaign shard state differs: {shard_id}/{target}")
-                (temporary / f"{target}.csv").unlink()
         finally:
             shutil.rmtree(temporary, ignore_errors=True)
     actual_files = {path.resolve() for path in root.rglob("*") if path.is_file()}

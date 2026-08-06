@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,7 +9,8 @@ import pytest
 
 from heatstressbench.app import campaigns, campaigns_sharded
 from heatstressbench.app.data import sharded
-from heatstressbench.app.data.sharded import CanonicalShard, TargetShard
+from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
+from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import CampaignError
 
 
@@ -28,6 +30,7 @@ class FakeShard:
 class FakeAdapter:
     schema_id = "hsb-test-sharded-v1"
     configuration_variant = "test"
+    process_safe_materialization = False
 
     def verify_dataset(self, root: Path) -> object:
         return FakeDataset(root)
@@ -64,15 +67,20 @@ class FakeAdapter:
             "provider_cursor": f"{shard.partition}:{shard.ordinal}",
         }
 
-    def materialize_canonical_shard(
+    def materialize_target_shards(
         self, dataset: object, shard: object, output: Path
-    ) -> CanonicalShard:
+    ) -> MaterializedShard:
         raise NotImplementedError
 
-    def project_target_shard(
-        self, source: CanonicalShard, output: Path, target: str
-    ) -> TargetShard:
-        raise NotImplementedError
+
+def _materialized(output: Path) -> MaterializedShard:
+    output.mkdir(parents=True)
+    output.chmod(0o777)
+    workload = output / "workload.csv"
+    workload.write_text("row_id\nrow-1\n", encoding="ascii")
+    workload.chmod(0o444)
+    target = TargetShard(workload, 1, "c" * 64)
+    return MaterializedShard(1, 0, "b" * 64, {}, "a" * 64, dict.fromkeys(TARGETS, target))
 
 
 def test_generic_engine_accepts_provider_specific_shard_plans(tmp_path: Path) -> None:
@@ -118,10 +126,12 @@ def test_campaign_dispatch_uses_sharded_adapter_capability(
             timeout=1,
             maximum_rows_per_shard=37,
             maximum_workers=3,
+            maximum_materializers=2,
         )
         == expected
     )
     assert captured["maximum_workers"] == 3
+    assert captured["maximum_materializers"] == 2
 
 
 def test_campaign_rejects_workers_for_nonsharded_dataset(
@@ -138,6 +148,15 @@ def test_campaign_rejects_workers_for_nonsharded_dataset(
             timeout=1,
             maximum_workers=2,
         )
+    with pytest.raises(CampaignError, match="--materializers requires"):
+        campaigns.start(
+            tmp_path / "dataset",
+            tmp_path / "campaign",
+            {},
+            cycles=1,
+            timeout=1,
+            maximum_materializers=2,
+        )
 
 
 def test_shard_affine_scheduler_bounds_and_orders_work(
@@ -146,8 +165,11 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(4))
     metrics_lock = threading.Lock()
     first_targets = threading.Barrier(2)
+    execution_pair_started = threading.Event()
+    later_materialization_started = threading.Event()
     active_materializations = 0
     maximum_materializations = 0
+    overlap_observed = False
     active_targets: dict[str, int] = {}
     maximum_targets_per_shard = 0
     active_shards: set[str] = set()
@@ -157,19 +179,23 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     maximum_temporaries = 0
 
     class ExecutingAdapter(FakeAdapter):
-        def materialize_canonical_shard(
+        def materialize_target_shards(
             self, dataset: object, shard: object, output: Path
-        ) -> CanonicalShard:
-            nonlocal active_materializations, maximum_materializations
+        ) -> MaterializedShard:
+            nonlocal active_materializations, maximum_materializations, overlap_observed
             assert isinstance(shard, FakeShard)
+            if shard not in shards[:2]:
+                assert execution_pair_started.wait(timeout=1)
             with metrics_lock:
                 active_materializations += 1
                 maximum_materializations = max(maximum_materializations, active_materializations)
+                overlap_observed = overlap_observed or bool(active_shards)
+            if shard not in shards[:2]:
+                later_materialization_started.set()
             threading.Event().wait(0.01)
-            output.write_text("row_id\nrow-1\n", encoding="ascii")
             with metrics_lock:
                 active_materializations -= 1
-            return CanonicalShard(output, 1, 0, "a" * 64, "b" * 64, {})
+            return _materialized(output)
 
     def execute_unit(
         root: Path,
@@ -177,13 +203,13 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
         adapter: object,
         shard: object,
         target: str,
-        canonical: CanonicalShard,
+        materialized: MaterializedShard,
         temporary: Path,
     ) -> bool:
         nonlocal maximum_targets_per_shard, maximum_active_shards
         del root, campaign, adapter
         assert isinstance(shard, FakeShard)
-        assert canonical.path.is_file() and temporary.is_dir()
+        assert materialized.targets[target].path.is_file() and temporary.is_dir()
         with metrics_lock:
             calls[shard.id].append(target)
             active_targets[shard.id] = active_targets.get(shard.id, 0) + 1
@@ -193,6 +219,8 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
             first = len(calls[shard.id]) == 1
         if first and shard in shards[:2]:
             first_targets.wait(timeout=1)
+            execution_pair_started.set()
+            assert later_materialization_started.wait(timeout=1)
         with metrics_lock:
             active_targets[shard.id] -= 1
             if active_targets[shard.id] == 0:
@@ -222,8 +250,9 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     root.mkdir()
     campaign: dict[str, object] = {
         "scheduler": {
+            "maximum_materializers": 2,
             "maximum_workers": 2,
-            "mode": "shard-affine-v1",
+            "mode": "shard-affine-direct-csv-v2",
             "timings": "operational-only",
         }
     }
@@ -237,12 +266,88 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     )
 
     assert result["status"] == "succeeded"
-    assert maximum_materializations == 1
+    assert maximum_materializations == 2
+    assert overlap_observed
     assert maximum_targets_per_shard == 1
     assert maximum_active_shards == 2
-    assert maximum_temporaries == 2
+    assert 2 <= maximum_temporaries <= 4
     assert live_temporaries == 0
     assert calls == {shard.id: list(campaigns_sharded.TARGETS) for shard in shards}
+
+
+def test_saturated_execution_backpressures_parallel_materialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    maximum_materializers = 3
+    maximum_workers = 1
+    shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(20))
+    metrics_lock = threading.Lock()
+    bound_reached = threading.Event()
+    execution_started = threading.Event()
+    release_execution = threading.Event()
+    materialized_count = 0
+    block_first_execution = True
+
+    class SaturatedAdapter(FakeAdapter):
+        def materialize_target_shards(
+            self, dataset: object, shard: object, output: Path
+        ) -> MaterializedShard:
+            nonlocal materialized_count
+            del dataset, shard
+            result = _materialized(output)
+            with metrics_lock:
+                materialized_count += 1
+                if materialized_count == maximum_materializers + maximum_workers:
+                    bound_reached.set()
+            return result
+
+    def execute_unit(*args: object, **kwargs: object) -> bool:
+        nonlocal block_first_execution
+        del args, kwargs
+        with metrics_lock:
+            should_block = block_first_execution
+            block_first_execution = False
+        if should_block:
+            execution_started.set()
+            assert release_execution.wait(timeout=5)
+        return True
+
+    root = tmp_path / "campaign"
+    root.mkdir()
+    campaign = {
+        "scheduler": {
+            "maximum_materializers": maximum_materializers,
+            "maximum_workers": maximum_workers,
+            "mode": "shard-affine-direct-csv-v2",
+            "timings": "operational-only",
+        }
+    }
+    monkeypatch.setattr(campaigns_sharded, "_execute_unit", execute_unit)
+    monkeypatch.setattr(campaigns_sharded, "verify", lambda path: campaign)
+
+    with ThreadPoolExecutor(max_workers=1) as coordinator:
+        execution = coordinator.submit(
+            campaigns_sharded._execute,
+            root,
+            campaign,
+            SaturatedAdapter(),
+            FakeDataset(tmp_path),
+            shards,
+        )
+        try:
+            assert execution_started.wait(timeout=2)
+            assert bound_reached.wait(timeout=2)
+            threading.Event().wait(0.1)
+            with metrics_lock:
+                assert materialized_count == maximum_materializers + maximum_workers
+            assert len(tuple(tmp_path.glob(f".{root.name}-*"))) == (
+                maximum_materializers + maximum_workers
+            )
+        finally:
+            release_execution.set()
+        assert execution.result(timeout=5)["status"] == "succeeded"
+
+    assert not tuple(tmp_path.glob(f".{root.name}-*"))
 
 
 def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
@@ -258,9 +363,9 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
     materialized: list[str] = []
 
     class FailingAdapter(FakeAdapter):
-        def materialize_canonical_shard(
+        def materialize_target_shards(
             self, dataset: object, shard: object, output: Path
-        ) -> CanonicalShard:
+        ) -> MaterializedShard:
             del dataset
             assert isinstance(shard, FakeShard)
             materialized.append(shard.id)
@@ -268,8 +373,7 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
                 failure_started.set()
                 threading.Timer(0.1, active_release.set).start()
                 raise RuntimeError("unexpected materialization failure")
-            output.write_text("row_id\nrow-1\n", encoding="ascii")
-            return CanonicalShard(output, 1, 0, "a" * 64, "b" * 64, {})
+            return _materialized(output)
 
     original_mkdtemp = campaigns_sharded.tempfile.mkdtemp
 
@@ -291,8 +395,9 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
     root.mkdir()
     campaign = {
         "scheduler": {
+            "maximum_materializers": 2,
             "maximum_workers": 2,
-            "mode": "shard-affine-v1",
+            "mode": "shard-affine-direct-csv-v2",
             "timings": "operational-only",
         }
     }
@@ -313,12 +418,11 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
     shard = FakeShard("interrupted", "interrupted", 1, 1)
 
     class InterruptibleAdapter(FakeAdapter):
-        def materialize_canonical_shard(
+        def materialize_target_shards(
             self, dataset: object, shard: object, output: Path
-        ) -> CanonicalShard:
+        ) -> MaterializedShard:
             del dataset, shard
-            output.write_text("row_id\nrow-1\n", encoding="ascii")
-            return CanonicalShard(output, 1, 0, "a" * 64, "b" * 64, {})
+            return _materialized(output)
 
     def interrupt(*args: object, **kwargs: object) -> bool:
         raise KeyboardInterrupt
@@ -327,8 +431,9 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
     root.mkdir()
     campaign = {
         "scheduler": {
+            "maximum_materializers": 1,
             "maximum_workers": 1,
-            "mode": "shard-affine-v1",
+            "mode": "shard-affine-direct-csv-v2",
             "timings": "operational-only",
         }
     }

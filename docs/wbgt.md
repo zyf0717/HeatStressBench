@@ -33,9 +33,11 @@ tolerance-based pass/fail gate.
 Required inputs: `dataset`, `left`, `right`.
 
 The workflow resolves dataset type and executable input from `manifest.json`:
-NASA POWER's declared `workload` artifact or ERA5's single artifact with role
-`data`. It projects all six target inputs, validates source maps, resolves
-harmonized capability cohorts, and verifies effective controls.
+NASA POWER's declared `workload` artifact or a non-sharded ERA5 bundle's single
+artifact with role `data`. It projects all six target inputs, validates source
+maps, resolves harmonized capability cohorts, and verifies effective controls.
+Global format-v2 ERA5 campaigns instead use `hsb campaign analyze` over their
+durable Parquet results.
 
 `left` and `right` must already have been executed against the corresponding
 projections. The workflow performs analysis, not target execution. A campaign

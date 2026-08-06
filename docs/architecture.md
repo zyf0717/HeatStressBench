@@ -25,20 +25,46 @@ Definitions select explicit code paths and cannot register modules or plugins.
    identity, a packaged adapter, and informational runtime documentation.
 4. A campaign requires a clean HeatStressBench source revision, validates the
    dataset manifest, resolves all image tags to immutable IDs and execution
-   platforms, copies configurations, and writes target workloads and source
-   maps.
+   platforms, and copies configurations. Format v1 writes durable target
+   workloads and source maps; format v2 materializes bounded transient shards.
 5. Each adapter reads read-only `/input/workload.csv` and
    `/input/run-config.json`, then writes `results.csv` and
    `result-manifest.json` to `/output`.
 6. `campaign.json` checkpoints every target transition and becomes the terminal
-   manifest. Separate workflows consume direct paths to campaign or other
-   result artifacts.
+   manifest. Format-v1 results remain adapter CSV bundles; format-v2 adapter
+   output is validated and converted to durable Parquet. Separate workflows
+   consume direct paths to campaign or other result artifacts.
 
 Generator N and local CSV use the canonical WBGT schema and the generated
 configuration family. Their projection deterministically renumbers rows and
 normalizes the fixed pressure/direct-fraction controls. Generator N emits exact
 UTC-hour timestamps required by that configuration family. NASA POWER and ERA5
 use their existing source-specific projections.
+
+## Sharded ERA5 pipeline
+
+The format-v2 engine is provider-neutral; the ERA5 adapter owns NetCDF access,
+scientific transformation, rejection assignment, ordering, and target schemas.
+For each latitude-bounded shard it copies source arrays under a narrow,
+process-local NetCDF I/O lock, vectorizes transformations with NumPy, then
+writes four physical read-only CSVs directly: legacy HeatStress, a modern file
+shared by HeatStressR, Liljegren C, and thermofeel, HeatStress.jl, and pywbgt.
+There is no canonical tabular shard between NetCDF and container input.
+
+Materialization and execution use separate bounds, both defaulting to one.
+ERA5 materialization uses spawned processes when its bound exceeds one;
+execution workers retain shard affinity and run the six containers sequentially.
+The coordinator keeps at most `materializers` in-flight or ready shards and at
+most `workers` executing shards. Thus live transient workspaces are bounded by
+their sum; unscheduled shards are descriptors only. Completed workloads remain
+part of the materialization bound until an execution slot opens.
+
+Each workload is closed, hashed, and made read-only before execution. A shard
+workspace survives until all six targets have consumed its shared files, then
+is removed. Durable state stores materialization and workload identities;
+validated adapter CSV results are converted to Zstandard Parquet. Resume can
+adopt identity-matching orphan results, and verification regenerates the four
+workloads once per shard to validate state and result coverage.
 
 ## Persistent state
 
@@ -77,9 +103,10 @@ re-resolves a stored mutable tag.
 
 ## Deliberate exclusions
 
-There is no task graph, runtime plugin discovery, compatibility command layer,
-remote provenance service, recipe snapshot, OCI archive, dependency lock,
-publication bundle, certification state, or supported Python API. Campaigns
-execute sequentially and do not build images or automatically run pairwise
-analyses. Recorded image IDs are local identities, not retrieval mechanisms or
-historical reconstruction guarantees.
+There is no general task graph, distributed scheduler, runtime plugin discovery,
+compatibility command layer, remote provenance service, recipe snapshot, OCI
+archive, dependency lock, publication bundle, certification state, or supported
+Python API. Campaigns do not build images or automatically run pairwise
+analyses. Format-v1 campaigns are serial; format-v2 concurrency is a bounded
+local pipeline. Recorded image IDs are local identities, not retrieval
+mechanisms or historical reconstruction guarantees.

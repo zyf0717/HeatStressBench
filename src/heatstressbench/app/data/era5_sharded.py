@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import math
 import re
+import shutil
+import threading
 from collections import Counter
 from collections.abc import Callable
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -16,16 +17,12 @@ from pathlib import Path
 from typing import Protocol
 
 from heatstressbench.app.data.era5 import (
-    DATA_HEADER,
     EXPECTED_UNITS,
-    RowRejection,
     _fixed,
     coordinate_token,
-    derived_relative_humidity,
-    normalize_radiation,
 )
-from heatstressbench.app.data.sharded import CanonicalShard, TargetShard
-from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER, TARGETS
+from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
+from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
     canonical_json,
@@ -40,6 +37,33 @@ FORMAT_VERSION = 2
 VARIABLES = ("t2m", "d2m", "u10", "v10", "sp", "ssrd", "fdir")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 Era5ArrayLoader = Callable[[int], dict[str, object]]
+_NETCDF_READ_LOCK = threading.Lock()
+_PROJECTION_TARGETS = {
+    "heatstress": "legacy",
+    "heatstress-r": "modern",
+    "heatstress-jl": "julia",
+    "liljegren-c": "modern",
+    "thermofeel": "modern",
+    "pywbgt": "pywbgt",
+}
+_PROJECTION_HEADERS = {
+    "legacy": BASE_HEADER,
+    "modern": BASE_HEADER,
+    "julia": JULIA_HEADER,
+    "pywbgt": PYWBGT_HEADER,
+}
+_REJECTION_REASONS = (
+    "",
+    "missing-source-value",
+    "non-finite-source-value",
+    "dew-point-exceeds-air-temperature",
+    "invalid-relative-humidity",
+    "invalid-wind-speed",
+    "nonpositive-pressure",
+    "negative-ghi",
+    "negative-direct-radiation",
+    "direct-radiation-exceeds-ghi",
+)
 
 
 class Era5CampaignDataset(Protocol):
@@ -387,157 +411,148 @@ def execution_shards(
     return tuple(shards)
 
 
-def _source_value(value: object) -> float:
-    if bool(getattr(value, "mask", False)):
-        raise RowRejection("missing-source-value")
-    try:
-        result = float(value)
-    except (TypeError, ValueError) as error:
-        raise RowRejection("missing-source-value") from error
-    if not math.isfinite(result):
-        raise RowRejection("non-finite-source-value")
-    return result
-
-
-def _materialize_canonical_rows(
-    latitude_values: tuple[float, ...],
-    longitude_values: tuple[float, ...],
-    land_cells: tuple[tuple[int, int, float], ...],
-    cell_start: int,
-    cell_stop: int,
-    candidate_rows: int,
+def _source_batches(
+    dataset: Era5CampaignDataset,
+    shard: Era5ExecutionShard,
     valid_times: tuple[datetime, ...],
-    shard_id: str,
-    output: Path,
-    load_arrays: Era5ArrayLoader,
-) -> CanonicalShard:
-    """Normalize one logical ERA5 source view into a bounded transient CSV."""
+) -> list[tuple[int, tuple[tuple[int, int, float], ...], dict[str, object]]]:
+    """Copy the bounded source slices while holding the NetCDF lock only for I/O."""
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    selected = land_cells[cell_start:cell_stop]
-    row_digest = hashlib.sha256()
-    rejected = Counter[str]()
-    accepted = 0
     try:
-        stream = output.open("x", encoding="ascii", newline="")
-    except OSError as error:
-        raise BundleError(f"ERA5 transient shard cannot be created: {output}") from error
+        import numpy as np
+    except ImportError as error:
+        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+    selected = dataset.land_cells[shard.cell_start : shard.cell_stop]
+    groups: list[tuple[int, tuple[tuple[int, int, float], ...]]] = []
+    position = 0
+    while position < len(selected):
+        lat_index = selected[position][0]
+        end = position + 1
+        while end < len(selected) and selected[end][0] == lat_index:
+            end += 1
+        groups.append((lat_index, selected[position:end]))
+        position = end
+    copied = []
     try:
-        with stream:
-            writer = csv.writer(stream, lineterminator="\n")
-            writer.writerow(DATA_HEADER)
-            position = 0
-            while position < len(selected):
-                lat_index = selected[position][0]
-                end = position + 1
-                while end < len(selected) and selected[end][0] == lat_index:
-                    end += 1
-                try:
-                    arrays = load_arrays(lat_index)
-                    if set(arrays) != set(VARIABLES) or any(
-                        getattr(arrays[name], "shape", None)
-                        != (len(valid_times), len(longitude_values))
-                        for name in VARIABLES
-                    ):
-                        raise BundleError(f"ERA5 shard source slice shape differs: {shard_id}")
-                except (IndexError, KeyError, OSError) as error:
-                    raise BundleError(
-                        f"ERA5 shard source slice is unavailable: {shard_id}"
-                    ) from error
-                latitude = latitude_values[lat_index]
-                for _, lon_index, land_fraction in selected[position:end]:
-                    longitude = longitude_values[lon_index]
-                    token = coordinate_token(latitude, longitude)
-                    grid_cell_id = f"global-{token}"
-                    for time_index, valid_time in enumerate(valid_times):
-                        row_id = f"era5-global-{token}-{valid_time:%Y%m%d%H}"
-                        try:
-                            t2m = _source_value(arrays["t2m"][time_index, lon_index])
-                            d2m = _source_value(arrays["d2m"][time_index, lon_index])
-                            u10 = _source_value(arrays["u10"][time_index, lon_index])
-                            v10 = _source_value(arrays["v10"][time_index, lon_index])
-                            sp = _source_value(arrays["sp"][time_index, lon_index])
-                            ssrd = _source_value(arrays["ssrd"][time_index, lon_index])
-                            fdir = _source_value(arrays["fdir"][time_index, lon_index])
-                            air = t2m - 273.15
-                            dew = d2m - 273.15
-                            humidity = derived_relative_humidity(air, dew)
-                            wind = math.hypot(u10, v10)
-                            if not math.isfinite(wind) or wind < 0:
-                                raise RowRejection("invalid-wind-speed")
-                            pressure = sp / 100
-                            if not math.isfinite(pressure) or pressure <= 0:
-                                raise RowRejection("nonpositive-pressure")
-                            radiation = normalize_radiation(ssrd / 3600, fdir / 3600)
-                        except RowRejection as error:
-                            rejected[error.reason_code] += 1
-                            continue
-                        ghi_text = _fixed(radiation.ghi_w_m2, 9)
-                        direct_text = _fixed(radiation.direct_horizontal_w_m2, 9)
-                        diffuse_text = format(Decimal(ghi_text) - Decimal(direct_text), ".9f")
-                        fraction_text = (
-                            "0.000000000"
-                            if Decimal(ghi_text) <= 1
-                            else format(
-                                (Decimal(direct_text) / Decimal(ghi_text)).quantize(
-                                    Decimal("0.000000001"), rounding=ROUND_HALF_EVEN
-                                ),
-                                ".9f",
-                            )
-                        )
-                        start = valid_time - timedelta(hours=1)
-                        midpoint = valid_time - timedelta(minutes=30)
-                        fields = (
-                            row_id,
-                            "global",
-                            grid_cell_id,
-                            start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            valid_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            midpoint.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            _fixed(longitude, 4),
-                            _fixed(latitude, 4),
-                            _fixed(land_fraction, 6),
-                            _fixed(air, 6),
-                            _fixed(dew, 6),
-                            _fixed(humidity, 6),
-                            _fixed(u10, 6),
-                            _fixed(v10, 6),
-                            _fixed(wind, 6),
-                            _fixed(pressure, 6),
-                            _fixed(ssrd, 6),
-                            _fixed(fdir, 6),
-                            _fixed(ssrd / 3600, 9),
-                            _fixed(fdir / 3600, 9),
-                            ghi_text,
-                            direct_text,
-                            diffuse_text,
-                            fraction_text,
-                            radiation.status,
-                        )
-                        writer.writerow(fields)
-                        row_digest.update((row_id + "\n").encode("ascii"))
-                        accepted += 1
-                position = end
-    except BaseException:
-        output.unlink(missing_ok=True)
+        with _NETCDF_READ_LOCK, dataset.open_day(shard.day) as load_arrays:
+            for lat_index, cells in groups:
+                arrays = load_arrays(lat_index)
+                if set(arrays) != set(VARIABLES) or any(
+                    getattr(arrays[name], "shape", None)
+                    != (len(valid_times), len(dataset.longitude))
+                    for name in VARIABLES
+                ):
+                    raise BundleError(f"ERA5 shard source slice shape differs: {shard.id}")
+                indices = np.asarray([cell[1] for cell in cells], dtype=np.intp)
+                copied.append(
+                    (
+                        lat_index,
+                        cells,
+                        {
+                            name: np.ma.asarray(arrays[name], dtype=np.float64)[:, indices].copy()
+                            for name in VARIABLES
+                        },
+                    )
+                )
+    except BundleError:
         raise
-    if accepted < 1 or accepted + sum(rejected.values()) != candidate_rows:
-        output.unlink(missing_ok=True)
-        raise BundleError(f"ERA5 shard normalization coverage differs: {shard_id}")
-    return CanonicalShard(
-        output,
-        accepted,
-        sum(rejected.values()),
-        sha256_file(output),
-        row_digest.hexdigest(),
-        dict(sorted(rejected.items())),
+    except (IndexError, KeyError, OSError, TypeError, ValueError) as error:
+        raise BundleError(f"ERA5 shard source slice is unavailable: {shard.id}") from error
+    return copied
+
+
+def _assign_reason(reasons: object, condition: object, code: int, np: object) -> None:
+    reasons[(reasons == 0) & condition] = code  # type: ignore[index,operator]
+
+
+def _transformed_batch(arrays: dict[str, object]) -> dict[str, object]:
+    """Vectorize scientific transformations and ordered row rejection."""
+
+    import numpy as np
+
+    flattened: dict[str, object] = {}
+    masks: dict[str, object] = {}
+    for name in VARIABLES:
+        array = np.ma.asarray(arrays[name], dtype=np.float64).T.reshape(-1)
+        masks[name] = np.ma.getmaskarray(array)
+        flattened[name] = np.asarray(array.filled(np.nan), dtype=np.float64)
+    size = len(flattened["t2m"])
+    reasons = np.zeros(size, dtype=np.uint8)
+    for name in VARIABLES:
+        missing = masks[name]
+        values = flattened[name]
+        _assign_reason(reasons, missing, 1, np)
+        _assign_reason(reasons, (~missing) & ~np.isfinite(values), 2, np)
+
+    air = flattened["t2m"] - 273.15
+    dew = flattened["d2m"] - 273.15
+    _assign_reason(reasons, dew > air, 3, np)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        humidity = 100 * np.exp(17.67 * dew / (dew + 243.5)) / np.exp(17.67 * air / (air + 243.5))
+    _assign_reason(
+        reasons,
+        ~np.isfinite(humidity) | (humidity < -1e-9) | (humidity > 100 + 1e-9),
+        4,
+        np,
     )
+    humidity = np.clip(humidity, 0, 100)
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        wind = np.hypot(flattened["u10"], flattened["v10"])
+    _assign_reason(reasons, ~np.isfinite(wind) | (wind < 0), 5, np)
+    pressure = flattened["sp"] / 100
+    _assign_reason(reasons, ~np.isfinite(pressure) | (pressure <= 0), 6, np)
+
+    raw_ghi = flattened["ssrd"] / 3600
+    raw_direct = flattened["fdir"] / 3600
+    _assign_reason(reasons, raw_ghi < -0.001, 7, np)
+    _assign_reason(reasons, raw_direct < -0.001, 8, np)
+    ghi = raw_ghi.copy()
+    direct = raw_direct.copy()
+    statuses = np.full(size, "unchanged", dtype="<U39")
+    flags = np.zeros(size, dtype=np.uint8)
+
+    def adjustment(condition: object, status: str) -> None:
+        first = condition & (flags == 0)
+        repeated = condition & (flags > 0)
+        statuses[first] = status
+        statuses[repeated] = "combined-adjustment"
+        flags[condition] += 1
+
+    negative_ghi = ghi < 0
+    ghi[negative_ghi] = 0
+    adjustment(negative_ghi, "negative-ghi-numerical-zero")
+    negative_direct = direct < 0
+    direct[negative_direct] = 0
+    adjustment(negative_direct, "negative-direct-numerical-zero")
+    _assign_reason(reasons, direct - ghi > 0.001, 9, np)
+    closure = direct > ghi
+    direct[closure] = ghi[closure]
+    adjustment(closure, "direct-closure-numerical-adjustment")
+    low_ghi = ghi <= 1
+    direct[low_ghi] = 0
+    adjustment(low_ghi, "low-ghi-zero-direct")
+
+    return {
+        **flattened,
+        "air": air,
+        "dew": dew,
+        "humidity": humidity,
+        "wind": wind,
+        "pressure": pressure,
+        "raw_ghi": raw_ghi,
+        "raw_direct": raw_direct,
+        "ghi": ghi,
+        "direct": direct,
+        "reasons": reasons,
+        "statuses": statuses,
+    }
 
 
-def materialize_canonical_shard(
+def materialize_target_shards(
     dataset: Era5CampaignDataset, shard: Era5ExecutionShard, output: Path
-) -> CanonicalShard:
-    """Normalize one source-agnostic logical ERA5 shard into canonical CSV."""
+) -> MaterializedShard:
+    """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
     valid_times = getattr(shard.day, "times", None)
     if (
@@ -546,90 +561,156 @@ def materialize_canonical_shard(
         or any(not isinstance(value, datetime) for value in valid_times)
     ):
         raise BundleError(f"ERA5 shard time view differs: {shard.id}")
-    with dataset.open_day(shard.day) as load_arrays:
-        return _materialize_canonical_rows(
-            dataset.latitude,
-            dataset.longitude,
-            dataset.land_cells,
-            shard.cell_start,
-            shard.cell_stop,
-            shard.candidate_rows,
-            valid_times,
-            shard.id,
-            output,
-            load_arrays,
-        )
-
-
-def project_target_shard(source: CanonicalShard, output: Path, target: str) -> TargetShard:
-    """Stream one canonical shard into a target CSV while retaining ERA5 row IDs."""
-
-    if target not in TARGETS:
-        raise BundleError(f"unknown ERA5 campaign target: {target}")
-    header = (
-        JULIA_HEADER
-        if target == "heatstress-jl"
-        else PYWBGT_HEADER
-        if target == "pywbgt"
-        else BASE_HEADER
-    )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    previous = ""
     try:
-        with (
-            source.path.open(encoding="ascii", newline="") as input_stream,
-            output.open("x", encoding="ascii", newline="") as output_stream,
-        ):
-            reader = csv.DictReader(input_stream)
-            if tuple(reader.fieldnames or ()) != DATA_HEADER:
-                raise BundleError("ERA5 canonical shard header differs")
-            writer = csv.writer(output_stream, lineterminator="\n")
-            writer.writerow(header)
-            for row in reader:
-                row_id = row.get("row_id", "")
-                if not row_id or row_id == previous:
-                    raise BundleError("ERA5 canonical shard row identities differ")
-                previous = row_id
-                legacy = target == "heatstress"
-                supplied_time = (
-                    row["interval_end_utc"]
-                    if target == "pywbgt"
-                    else row["interval_start_utc"]
-                    if legacy
-                    else row["solar_geometry_time_utc"]
+        import numpy as np
+    except ImportError as error:
+        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+    batches = _source_batches(dataset, shard, valid_times)
+    paths = {name: output / f"{name}.csv" for name in _PROJECTION_HEADERS}
+    row_digest = hashlib.sha256()
+    rejected = Counter[str]()
+    accepted = 0
+    try:
+        output.mkdir(parents=True)
+        output.chmod(0o777)
+        with ExitStack() as stack:
+            writers = {
+                name: csv.writer(
+                    stack.enter_context(path.open("x", encoding="ascii", newline="")),
+                    lineterminator="\n",
                 )
-                fields = [
-                    row_id,
-                    row["air_temperature_c"],
-                    row["dew_point_c"],
-                    row["wind_speed_10m_m_s"],
-                    row["ghi_w_m2"],
-                    supplied_time,
-                    row["longitude_deg_east"],
-                    row["latitude_deg_north"],
-                    "1010" if legacy else row["pressure_hpa"],
-                    "0.8" if legacy else row["direct_fraction"],
+                for name, path in paths.items()
+            }
+            for name, header in _PROJECTION_HEADERS.items():
+                writers[name].writerow(header)
+            for lat_index, cells, arrays in batches:
+                transformed = _transformed_batch(arrays)
+                reasons = transformed["reasons"]
+                for code, count in zip(
+                    *np.unique(reasons[reasons != 0], return_counts=True), strict=True
+                ):
+                    rejected[_REJECTION_REASONS[int(code)]] += int(count)
+                accepted_indices = np.flatnonzero(reasons == 0)
+                latitude = dataset.latitude[lat_index]
+                tokens = [
+                    coordinate_token(latitude, dataset.longitude[lon_index])
+                    for _, lon_index, _ in cells
                 ]
-                if target == "heatstress-jl":
-                    fields.append(row["normalized_dhi_w_m2"])
-                elif target == "pywbgt":
-                    fields.append(row["interval_start_utc"])
-                writer.writerow(fields)
-                count += 1
+                for index in accepted_indices:
+                    cell_offset, time_index = divmod(int(index), len(valid_times))
+                    _, lon_index, _ = cells[cell_offset]
+                    valid_time = valid_times[time_index]
+                    token = tokens[cell_offset]
+                    row_id = f"era5-global-{token}-{valid_time:%Y%m%d%H}"
+                    start_text = (valid_time - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    end_text = valid_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    midpoint_text = (valid_time - timedelta(minutes=30)).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"
+                    )
+                    air_text = _fixed(float(transformed["air"][index]), 6)
+                    dew_text = _fixed(float(transformed["dew"][index]), 6)
+                    wind_text = _fixed(float(transformed["wind"][index]), 6)
+                    pressure_text = _fixed(float(transformed["pressure"][index]), 6)
+                    ghi_text = _fixed(float(transformed["ghi"][index]), 9)
+                    direct_text = _fixed(float(transformed["direct"][index]), 9)
+                    diffuse_text = format(Decimal(ghi_text) - Decimal(direct_text), ".9f")
+                    fraction_text = (
+                        "0.000000000"
+                        if Decimal(ghi_text) <= 1
+                        else format(
+                            (Decimal(direct_text) / Decimal(ghi_text)).quantize(
+                                Decimal("0.000000001"), rounding=ROUND_HALF_EVEN
+                            ),
+                            ".9f",
+                        )
+                    )
+                    longitude_text = _fixed(dataset.longitude[lon_index], 4)
+                    latitude_text = _fixed(latitude, 4)
+                    modern = (
+                        row_id,
+                        air_text,
+                        dew_text,
+                        wind_text,
+                        ghi_text,
+                        midpoint_text,
+                        longitude_text,
+                        latitude_text,
+                        pressure_text,
+                        fraction_text,
+                    )
+                    writers["legacy"].writerow(
+                        (
+                            row_id,
+                            air_text,
+                            dew_text,
+                            wind_text,
+                            ghi_text,
+                            start_text,
+                            longitude_text,
+                            latitude_text,
+                            "1010",
+                            "0.8",
+                        )
+                    )
+                    writers["modern"].writerow(modern)
+                    writers["julia"].writerow((*modern, diffuse_text))
+                    writers["pywbgt"].writerow(
+                        (
+                            row_id,
+                            air_text,
+                            dew_text,
+                            wind_text,
+                            ghi_text,
+                            end_text,
+                            longitude_text,
+                            latitude_text,
+                            pressure_text,
+                            fraction_text,
+                            start_text,
+                        )
+                    )
+                    row_digest.update((row_id + "\n").encode("ascii"))
+                    accepted += 1
     except BaseException:
-        output.unlink(missing_ok=True)
+        shutil.rmtree(output, ignore_errors=True)
         raise
-    if count != source.row_count:
-        output.unlink(missing_ok=True)
-        raise BundleError("ERA5 target shard row count differs")
-    return TargetShard(output, count, sha256_file(output))
+    rejected_rows = sum(rejected.values())
+    if accepted < 1 or accepted + rejected_rows != shard.candidate_rows:
+        shutil.rmtree(output, ignore_errors=True)
+        raise BundleError(f"ERA5 shard normalization coverage differs: {shard.id}")
+    projections = {
+        name: TargetShard(path, accepted, sha256_file(path)) for name, path in paths.items()
+    }
+    for path in paths.values():
+        path.chmod(0o444)
+    rejection_counts = dict(sorted(rejected.items()))
+    row_ids_sha256 = row_digest.hexdigest()
+    materialization_sha256 = sha256_bytes(
+        canonical_json(
+            {
+                "accepted_rows": accepted,
+                "rejected_rows": rejected_rows,
+                "rejection_counts": rejection_counts,
+                "row_ids_sha256": row_ids_sha256,
+                "workloads": {name: value.sha256 for name, value in sorted(projections.items())},
+            }
+        )
+    )
+    return MaterializedShard(
+        accepted,
+        rejected_rows,
+        row_ids_sha256,
+        rejection_counts,
+        materialization_sha256,
+        {target: projections[projection] for target, projection in _PROJECTION_TARGETS.items()},
+    )
 
 
 class Era5ShardedAdapter:
     """Common ERA5 implementation of the generic sharded campaign contract."""
 
     configuration_variant = "era5"
+    process_safe_materialization = True
 
     def __init__(self, schema_id: str, verifier: Callable[[Path], Era5CampaignDataset]) -> None:
         self.schema_id = schema_id
@@ -691,15 +772,10 @@ class Era5ShardedAdapter:
             "ordinal": value.ordinal,
         }
 
-    def materialize_canonical_shard(
+    def materialize_target_shards(
         self, dataset: object, shard: object, output: Path
-    ) -> CanonicalShard:
-        return materialize_canonical_shard(self._dataset(dataset), self._shard(shard), output)
-
-    def project_target_shard(
-        self, source: CanonicalShard, output: Path, target: str
-    ) -> TargetShard:
-        return project_target_shard(source, output, target)
+    ) -> MaterializedShard:
+        return materialize_target_shards(self._dataset(dataset), self._shard(shard), output)
 
     @staticmethod
     def _shard(shard: object) -> Era5ExecutionShard:

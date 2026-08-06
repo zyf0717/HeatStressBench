@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.data import era5_monthly_sharded
+from heatstressbench.app.data import era5_monthly_sharded, era5_sharded
 from heatstressbench.app.data.era5_global import VerifiedEra5Acquisition
 from heatstressbench.app.data.era5_monthly_sharded import (
     Era5MonthlyDataset,
@@ -21,7 +21,7 @@ from heatstressbench.app.data.era5_sharded import (
     Era5ExecutionShard,
     Era5ShardedDataset,
     execution_shards,
-    materialize_canonical_shard,
+    materialize_target_shards,
 )
 from heatstressbench.app.data.sharded import adapter_for_manifest
 from heatstressbench.errors import BundleError
@@ -202,14 +202,31 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
     shards = execution_shards(dataset, 48)
     assert [shard.candidate_rows for shard in shards] == [48, 48]
 
-    output = tmp_path / "canonical.csv"
-    materialize_canonical_shard(dataset, shards[0], output)
-    with output.open(encoding="ascii", newline="") as stream:
+    materialized = materialize_target_shards(dataset, shards[0], tmp_path / "workloads")
+    with materialized.targets["thermofeel"].path.open(encoding="ascii", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 48
     assert rows[0]["row_id"].endswith("2025010200")
     assert rows[-1]["row_id"].endswith("2025010223")
     assert float(rows[0]["air_temperature_c"]) == pytest.approx(31.0)
+    assert len({workload.path for workload in materialized.targets.values()}) == 4
+    assert (
+        materialized.targets["heatstress-r"].path
+        == materialized.targets["liljegren-c"].path
+        == materialized.targets["thermofeel"].path
+    )
+    assert rows[0] == {
+        "row_id": "era5-global-n002500-e0000000-2025010200",
+        "air_temperature_c": "30.999994",
+        "dew_point_c": "25.999994",
+        "wind_speed_m_s": "1.414214",
+        "solar_radiation_w_m2": "300.000000000",
+        "timestamp_utc": "2025-01-01T23:30:00Z",
+        "longitude_deg_east": "0.0000",
+        "latitude_deg_north": "0.2500",
+        "pressure_hpa": "1000.000000",
+        "direct_fraction": "0.333333333",
+    }
 
     with pytest.raises(BundleError, match="at least 24"):
         execution_shards(dataset, 23)
@@ -251,15 +268,18 @@ def test_monthly_and_daily_readers_materialize_identical_rows(tmp_path: Path) ->
         (Era5Day(day_date, daily_path, "e" * 64, times),),
     )
 
-    monthly_result = materialize_canonical_shard(
-        monthly, execution_shards(monthly, 48)[0], tmp_path / "monthly.csv"
+    monthly_result = materialize_target_shards(
+        monthly, execution_shards(monthly, 48)[0], tmp_path / "monthly"
     )
-    daily_result = materialize_canonical_shard(
-        daily, execution_shards(daily, 48)[0], tmp_path / "daily.csv"
+    daily_result = materialize_target_shards(
+        daily, execution_shards(daily, 48)[0], tmp_path / "daily"
     )
 
-    assert monthly_result.path.read_bytes() == daily_result.path.read_bytes()
+    assert {
+        target: workload.path.read_bytes() for target, workload in monthly_result.targets.items()
+    } == {target: workload.path.read_bytes() for target, workload in daily_result.targets.items()}
     assert monthly_result.row_ids_sha256 == daily_result.row_ids_sha256
+    assert monthly_result.materialization_sha256 == daily_result.materialization_sha256
 
 
 def test_monthly_materializer_rejects_incomplete_daily_slice(tmp_path: Path) -> None:
@@ -284,4 +304,67 @@ def test_monthly_materializer_rejects_incomplete_daily_slice(tmp_path: Path) -> 
     shard = Era5ExecutionShard("2025-01-03-0001", day, 1, 0, 1, 24)
 
     with pytest.raises(BundleError, match="source slice shape differs"):
-        materialize_canonical_shard(dataset, shard, tmp_path / "incomplete.csv")
+        materialize_target_shards(dataset, shard, tmp_path / "incomplete")
+
+
+def test_vectorized_transform_preserves_rejection_precedence() -> None:
+    shape = (1, 9)
+    arrays = {
+        "t2m": np.ma.asarray(np.full(shape, 303.15)),
+        "d2m": np.ma.asarray(np.full(shape, 298.15)),
+        "u10": np.ma.asarray(np.ones(shape)),
+        "v10": np.ma.asarray(np.ones(shape)),
+        "sp": np.ma.asarray(np.full(shape, 100_000.0)),
+        "ssrd": np.ma.asarray(np.full(shape, 1_080_000.0)),
+        "fdir": np.ma.asarray(np.full(shape, 360_000.0)),
+    }
+    arrays["t2m"].mask = np.zeros(shape, dtype=bool)
+    arrays["t2m"].mask[0, 0] = True
+    arrays["d2m"][0, 0] = np.nan
+    arrays["t2m"][0, 1] = np.nan
+    arrays["d2m"][0, 2] = 304.15
+    arrays["t2m"][0, 3] = 29.65
+    arrays["d2m"][0, 3] = 29.65
+    arrays["u10"][0, 4] = np.finfo(np.float64).max
+    arrays["v10"][0, 4] = np.finfo(np.float64).max
+    arrays["sp"][0, 5] = 0
+    arrays["ssrd"][0, 6] = -3600
+    arrays["fdir"][0, 7] = -3600
+    arrays["ssrd"][0, 8] = 3600
+    arrays["fdir"][0, 8] = 7200
+
+    transformed = era5_sharded._transformed_batch(arrays)
+
+    assert [era5_sharded._REJECTION_REASONS[int(code)] for code in transformed["reasons"]] == [
+        "missing-source-value",
+        "non-finite-source-value",
+        "dew-point-exceeds-air-temperature",
+        "invalid-relative-humidity",
+        "invalid-wind-speed",
+        "nonpositive-pressure",
+        "negative-ghi",
+        "negative-direct-radiation",
+        "direct-radiation-exceeds-ghi",
+    ]
+
+
+def test_vectorized_radiation_adjustment_statuses_match_scalar_semantics() -> None:
+    arrays = {
+        "t2m": np.ma.asarray(np.full((1, 4), 303.15)),
+        "d2m": np.ma.asarray(np.full((1, 4), 298.15)),
+        "u10": np.ma.asarray(np.ones((1, 4))),
+        "v10": np.ma.asarray(np.ones((1, 4))),
+        "sp": np.ma.asarray(np.full((1, 4), 100_000.0)),
+        "ssrd": np.ma.asarray([[-1.8, 7200.0, 7200.0, 3600.0]]),
+        "fdir": np.ma.asarray([[0.0, -1.8, 7201.8, 1800.0]]),
+    }
+
+    transformed = era5_sharded._transformed_batch(arrays)
+
+    assert transformed["reasons"].tolist() == [0, 0, 0, 0]
+    assert transformed["statuses"].tolist() == [
+        "combined-adjustment",
+        "negative-direct-numerical-zero",
+        "direct-closure-numerical-adjustment",
+        "low-ghi-zero-direct",
+    ]

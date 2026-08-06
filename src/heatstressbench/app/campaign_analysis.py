@@ -347,6 +347,9 @@ def _frames(
                 "projected_rows_per_target": projected_rows,
                 "rejected_rows_per_target": candidate_rows - projected_rows,
                 "maximum_rows_per_shard": execution.get("maximum_rows_per_shard"),
+                "maximum_materializers": (
+                    scheduler.get("maximum_materializers", 1) if isinstance(scheduler, dict) else 1
+                ),
                 "maximum_workers": (
                     scheduler.get("maximum_workers") if isinstance(scheduler, dict) else 1
                 ),

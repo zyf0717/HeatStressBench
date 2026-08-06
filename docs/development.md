@@ -55,10 +55,11 @@ for incompatible changes. Do not invent project-specific type prefixes.
 
 The standard suite is offline. It covers deterministic Generator N bytes,
 generic and provider-specific bundles, campaign manifests and resume behavior,
-comparison math, NIOSH consequences, execution helpers, run state, the CLI,
-adapter/resource contracts, and the framework dependency boundary. Docker
-target builds and remote NASA/ERA5 acquisition are deliberate operator
-workflows rather than unit-test prerequisites.
+vectorized ERA5 workload equivalence, bounded materialization/execution
+scheduling and cleanup, comparison math, NIOSH consequences, execution helpers,
+run state, the CLI, adapter/resource contracts, and the framework dependency
+boundary. Docker target builds and remote NASA/ERA5 acquisition are deliberate
+operator workflows rather than unit-test prerequisites.
 
 See the top-level [Development guide](../DEVELOPMENT.md) for commands and
 supported Python versions.

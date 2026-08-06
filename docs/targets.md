@@ -61,10 +61,11 @@ include wind measurement height/adjustment, direct-radiation partition,
 pressure handling, globe diameter, solver tolerances, solar geometry, and
 worker count.
 
-Realistic comparisons therefore project one source workload into target-specific
-inputs and resolve only harmonized cohorts supported across targets. The run
-result records effective control-value digests; it does not silently claim that
-non-equivalent configurations are identical.
+Realistic comparisons therefore derive target-specific inputs and resolve only
+harmonized cohorts supported across targets. Non-sharded datasets project one
+durable source workload; global ERA5 vectorizes source slices directly into four
+transient target CSVs. The run result records effective control-value digests;
+it does not silently claim that non-equivalent configurations are identical.
 
 Generated configurations identify the canonical `hsb-wbgt-input-v1` schema,
 not Generator N lineage. Campaigns therefore reuse the same configurations for

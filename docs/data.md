@@ -14,6 +14,7 @@ profile-specific scientific and structural invariants.
 | `local-csv` | declared by mapping | Import user-supplied tabular inputs | No |
 | `nasa-power-2025` | model-derived | Fixed 2025 hourly point sampling profile | Yes, NASA POWER API |
 | `era5-land-2025-pilot` | model-derived | Fixed December 2025 gridded pilot | Yes, Copernicus CDS |
+| `era5-global-2025` | model-derived | Full-year global ERA5 acquisition descriptor and sharded campaigns | Yes, Copernicus CDS |
 
 List profiles with `uv run hsb data list`. A packaged ID may be replaced by a
 `path:<profile.json>` reference, but provider dispatch remains restricted to the
@@ -181,9 +182,13 @@ uv run --extra era5 hsb data verify era5-global-2025 \
 Schema `hsb-wbgt-era5-global-hourly-monthly-v1` contains only a canonical,
 content-addressed manifest referencing the completed acquisition. Its adapter
 plans logical UTC days and reads the required 24-hour slices from the monthly
-instantaneous and accumulated files. Canonical and target CSVs remain transient
-per shard. The descriptor records the absolute acquisition path and must be
-rebuilt if that source moves; rebuilding does not rewrite source data.
+instantaneous and accumulated files. Bounded NumPy transformations preserve
+cell-major/hour-major ordering, row identities, rejection precedence, and
+half-even formatting while materializing four transient, container-ready CSVs
+per shard. Three targets share the same modern-schema file. No canonical CSV or
+Parquet shard is written. The descriptor records the absolute acquisition path
+and must be rebuilt if that source moves; rebuilding does not rewrite source
+data.
 
 CDS monthly responses may encode longitude as ascending `[0, 360)`. The adapter
 maps values at or above 180° by subtracting 360°, then applies the resulting

@@ -31,7 +31,7 @@ CI or an exported source tree can provide equivalent metadata with
 `HEATSTRESSBENCH_GIT_COMMIT` and `HEATSTRESSBENCH_SOURCE_STATE`; otherwise the
 current Git checkout is inspected. Absolute repository paths are not recorded.
 
-## Layout and manifest
+## Format-v1 layout and manifest
 
 ```text
 campaign.json
@@ -91,9 +91,10 @@ does not inspect or execute Docker.
 
 Campaign format version 2 is provider-neutral: a registered dataset adapter
 verifies the immutable source, plans bounded shards, materializes transient
-canonical rows, and projects each target workload. Source-specific partitioning
-remains in the adapter; execution, checkpoint/resume, and Parquet persistence do
-not depend on NetCDF or ERA5.
+container-ready target workloads, and records their exact identities.
+Source-specific partitioning remains in the adapter; execution,
+checkpoint/resume, and result Parquet persistence do not depend on NetCDF or
+ERA5.
 
 The decomposition sweep uses the normal format-v1 campaign path: its complete
 22,215-row workload runs once for each target, serially in canonical target
@@ -106,7 +107,8 @@ bound:
 
 ```sh
 uv run --extra era5 hsb campaign start .hsb/data/era5-global-2025 \
-  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 --workers 4 \
+  .hsb/campaigns/era5-2025 --max-rows-per-shard 1000000 \
+  --materializers 2 --workers 4 \
   --date-from 2025-01-01 --date-to 2025-12-31 \
   --image heatstress=hsb/heatstress:era5 \
   --image heatstress-r=hsb/heatstress-r:era5 \
@@ -121,25 +123,47 @@ provided together. The selection is recorded in the campaign and reapplied by
 resume and verification; it does not rewrite or copy source NetCDF files.
 
 The bound must be at least 24; all 24 hours for one land cell remain together.
-Concurrency applies only to format-v2 sharded comparison campaigns and defaults
-to one worker. Each worker owns one shard, materializes its canonical workload,
-runs every target sequentially in the recorded target order, persists the
-results, and then claims another shard. Targets from the same shard never run
-concurrently. Four to six workers require sufficient CPU, RAM, and temporary
-storage for that many active shards.
+Concurrency applies only to format-v2 sharded comparison campaigns.
+Materialization and execution each default to one. `--materializers` bounds
+vectorized NetCDF transformation and direct CSV serialization;
+`--workers` bounds concurrently executing shard workspaces. A `1/1`
+configuration still pipelines: while one shard executes, at most one later
+shard may be materialized and wait for the execution slot.
 
-The worker count is recorded in the campaign manifest and reused by resume.
+Each accepted ERA5 row is written to four physical read-only workloads:
+
+- legacy HeatStress;
+- one modern workload shared by HeatStressR, Liljegren C, and thermofeel;
+- HeatStress.jl with diffuse radiation;
+- pywbgt with the source interval start.
+
+Each execution worker retains shard affinity and runs all six targets
+sequentially in recorded order; one target failure does not skip the remaining
+targets for that shard. ERA5 uses spawned processes when `--materializers`
+exceeds one, allowing transformation and CSV formatting to use multiple CPU
+cores without sharing NetCDF handles. Each materializer opens its own source
+view; NetCDF reads are copied under a narrow process-local I/O lock, while
+transformation and serialization occur outside it.
+
+Backpressure counts both in-flight and completed-but-waiting materializations.
+At most `materializers + workers` shard workspaces can therefore exist, even
+when the remaining shard plan is large. No new materialization is submitted
+until a completed workload is handed to a free execution worker. Partial files
+are removed on materialization failure, and the complete transient workspace is
+removed after all six targets finish or execution is interrupted.
+
+Both bounds are recorded in the campaign manifest and reused by resume.
 Container durations from concurrent campaigns are operational metadata only;
 they are not performance benchmark evidence. Performance runs, target checks,
 and non-sharded campaigns do not use this scheduler.
 
 HeatStress.jl diagnostics are disabled by default because their per-row artifact
 is large. Pass `--diagnostics` to execute its diagnostic API and retain
-`diagnostics.parquet`; the choice is recorded in the campaign execution definition.
-Shards are ordered by UTC day and row-major land-cell position. Normalized and
-target CSV workloads are transient. Each target emits its existing CSV, which
-is validated and converted with pinned PyArrow into authoritative Zstandard
-Parquet:
+`diagnostics.parquet`; the choice is recorded in the campaign execution
+definition. Shards are ordered by UTC day and row-major land-cell position. No
+canonical CSV or Parquet shard is written. The four target CSV workloads are
+transient; adapter CSV output is validated and converted with pinned PyArrow
+into authoritative Zstandard Parquet:
 
 For monthly ERA5 sources, row-major position is evaluated after the source
 `[0, 360)` longitude columns have been logically rotated into canonical
@@ -158,7 +182,11 @@ results/YYYY-MM-DD/NNNN/<target>/diagnostics.parquet  # when emitted
 `uint32 row_ordinal`, dictionary-encoded UTF-8 `status`, and nullable `float64`
 `value_c`. The source ERA5 row identity is retained across every target. Shard
 states checkpoint independently, so resume retries only failed, missing, or
-interrupted target/shard units.
+interrupted target/shard units. Projection state records accepted/rejected row
+coverage, rejection counts, ordered row-ID digest, materialization digest, and
+the executable workload digest. Verification rematerializes the four workloads
+once per shard and checks these identities and durable result coverage before
+removing its temporary workspace.
 
 Format-v2 verification requires the referenced dataset. If the shared dataset
 has moved without changing identity, provide its new location:

@@ -291,6 +291,8 @@ def _campaign(args: argparse.Namespace) -> object:
     if args.action == "start":
         if args.workers is not None and args.workers < 1:
             raise CampaignError("--workers must be a positive integer")
+        if args.materializers is not None and args.materializers < 1:
+            raise CampaignError("--materializers must be a positive integer")
         images = campaigns.resolve_images(args.image)
         options = {"cycles": args.cycles, "timeout": args.timeout}
         if args.diagnostics:
@@ -299,6 +301,8 @@ def _campaign(args: argparse.Namespace) -> object:
             options["maximum_rows_per_shard"] = args.max_rows_per_shard
         if args.workers is not None:
             options["maximum_workers"] = args.workers
+        if args.materializers is not None:
+            options["maximum_materializers"] = args.materializers
         if args.date_from is not None:
             options["date_from"] = args.date_from
         if args.date_to is not None:
@@ -390,6 +394,7 @@ def parser() -> argparse.ArgumentParser:
     campaign_start.add_argument("--timeout", type=int, default=300)
     campaign_start.add_argument("--max-rows-per-shard", type=int)
     campaign_start.add_argument("--workers", type=int, default=None)
+    campaign_start.add_argument("--materializers", type=int, default=None)
     campaign_start.add_argument("--diagnostics", action="store_true")
     campaign_start.add_argument("--date-from", type=date.fromisoformat)
     campaign_start.add_argument("--date-to", type=date.fromisoformat)
