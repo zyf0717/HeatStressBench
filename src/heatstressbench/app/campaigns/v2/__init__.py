@@ -43,6 +43,7 @@ DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_055_544
 DEFAULT_MAXIMUM_WORKERS = 1
 DEFAULT_MAXIMUM_MATERIALIZERS = 1
 DEFAULT_VERIFICATION_WORKERS = 1
+_INTERRUPTED_ATTEMPT = "campaign execution interrupted before attempt completion"
 
 
 def _require_verification_workers(value: int) -> None:
@@ -251,12 +252,29 @@ def _attempt_state(
     attempts = [] if previous is None else previous.get("attempts")
     if not isinstance(attempts, list):
         raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
+    started_at = _now()
+    if attempts:
+        prior = attempts[-1]
+        if not isinstance(prior, dict):
+            raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
+        if prior.get("completed_at_utc") is None:
+            if (
+                previous is None
+                or previous.get("status") != "running"
+                or prior.get("failure") is not None
+                or prior.get("measurement") is not None
+            ):
+                raise CampaignError(
+                    f"campaign shard attempt history differs: {shard_id}/{target}"
+                )
+            prior["completed_at_utc"] = started_at
+            prior["failure"] = _INTERRUPTED_ATTEMPT
     attempt: dict[str, object] = {
         "completed_at_utc": None,
         "failure": None,
         "measurement": None,
         "ordinal": len(attempts) + 1,
-        "started_at_utc": _now(),
+        "started_at_utc": started_at,
     }
     attempts.append(attempt)
     state: dict[str, object] = {

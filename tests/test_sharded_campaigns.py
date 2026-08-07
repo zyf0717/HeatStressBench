@@ -104,6 +104,64 @@ def test_generic_engine_rejects_adapter_plan_over_bound(tmp_path: Path) -> None:
         campaigns_sharded._execution_shards(OversizedAdapter(), FakeDataset(tmp_path), 37)
 
 
+def test_retry_closes_interrupted_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    interrupted = {
+        "completed_at_utc": None,
+        "failure": None,
+        "measurement": None,
+        "ordinal": 1,
+        "started_at_utc": "2025-01-01T00:00:00Z",
+    }
+    previous = {"attempts": [interrupted], "status": "running"}
+    monkeypatch.setattr(campaigns_sharded, "_now", lambda: "2025-01-01T00:01:00Z")
+
+    state, attempt = campaigns_sharded._attempt_state(
+        previous, FakeAdapter(), FakeShard("part-a-1", "part-a", 1, 1), "heatstress"
+    )
+
+    assert interrupted["completed_at_utc"] == "2025-01-01T00:01:00Z"
+    assert interrupted["failure"] == campaigns_sharded._INTERRUPTED_ATTEMPT
+    assert attempt["ordinal"] == 2
+    assert attempt["started_at_utc"] == "2025-01-01T00:01:00Z"
+    assert state["attempts"] == [interrupted, attempt]
+
+
+def test_validation_accepts_legacy_interrupted_attempt() -> None:
+    shard = FakeShard("part-a-1", "part-a", 1, 1)
+    completed = {
+        "completed_at_utc": "2025-01-01T00:02:00Z",
+        "failure": None,
+        "measurement": {
+            "cleanup_returncode": None,
+            "duration_ns": 1,
+            "returncode": 0,
+            "timed_out": False,
+        },
+        "ordinal": 2,
+        "started_at_utc": "2025-01-01T00:01:00Z",
+    }
+    state = {
+        "attempts": [
+            {
+                "completed_at_utc": None,
+                "failure": None,
+                "measurement": None,
+                "ordinal": 1,
+                "started_at_utc": "2025-01-01T00:00:00Z",
+            },
+            completed,
+        ],
+        "result": {},
+        "status": "succeeded",
+    }
+
+    campaigns_sharded._validate_attempts(state, FakeAdapter(), shard, "heatstress")
+
+    state["attempts"] = state["attempts"][:1]
+    with pytest.raises(CampaignError, match="attempt history differs"):
+        campaigns_sharded._validate_attempts(state, FakeAdapter(), shard, "heatstress")
+
+
 def test_campaign_dispatch_uses_sharded_adapter_capability(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
