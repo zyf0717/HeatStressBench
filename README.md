@@ -1,107 +1,93 @@
 # HeatStressBench
 
-HeatStressBench is a command-line application for executing and comparing six
-outdoor Wet Bulb Globe Temperature (WBGT) implementations. It provides six
-input profiles, upstream-pinned target recipes, isolated container adapters,
-manifest-backed six-target campaigns, and four analysis workflows.
+HeatStressBench is an exploratory command-line application for executing and
+comparing six outdoor Wet Bulb Globe Temperature (WBGT) implementations. It
+provides manifest-defined data profiles, pinned target recipes, isolated
+container adapters, resumable campaigns, and analysis workflows.
 
-It answers exploratory questions about result coverage, numeric differences,
-anchor-conditional input decomposition, fixed NIOSH work/rest classifications, and adapter timing. It does **not**
-certify implementations, define a normative equation, validate against
-observations, or imply that agreement establishes correctness.
+It does not certify implementations, define a normative equation, validate
+against observations, or imply that agreement establishes correctness.
+
+## Design
+
+The application is deliberately small at its control boundaries:
+
+- packaged or `path:` JSON manifests select explicit built-in handlers;
+- handlers validate only fields they consume, so manifests can be extended;
+- artifact paths, digests, schemas, and result coverage are integrity checks;
+- source, target-recipe, upstream, and image-platform drift are advisory audit
+  findings and do not block verification or execution;
+- every dataset uses the same shard-aware campaign engine;
+- single-shard workloads persist adapter-native CSV results;
+- datasets planned as multiple shards, currently global ERA5, persist Parquet;
+- PyArrow is imported only by Parquet transport, multi-shard ERA5
+  materialization, or analysis code.
+
+The application has no mandatory runtime dependencies beyond Python. Docker is
+needed only to build or execute targets. Install `parquet` for Parquet transport,
+`era5` for ERA5 acquisition/materialization, and `analysis` for reports.
 
 ## Repository contents
 
 | Path | Responsibility |
 |---|---|
-| `src/heatstressbench/framework` | Canonical records, atomic writes, resumable state, and isolated process execution |
-| `src/heatstressbench/app/data` | Generator N, local CSV, NASA POWER, and ERA5 acquisition/build/verification |
-| `src/heatstressbench/app/wbgt` | Projection, result transport, comparison, performance, and NIOSH analysis |
-| `src/heatstressbench/app/campaigns` | Resumable serial and bounded-shard campaign execution, verification, and analysis |
-| `src/heatstressbench/app/resources` | Packaged profiles, targets, configurations, capabilities, and run definitions |
-| `tests` | Offline unit, contract, resource, campaign, and CLI tests |
-
-The application has no mandatory runtime dependencies beyond Python. ERA5
-support is optional. Docker is required only to build or execute targets;
-target packages are never installed into HeatStressBench's Python environment.
+| `src/heatstressbench/framework` | Atomic records, safe paths, resumable state, process execution |
+| `src/heatstressbench/app/data` | Manifest-selected acquisition, build, verification, and dataset adapters |
+| `src/heatstressbench/app/campaigns` | Unified preparation, execution, resume, verification, audit, and analysis |
+| `src/heatstressbench/app/results.py` | Lazy CSV and Parquet result-store selection |
+| `src/heatstressbench/app/resources` | Profiles, targets, configurations, capabilities, and workflows |
+| `tests` | Offline unit, contract, campaign, resource, and CLI tests |
 
 ## Quick start
 
-Python 3.11 or newer is supported. Python 3.12 is the recommended and tested
-development version. [uv](https://docs.astral.sh/uv/) manages the environment.
+Python 3.11 or newer is supported. Python 3.12 is the recommended development
+version.
 
 ```sh
 uv sync --locked
 uv run hsb info
-uv run hsb data list
-uv run hsb target list
-uv run hsb run list
-```
+uv run hsb catalog list profiles
+uv run hsb catalog list targets
+uv run hsb catalog list runs
 
-Build and verify Generator N:
-
-```sh
 uv run hsb data build generator-n .hsb/data/generator-n
 uv run hsb data verify generator-n .hsb/data/generator-n
 ```
 
-Build and verify the deterministic decomposition sweep:
-
-```sh
-uv run hsb data build decomposition-sweep .hsb/data/decomposition-sweep
-uv run hsb data verify decomposition-sweep .hsb/data/decomposition-sweep
-```
-
-Commands emit JSON to standard output and target process output to standard
-error. Metadata is stored with the artifact it describes: dataset manifests,
-run `state.json`, adapter result manifests, and campaign `campaign.json`. There
-is no detached evidence or pin store.
-
-## End-to-end model
-
-```text
-profile -> acquisition (remote only) -> verified dataset bundle or descriptor
-        -> format-v1 projection or format-v2 direct shard materialization
-        -> six isolated target executions
-        -> campaign.json + durable CSV or Parquet target results
-        -> pairwise/consequence/performance workflow -> optional report
-```
-
-`target check` executes one already projected workload. `campaign start`
-verifies one supported dataset bundle, resolves all six image references to
-immutable Docker IDs, and attempts every target. Format-v1 campaigns persist
-projected workloads and execute targets sequentially. Format-v2 global ERA5
-campaigns vectorize bounded NetCDF slices directly into transient container-ready
-CSVs while a separate bounded pool executes shards. Analysis workflows consume
-existing results; they do not execute images.
+Commands emit compact JSON to standard output. Dataset `manifest.json`, workflow
+`state.json`, adapter result manifests, and campaign `campaign.json` live beside
+the artifacts they describe.
 
 ## Command surface
 
 ```text
 hsb [--work-root PATH] info
-hsb data list
+hsb catalog list KIND
+hsb catalog show KIND ID_OR_PATH_REFERENCE
+
 hsb data acquire PROFILE OUTPUT
-hsb data build PROFILE OUTPUT [provider inputs]
+hsb data build PROFILE OUTPUT [--source PATH] [--mapping PATH] [--source-notes PATH] [--rows N]
 hsb data verify PROFILE BUNDLE
-hsb target list
-hsb target show TARGET
-hsb target prepare TARGET --image TAG [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
-hsb target check TARGET [--image IMAGE --workload CSV --configuration CONFIG] [--cycles N] [--timeout SECONDS]
-hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--target TARGET]... [--cycles N] [--timeout SECONDS] [--max-rows-per-shard N] [--materializers N] [--workers N] [--verification-workers N] [--diagnostics] [--date-from DATE --date-to DATE]
+
+hsb target inspect TARGET
+hsb target build TARGET IMAGE [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
+hsb target run TARGET IMAGE WORKLOAD CONFIGURATION [--cycles N] [--timeout SECONDS]
+
+hsb workflow start DEFINITION --input NAME=PATH... [--workspace PATH]
+hsb workflow resume WORKSPACE
+hsb workflow report WORKSPACE OUTPUT
+
+hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--target TARGET]... [options]
 hsb campaign resume OUTPUT [--dataset PATH] [--verification-workers N]
 hsb campaign verify OUTPUT [--dataset PATH] [--verification-workers N]
+hsb campaign audit OUTPUT
 hsb campaign analyze OUTPUT [--output PATH] [--overwrite]
-hsb run list
-hsb run validate DEFINITION
-hsb run start DEFINITION --input NAME=PATH... [--workspace PATH]
-hsb run resume WORKSPACE
-hsb run report WORKSPACE OUTPUT
 ```
 
-`PROFILE`, `TARGET`, configuration, and run-definition arguments accept a
-packaged ID or `path:<definition.json>`. Workflow inputs are direct filesystem
-paths. Target-check staging under `.hsb/work` is removed after every check.
-Durable workflow state defaults under `.hsb/runs` or an explicit `--workspace`.
+`KIND` is one of `configurations`, `profiles`, `runs`, `targets`, or `wbgt`.
+Definitions accept a packaged ID or `path:/absolute/or/relative/file.json`.
+Handlers are explicit Python registrations; manifests do not load arbitrary
+modules or entry points.
 
 See [Architecture](docs/architecture.md), [Data profiles](docs/data.md),
 [Targets](docs/targets.md), [Campaigns](docs/campaigns.md),

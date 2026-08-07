@@ -79,8 +79,7 @@ def analyze_decomposition(
         component_root = temporary / "component-results"
         extract_components(campaign, component_root, docker=docker)
         component_probe_sha256 = {
-            path.stem: sha256_file(path)
-            for path in sorted(component_root.glob("*.csv"))
+            path.stem: sha256_file(path) for path in sorted(component_root.glob("*.csv"))
         }
         component_frames, validation = validate_components(campaign, component_root)
         derive_precomponents(campaign, component_frames)
@@ -122,28 +121,26 @@ def _report(analysis: DecompositionAnalysis) -> str:
                 {
                     "target": target,
                     "image": image.get("reference", "") if isinstance(image, dict) else "",
-                    "resolved_id": image.get("resolved_id", "")
-                    if isinstance(image, dict)
-                    else "",
+                    "resolved_id": image.get("resolved_id", "") if isinstance(image, dict) else "",
                 }
             )
     identities = pd.DataFrame(target_rows).to_markdown(index=False)
-    tg_findings = analysis.mechanisms.tg_findings.head(10).to_markdown(
-        index=False, floatfmt=".6g"
-    )
+    tg_findings = analysis.mechanisms.tg_findings.head(10).to_markdown(index=False, floatfmt=".6g")
     tnwb_findings = analysis.mechanisms.tnwb_findings.head(10).to_markdown(
         index=False, floatfmt=".6g"
     )
     pathology_summary = analysis.mechanisms.pathology_summary.to_markdown(index=False)
     tnwb_pathologies = analysis.mechanisms.pathology_breakdown
     if not tnwb_pathologies.empty:
-        tnwb_pathologies = tnwb_pathologies[
-            tnwb_pathologies["component"].eq("tnwb")
-        ].sort_values(
-            ["unique_source_rows", "status", "mechanism"],
-            ascending=[False, True, True],
-            kind="stable",
-        ).head(10)
+        tnwb_pathologies = (
+            tnwb_pathologies[tnwb_pathologies["component"].eq("tnwb")]
+            .sort_values(
+                ["unique_source_rows", "status", "mechanism"],
+                ascending=[False, True, True],
+                kind="stable",
+            )
+            .head(10)
+        )
     tnwb_pathology_table = tnwb_pathologies.to_markdown(index=False)
     pressure_poles = analysis.mechanisms.pathology_breakdown
     if not pressure_poles.empty:
@@ -225,12 +222,8 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
                     "configuration": configuration.get("sha256")
                     if isinstance(configuration, dict)
                     else None,
-                    "map": projection.get("map_sha256")
-                    if isinstance(projection, dict)
-                    else None,
-                    "results": result.get("results_sha256")
-                    if isinstance(result, dict)
-                    else None,
+                    "map": projection.get("map_sha256") if isinstance(projection, dict) else None,
+                    "results": result.get("results_sha256") if isinstance(result, dict) else None,
                     "workload": projection.get("workload_sha256")
                     if isinstance(projection, dict)
                     else None,
@@ -249,9 +242,7 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
     return {
         "campaign_id": analysis.campaign_record.get("id"),
         "campaign_path": str(analysis.campaign),
-        "campaign_sha256": (
-            sha256_file(campaign_record) if campaign_record.is_file() else None
-        ),
+        "campaign_sha256": (sha256_file(campaign_record) if campaign_record.is_file() else None),
         "component_probe_sha256": analysis.component_probe_sha256,
         "dataset_input_sha256": dataset_input_hashes,
         "component_composition_tolerance_c": "0.001",
@@ -294,14 +285,10 @@ def write_decomposition_analysis(
             analysis.contributions.contributions,
             temporary / "wbgt-component-contributions.csv",
         )
-        _write_frame(
-            analysis.contributions.summary, temporary / "wbgt-component-summary.csv"
-        )
+        _write_frame(analysis.contributions.summary, temporary / "wbgt-component-summary.csv")
         _write_contrast_analysis(temporary / "tg", analysis.mechanisms.tg)
         _write_contrast_analysis(temporary / "tnwb", analysis.mechanisms.tnwb)
-        _write_frame(
-            analysis.mechanisms.tg_findings, temporary / "tg" / "mechanism-findings.csv"
-        )
+        _write_frame(analysis.mechanisms.tg_findings, temporary / "tg" / "mechanism-findings.csv")
         _write_frame(
             analysis.mechanisms.tnwb_findings,
             temporary / "tnwb" / "mechanism-findings.csv",
@@ -313,22 +300,14 @@ def write_decomposition_analysis(
             (metric_root / "metric.json").write_bytes(
                 canonical_json_bytes({"metric": slug, "provenance": provenance[slug]})
             )
-        _write_frame(
-            analysis.mechanisms.mechanism_summary, temporary / "mechanism-summary.csv"
-        )
-        _write_frame(
-            analysis.mechanisms.status_pathologies, temporary / "status-pathologies.csv"
-        )
-        _write_frame(
-            analysis.mechanisms.pathology_summary, temporary / "pathology-summary.csv"
-        )
+        _write_frame(analysis.mechanisms.mechanism_summary, temporary / "mechanism-summary.csv")
+        _write_frame(analysis.mechanisms.status_pathologies, temporary / "status-pathologies.csv")
+        _write_frame(analysis.mechanisms.pathology_summary, temporary / "pathology-summary.csv")
         _write_frame(
             analysis.mechanisms.pathology_breakdown,
             temporary / "pathology-breakdown.csv",
         )
-        (temporary / "report.md").write_text(
-            _report(analysis), encoding="utf-8", newline="\n"
-        )
+        (temporary / "report.md").write_text(_report(analysis), encoding="utf-8", newline="\n")
         (temporary / "analysis-manifest.json").write_bytes(
             canonical_json_bytes(_manifest(analysis, temporary))
         )

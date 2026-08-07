@@ -66,8 +66,8 @@ def _mapping(path: Path) -> tuple[dict[str, object], bytes]:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BundleError("CSV mapping is invalid JSON") from error
-    if not isinstance(value, dict) or set(value) != MAPPING_KEYS:
-        raise BundleError("CSV mapping keys differ")
+    if not isinstance(value, dict) or not MAPPING_KEYS.issubset(value):
+        raise BundleError("CSV mapping is incomplete")
     if value["format_version"] != 1 or value["domain"] != "wbgt":
         raise BundleError("CSV mapping format or domain differs")
     if value["timestamp"] != {"interpretation": "utc-whole-second"}:
@@ -76,14 +76,17 @@ def _mapping(path: Path) -> tuple[dict[str, object], bytes]:
         if not isinstance(value[key], dict):
             raise BundleError(f"CSV mapping {key} record differs")
     source = value["source"]
-    if set(source) != {"classification", "id", "rights_reference"} or source[
+    if not {"classification", "id", "rights_reference"} <= set(source) or source[
         "classification"
     ] not in {"generated", "observed", "model-derived", "mixed"}:
         raise BundleError("CSV source identity differs")
-    if not all(isinstance(source[field], str) and source[field] for field in source):
+    if not all(
+        isinstance(source[field], str) and source[field]
+        for field in ("classification", "id", "rights_reference")
+    ):
         raise BundleError("CSV source values must be non-empty strings")
     transformation = value["transformation"]
-    if set(transformation) != {"id"} or not isinstance(transformation["id"], str):
+    if "id" not in transformation or not isinstance(transformation["id"], str):
         raise BundleError("CSV transformation identity differs")
     columns = value["columns"]
     constants = value["constants"]

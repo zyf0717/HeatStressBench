@@ -37,7 +37,7 @@ def test_numeric_workflow_and_direct_report(tmp_path: Path) -> None:
         "id": "test",
         "inputs": ["left", "right"],
         "targets": ["heatstress", "heatstress-r"],
-        "workflow": "numeric-comparison",
+        "handler": "numeric-comparison",
     }
     workspace = tmp_path / "run"
     state = runs.start(
@@ -69,7 +69,7 @@ def test_performance_workflow_uses_balanced_cyclic_schedule(tmp_path: Path) -> N
     path = tmp_path / "measurements.json"
     path.write_text(json.dumps(measurements), encoding="utf-8")
     state = runs.start(
-        {"format_version": 1, "id": "perf", "inputs": ["measurements"], "workflow": "performance"},
+        {"format_version": 1, "handler": "performance", "id": "perf", "inputs": ["measurements"]},
         {"measurements": path},
         tmp_path / "performance",
     )
@@ -82,7 +82,7 @@ def _realistic_definition() -> dict[str, object]:
         "id": "realistic",
         "inputs": ["dataset", "left", "right"],
         "targets": ["heatstress", "heatstress-r"],
-        "workflow": "realistic-comparison",
+        "handler": "realistic-comparison",
     }
 
 

@@ -329,7 +329,7 @@ def verify_global_era5_acquisition(
         else None
     )
     if (
-        set(acquisition) != expected_keys
+        not expected_keys <= set(acquisition)
         or acquisition.get("dataset") != DATASET_ID
         or acquisition.get("format_version") != FORMAT_VERSION
         or acquisition.get("grid") != ["0.25", "0.25"]
@@ -376,7 +376,7 @@ def verify_global_era5_acquisition(
     for request, record in zip(requests, records, strict=True):
         if (
             not isinstance(record, dict)
-            or set(record) != artifact_keys
+            or not artifact_keys <= set(record)
             or record.get("path") != request.path
             or record.get("group") != request.group
             or record.get("month") != request.month
@@ -407,8 +407,6 @@ def verify_global_era5_acquisition(
         total_bytes,
         paths,
     )
-
-
 
 
 def acquire_global_era5(

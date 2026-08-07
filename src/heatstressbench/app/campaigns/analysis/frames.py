@@ -98,23 +98,14 @@ def _frames(
     execution = campaign["execution"]
     assert isinstance(execution, dict)
     targets = [str(value) for value in execution["target_order"]]
-    sharded = campaign.get("format_version") == 2
-    scheduler = campaign.get("scheduler") if sharded else None
-    shards = execution.get("shard_order") if sharded else None
-    if sharded:
-        assert isinstance(scheduler, dict) and isinstance(shards, list)
+    scheduler = campaign.get("scheduler")
+    shards = execution.get("shard_order")
+    assert isinstance(scheduler, dict) and isinstance(shards, list)
     created = _parse_time(campaign.get("created_at_utc"))
     completed = _parse_time(campaign.get("completed_at_utc"))
-    dataset = campaign.get("dataset")
     candidate_rows = (
-        sum(
-            int(shard.get("candidate_rows", 0))
-            for shard in shards
-            if isinstance(shard, dict)
-        )
+        sum(int(shard.get("candidate_rows", 0)) for shard in shards if isinstance(shard, dict))
         if isinstance(shards, list)
-        else int(dataset.get("accepted_rows", 0))
-        if isinstance(dataset, dict)
         else 0
     )
     date_range = execution.get("date_range")
@@ -359,4 +350,3 @@ def _markdown(frames: dict[str, Any]) -> str:
             f"{display.to_markdown(index=False, floatfmt='.6f')}\n"
         )
     return report
-

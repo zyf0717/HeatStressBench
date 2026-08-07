@@ -9,13 +9,12 @@ from pathlib import Path
 
 from heatstressbench.app.provenance import resolve_source_identity
 from heatstressbench.app.wbgt.realistic import TARGETS
-from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.errors import CampaignError
 from heatstressbench.framework.execution import inspect_image
-from heatstressbench.framework.records import atomic_write, canonical_json, read_object
+from heatstressbench.framework.records import atomic_write, canonical_json
 
 CAMPAIGN_FILENAME = "campaign.json"
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
-SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 PLATFORM_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 
 
@@ -26,7 +25,7 @@ def now() -> str:
 def valid_platform(value: object) -> bool:
     return (
         isinstance(value, dict)
-        and set(value) == {"architecture", "os", "variant"}
+        and {"architecture", "os", "variant"} <= set(value)
         and isinstance(value.get("os"), str)
         and PLATFORM_VALUE.fullmatch(str(value["os"])) is not None
         and isinstance(value.get("architecture"), str)
@@ -44,7 +43,7 @@ def valid_platform(value: object) -> bool:
 def valid_image(value: object) -> bool:
     return (
         isinstance(value, dict)
-        and set(value) == {"platform", "reference", "resolved_id"}
+        and {"platform", "reference", "resolved_id"} <= set(value)
         and isinstance(value.get("reference"), str)
         and bool(value["reference"])
         and IMAGE_ID.fullmatch(str(value.get("resolved_id"))) is not None
@@ -80,37 +79,45 @@ def resolve_targets(values: list[str] | None) -> tuple[str, ...]:
         return TARGETS
     if not values or len(values) != len(set(values)) or not set(values).issubset(TARGETS):
         raise CampaignError("campaign targets must be distinct packaged target IDs")
-    return tuple(target for target in TARGETS if target in values)
+    return tuple(values)
 
 
 def write_manifest(path: Path, value: dict[str, object]) -> None:
     atomic_write(path, canonical_json(value))
 
 
-def format_version(root: Path) -> int | None:
-    try:
-        value = read_object(root.resolve() / CAMPAIGN_FILENAME).get("format_version")
-    except RecordError:
-        return None
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def require_current_source(
+def audit_source(
     campaign: dict[str, object],
     resolver: Callable[[], dict[str, str]] = resolve_source_identity,
-) -> None:
+) -> list[dict[str, object]]:
+    """Return advisory source-provenance findings for a campaign."""
+
     stored = campaign.get("heatstressbench")
-    assert isinstance(stored, dict)
+    if not isinstance(stored, dict):
+        return [{"code": "source-metadata-missing", "severity": "warning"}]
     try:
         current = resolver()
     except CampaignError as error:
-        raise CampaignError(
-            "campaign was created with a different HeatStressBench revision"
-        ) from error
-    if (
-        current["version"] != stored.get("version")
-        or current["git_commit"] != stored.get("git_commit")
-        or current["source_state"] != stored.get("source_state")
-        or current["source_state"] != "clean"
-    ):
-        raise CampaignError("campaign was created with a different HeatStressBench revision")
+        return [
+            {
+                "code": "current-source-unavailable",
+                "detail": str(error),
+                "severity": "warning",
+            }
+        ]
+    differing = [
+        field
+        for field in ("version", "git_commit", "source_state")
+        if current.get(field) != stored.get(field)
+    ]
+    return (
+        [
+            {
+                "code": "source-identity-differs",
+                "fields": differing,
+                "severity": "warning",
+            }
+        ]
+        if differing
+        else []
+    )

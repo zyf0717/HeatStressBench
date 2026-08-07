@@ -29,7 +29,10 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     assert summary.row_count == 8_217
     assert summary.case_count == 8_234
     assert summary.omitted_cases == 578
-    assert summary.manifest_sha256 == "080af1792b0a7e526d514e7f4ef9d1da7c2036353fd9a08b3317d8188b4f4a43"
+    assert (
+        summary.manifest_sha256
+        == "080af1792b0a7e526d514e7f4ef9d1da7c2036353fd9a08b3317d8188b4f4a43"
+    )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v2"
     assert summary.recipe_id == "decomposition-sweep-v2"
     assert verify_decomposition_bundle(root) == summary
@@ -51,7 +54,10 @@ def test_decomposition_v1_known_answer_remains_verifiable(tmp_path: Path) -> Non
         22_219,
         1_156,
     )
-    assert summary.manifest_sha256 == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+    assert (
+        summary.manifest_sha256
+        == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+    )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v1"
     assert verify_decomposition_bundle(root) == summary
 
@@ -70,8 +76,7 @@ def test_decomposition_design_covers_levels_and_valid_source_rows(tmp_path: Path
     assert len({row["anchor_id"] for row in cases}) == 5
     assert all(row["outcome_scope"] and row["mechanism"] for row in cases)
     declared = {
-        (left, right, scope, mechanism)
-        for left, right, scope, mechanism in INTERACTION_REGISTRY
+        (left, right, scope, mechanism) for left, right, scope, mechanism in INTERACTION_REGISTRY
     }
     generated = {
         (row["factor_a"], row["factor_b"], row["outcome_scope"], row["mechanism"])
@@ -118,7 +123,7 @@ def test_decomposition_projection_applies_target_capabilities(tmp_path: Path) ->
         )
 
 
-def test_decomposition_uses_normal_campaign_bundle(tmp_path: Path) -> None:
+def test_decomposition_uses_single_shard_csv_campaign(tmp_path: Path) -> None:
     root = tmp_path / "bundle"
     generate_decomposition_bundle(root)
     profile, variant, bundle = wbgt_bundle(root)
@@ -129,7 +134,9 @@ def test_decomposition_uses_normal_campaign_bundle(tmp_path: Path) -> None:
         8_217,
     )
     assert set(bundle.artifacts) == {"data", "design", "design-cases", "row-digests"}
-    assert adapter_for_manifest(root / MANIFEST_FILENAME) is None
+    adapter = adapter_for_manifest(root / MANIFEST_FILENAME)
+    assert adapter is not None
+    assert adapter.result_format == "csv"
 
 
 def test_decomposition_verification_rejects_changed_artifact(tmp_path: Path) -> None:

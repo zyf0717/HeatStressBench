@@ -112,15 +112,8 @@ def _campaign_record(root: Path) -> dict[str, object]:
         campaign = read_object(campaign_path)
     except RecordError as error:
         raise CampaignError("campaign record is unavailable") from error
-    format_version = campaign.get("format_version")
-    dataset = campaign.get("dataset")
-    normal_decomposition = (
-        format_version == 1
-        and isinstance(dataset, dict)
-        and dataset.get("profile") == "decomposition-sweep"
-    )
-    if format_version != 2 and not normal_decomposition:
-        raise CampaignError("campaign analysis requires format v2 or a decomposition campaign")
+    if campaign.get("handler") != "campaign":
+        raise CampaignError("campaign analysis requires the manifest-driven campaign handler")
     if campaign.get("status") != "succeeded":
         raise CampaignError("campaign analysis requires a successful campaign")
     execution = campaign.get("execution")
@@ -134,11 +127,10 @@ def _campaign_record(root: Path) -> dict[str, object]:
         or len(set(targets)) != len(targets)
     ):
         raise CampaignError("campaign analysis dimensions are malformed")
-    if format_version == 2:
-        scheduler = campaign.get("scheduler")
-        shards = execution.get("shard_order")
-        if not isinstance(scheduler, dict) or not isinstance(shards, list) or not shards:
-            raise CampaignError("campaign analysis dimensions are malformed")
+    scheduler = campaign.get("scheduler")
+    shards = execution.get("shard_order")
+    if not isinstance(scheduler, dict) or not isinstance(shards, list) or not shards:
+        raise CampaignError("campaign analysis dimensions are malformed")
     return campaign
 
 
@@ -158,7 +150,7 @@ def _safe_path(root: Path, path: Path) -> bool:
 def _shard_location(root: Path, record: object) -> tuple[str, int, str, Path]:
     if not isinstance(record, dict):
         raise CampaignError("campaign shard record is malformed")
-    partition = record.get("date")
+    partition = record.get("partition", record.get("date"))
     ordinal = record.get("ordinal")
     shard_id = record.get("id")
     if (
@@ -206,8 +198,8 @@ def _parquet(campaign: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
     return parquet
 
 
-def _csv_table(campaign: Path, target: str, pa: Any) -> Any:
-    directory = campaign / "results" / target
+def _csv_table(campaign: Path, result_root: Path, target: str, pa: Any) -> Any:
+    directory = result_root / target
     if not _safe_path(campaign, directory):
         raise CampaignError(f"campaign analysis result path is unsafe: {target}")
     try:
@@ -223,8 +215,6 @@ def _csv_table(campaign: Path, target: str, pa: Any) -> Any:
             "value_c": [None if row.value_c is None else float(row.value_c) for row in rows],
         }
     )
-
-
 
 
 def _frames(
@@ -261,9 +251,7 @@ def _top_batch_outliers(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
     return select(*args, **kwargs)
 
 
-def _retain_outliers(
-    current: list[dict[str, object]], candidates: list[dict[str, object]]
-) -> None:
+def _retain_outliers(current: list[dict[str, object]], candidates: list[dict[str, object]]) -> None:
     from heatstressbench.app.campaigns.analysis.frames import _retain_outliers as retain
 
     retain(current, candidates)
@@ -301,16 +289,15 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
     execution = campaign["execution"]
     assert isinstance(execution, dict)
     targets = [str(value) for value in execution["target_order"]]
-    sharded = campaign.get("format_version") == 2
-    if sharded:
-        shards = execution["shard_order"]
-        assert isinstance(shards, list)
-        units = [
-            (record, _shard_location(root, record)[2], _shard_location(root, record)[3])
-            for record in shards
-        ]
-    else:
-        units = [(None, "campaign", root / "results")]
+    result_format = execution.get("result_format")
+    if result_format not in {"csv", "parquet"}:
+        raise CampaignError("campaign result format is unsupported")
+    shards = execution["shard_order"]
+    assert isinstance(shards, list)
+    units = [
+        (record, _shard_location(root, record)[2], _shard_location(root, record)[3])
+        for record in shards
+    ]
     pairs = list(combinations(targets, 2))
     target_moments = {target: _Moments() for target in targets}
     target_statuses = {target: Counter[str]() for target in targets}
@@ -321,10 +308,8 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
     ok_code = status_names.index("ok")
 
     for shard_index, (record, shard_id, result_root) in enumerate(units):
-        if sharded:
-            parquets = {
-                target: _parquet(root, result_root, target, pa, pq) for target in targets
-            }
+        if result_format == "parquet":
+            parquets = {target: _parquet(root, result_root, target, pa, pq) for target in targets}
             iterators = {
                 target: parquets[target].iter_batches(
                     batch_size=_BATCH_SIZE, columns=list(_COLUMNS)
@@ -332,7 +317,7 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                 for target in targets
             }
         else:
-            tables = {target: _csv_table(root, target, pa) for target in targets}
+            tables = {target: _csv_table(root, result_root, target, pa) for target in targets}
             iterators = {
                 target: iter(tables[target].to_batches(max_chunksize=_BATCH_SIZE))
                 for target in targets
@@ -412,37 +397,20 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                     ),
                 )
         for target in targets:
-            state: dict[str, object] | None = None
-            if sharded:
-                assert isinstance(record, dict)
-                state_path = (
-                    root
-                    / "state"
-                    / str(record["date"])
-                    / f"{int(record['ordinal']):04d}"
-                    / f"{target}.json"
-                )
-                if not _safe_path(root, state_path):
-                    raise CampaignError(
-                        f"campaign analysis state path is unsafe: {shard_id}/{target}"
-                    )
-                try:
-                    state = read_object(state_path)
-                    attempts = state["attempts"]
-                except (OSError, RecordError, KeyError) as error:
-                    raise CampaignError(
-                        f"campaign analysis state is malformed: {shard_id}/{target}"
-                    ) from error
-            else:
-                campaign_targets = campaign.get("targets")
-                target_record = (
-                    campaign_targets.get(target) if isinstance(campaign_targets, dict) else None
-                )
-                attempts = target_record.get("attempts") if isinstance(target_record, dict) else None
-            if not isinstance(attempts, list):
+            assert isinstance(record, dict)
+            partition, ordinal, _, _ = _shard_location(root, record)
+            state_path = root / "state" / partition / f"{ordinal:04d}" / f"{target}.json"
+            if not _safe_path(root, state_path):
+                raise CampaignError(f"campaign analysis state path is unsafe: {shard_id}/{target}")
+            try:
+                state = read_object(state_path)
+                attempts = state["attempts"]
+            except (OSError, RecordError, KeyError) as error:
                 raise CampaignError(
                     f"campaign analysis state is malformed: {shard_id}/{target}"
-                )
+                ) from error
+            if not isinstance(attempts, list):
+                raise CampaignError(f"campaign analysis state is malformed: {shard_id}/{target}")
             for attempt_index, attempt in enumerate(attempts):
                 if not isinstance(attempt, dict):
                     raise CampaignError(
@@ -472,11 +440,7 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                         )
                     continue
                 duration = measurement.get("duration_ns") if isinstance(measurement, dict) else None
-                if (
-                    not isinstance(duration, int)
-                    or isinstance(duration, bool)
-                    or duration < 0
-                ):
+                if not isinstance(duration, int) or isinstance(duration, bool) or duration < 0:
                     raise CampaignError(
                         f"campaign analysis state is malformed: {shard_id}/{target}"
                     )

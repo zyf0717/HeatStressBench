@@ -58,30 +58,151 @@ class ComponentMetric:
 
 COMPONENT_METRICS = (
     ComponentMetric(
-        "tg", "Globe temperature (Tg)", "°C", "globe_status", "globe_value_c", 1.0,
+        "tg",
+        "Globe temperature (Tg)",
+        "°C",
+        "globe_status",
+        "globe_value_c",
+        1.0,
         "target-native/replayed",
     ),
     ComponentMetric(
-        "tnwb", "Natural wet-bulb temperature (Tnwb)", "°C",
-        "natural_wet_bulb_status", "natural_wet_bulb_value_c", 1.0,
+        "tnwb",
+        "Natural wet-bulb temperature (Tnwb)",
+        "°C",
+        "natural_wet_bulb_status",
+        "natural_wet_bulb_value_c",
+        1.0,
         "target-native/replayed",
     ),
 )
 PRECOMPONENT_METRICS = (
-    ComponentMetric("effective-pressure", "Effective pressure", "hPa", "effective_pressure_hpa__status", "effective_pressure_hpa", 1.0, "target-native/replayed"),
-    ComponentMetric("relative-humidity", "Relative humidity", "percentage points", "relative_humidity_percent__status", "relative_humidity_percent", 1.0, "target-native/replayed"),
-    ComponentMetric("air-vapour-pressure", "Air vapour pressure", "hPa", "air_vapour_pressure_hpa__status", "air_vapour_pressure_hpa", 0.5, "target-native/replayed"),
-    ComponentMetric("cosine-solar-zenith", "Cosine of solar zenith", "1", "cosine_solar_zenith__status", "cosine_solar_zenith", 0.1, "target-native/replayed"),
-    ComponentMetric("effective-solar-radiation", "Effective solar radiation", "W m^-2", "effective_solar_radiation_w_m2__status", "effective_solar_radiation_w_m2", 1.0, "target-native/replayed"),
-    ComponentMetric("effective-direct-fraction", "Effective direct fraction", "1", "effective_direct_fraction__status", "effective_direct_fraction", 0.1, "target-native/replayed"),
-    ComponentMetric("effective-wind-speed", "Effective wind speed", "m s^-1", "effective_wind_speed_m_s__status", "effective_wind_speed_m_s", 0.5, "target-native/replayed"),
-    ComponentMetric("atmospheric-emissivity", "Atmospheric emissivity", "1", "atmospheric_emissivity__status", "atmospheric_emissivity", 0.1, "target-native/replayed"),
-    ComponentMetric("incoming-longwave-flux", "Incoming sensor longwave flux", "W m^-2", "incoming_longwave_flux_w_m2__status", "incoming_longwave_flux_w_m2", 1.0, "derived-comparable-diagnostic"),
-    ComponentMetric("globe-absorbed-shortwave", "Globe absorbed shortwave flux", "W m^-2", "globe_absorbed_shortwave_w_m2__status", "globe_absorbed_shortwave_w_m2", 1.0, "derived-comparable-diagnostic"),
-    ComponentMetric("wick-absorbed-shortwave", "Wick absorbed shortwave flux", "W m^-2", "wick_absorbed_shortwave_w_m2__status", "wick_absorbed_shortwave_w_m2", 1.0, "derived-comparable-diagnostic"),
-    ComponentMetric("wet-bulb-saturation-vapour-pressure", "Wet-bulb saturation vapour pressure", "hPa", "natural_wet_bulb_status", "wet_bulb_saturation_vapour_pressure_hpa", 1.0, "target-native/replayed"),
-    ComponentMetric("wet-bulb-pressure-margin", "Wet-bulb pressure margin P-esat(Tnwb)", "hPa", "natural_wet_bulb_status", "wet_bulb_pressure_margin_hpa", 1.0, "derived-comparable-diagnostic"),
-    ComponentMetric("wet-bulb-vapour-pressure-ratio", "Wet-bulb vapour-pressure ratio", "1", "natural_wet_bulb_status", "wet_bulb_vapour_pressure_ratio", 0.1, "derived-comparable-diagnostic"),
+    ComponentMetric(
+        "effective-pressure",
+        "Effective pressure",
+        "hPa",
+        "effective_pressure_hpa__status",
+        "effective_pressure_hpa",
+        1.0,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "relative-humidity",
+        "Relative humidity",
+        "percentage points",
+        "relative_humidity_percent__status",
+        "relative_humidity_percent",
+        1.0,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "air-vapour-pressure",
+        "Air vapour pressure",
+        "hPa",
+        "air_vapour_pressure_hpa__status",
+        "air_vapour_pressure_hpa",
+        0.5,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "cosine-solar-zenith",
+        "Cosine of solar zenith",
+        "1",
+        "cosine_solar_zenith__status",
+        "cosine_solar_zenith",
+        0.1,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "effective-solar-radiation",
+        "Effective solar radiation",
+        "W m^-2",
+        "effective_solar_radiation_w_m2__status",
+        "effective_solar_radiation_w_m2",
+        1.0,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "effective-direct-fraction",
+        "Effective direct fraction",
+        "1",
+        "effective_direct_fraction__status",
+        "effective_direct_fraction",
+        0.1,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "effective-wind-speed",
+        "Effective wind speed",
+        "m s^-1",
+        "effective_wind_speed_m_s__status",
+        "effective_wind_speed_m_s",
+        0.5,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "atmospheric-emissivity",
+        "Atmospheric emissivity",
+        "1",
+        "atmospheric_emissivity__status",
+        "atmospheric_emissivity",
+        0.1,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "incoming-longwave-flux",
+        "Incoming sensor longwave flux",
+        "W m^-2",
+        "incoming_longwave_flux_w_m2__status",
+        "incoming_longwave_flux_w_m2",
+        1.0,
+        "derived-comparable-diagnostic",
+    ),
+    ComponentMetric(
+        "globe-absorbed-shortwave",
+        "Globe absorbed shortwave flux",
+        "W m^-2",
+        "globe_absorbed_shortwave_w_m2__status",
+        "globe_absorbed_shortwave_w_m2",
+        1.0,
+        "derived-comparable-diagnostic",
+    ),
+    ComponentMetric(
+        "wick-absorbed-shortwave",
+        "Wick absorbed shortwave flux",
+        "W m^-2",
+        "wick_absorbed_shortwave_w_m2__status",
+        "wick_absorbed_shortwave_w_m2",
+        1.0,
+        "derived-comparable-diagnostic",
+    ),
+    ComponentMetric(
+        "wet-bulb-saturation-vapour-pressure",
+        "Wet-bulb saturation vapour pressure",
+        "hPa",
+        "natural_wet_bulb_status",
+        "wet_bulb_saturation_vapour_pressure_hpa",
+        1.0,
+        "target-native/replayed",
+    ),
+    ComponentMetric(
+        "wet-bulb-pressure-margin",
+        "Wet-bulb pressure margin P-esat(Tnwb)",
+        "hPa",
+        "natural_wet_bulb_status",
+        "wet_bulb_pressure_margin_hpa",
+        1.0,
+        "derived-comparable-diagnostic",
+    ),
+    ComponentMetric(
+        "wet-bulb-vapour-pressure-ratio",
+        "Wet-bulb vapour-pressure ratio",
+        "1",
+        "natural_wet_bulb_status",
+        "wet_bulb_vapour_pressure_ratio",
+        0.1,
+        "derived-comparable-diagnostic",
+    ),
 )
 
 
@@ -225,21 +346,34 @@ def extract_components(
         common_mounts = [(workload, "/input.csv", True), (result, "/output.csv", False)]
         if target in {"heatstress", "heatstress-r"}:
             _docker_run(
-                docker_path, images[target], "Rscript",
+                docker_path,
+                images[target],
+                "Rscript",
                 [(r_probe, "/probe.R", True), *common_mounts],
                 ["--vanilla", "/probe.R", "/input.csv", "/output.csv", str(cycles), target],
                 root=root,
             )
         elif target == "heatstress-jl":
             _docker_run(
-                docker_path, images[target], "julia",
+                docker_path,
+                images[target],
+                "julia",
                 [(julia_probe, "/probe.jl", True), *common_mounts],
-                ["--startup-file=no", "--project=/opt/environment", "/probe.jl", "/input.csv", "/output.csv", str(cycles)],
+                [
+                    "--startup-file=no",
+                    "--project=/opt/environment",
+                    "/probe.jl",
+                    "/input.csv",
+                    "/output.csv",
+                    str(cycles),
+                ],
                 root=root,
             )
         elif target in {"thermofeel", "pywbgt"}:
             _docker_run(
-                docker_path, images[target], "/opt/venv/bin/python",
+                docker_path,
+                images[target],
+                "/opt/venv/bin/python",
                 [(python_probe, "/probe.py", True), *common_mounts],
                 ["/probe.py", "/input.csv", "/output.csv", str(cycles), target],
                 root=root,
@@ -249,9 +383,15 @@ def extract_components(
             probe_image = "hsb/liljegren-c:component-probe"
             _run(
                 [
-                    str(docker_path), "build", "--file",
-                    str(probes / "liljegren-c.Dockerfile"), "--build-arg",
-                    f"RUNTIME_IMAGE={images[target]}", "--tag", probe_image, str(root),
+                    str(docker_path),
+                    "build",
+                    "--file",
+                    str(probes / "liljegren-c.Dockerfile"),
+                    "--build-arg",
+                    f"RUNTIME_IMAGE={images[target]}",
+                    "--tag",
+                    probe_image,
+                    str(root),
                 ],
                 root=root,
                 environment={
@@ -260,7 +400,10 @@ def extract_components(
                 },
             )
             _docker_run(
-                docker_path, probe_image, "/opt/component-probe", common_mounts,
+                docker_path,
+                probe_image,
+                "/opt/component-probe",
+                common_mounts,
                 ["/input.csv", "/output.csv", str(cycles), "decomposition"],
                 root=root,
             )
@@ -348,9 +491,11 @@ def validate_components(
             usecols=["row_id", "air_temperature_c"],
             dtype={"row_id": str},
         )
-        air = component[["cycle_ordinal", "row_id"]].merge(
-            workload, on="row_id", how="left", validate="many_to_one"
-        )["air_temperature_c"].to_numpy(dtype=float)
+        air = (
+            component[["cycle_ordinal", "row_id"]]
+            .merge(workload, on="row_id", how="left", validate="many_to_one")["air_temperature_c"]
+            .to_numpy(dtype=float)
+        )
         if reference_air is None:
             reference_air = air
         elif not np.array_equal(reference_air, air):
@@ -361,8 +506,7 @@ def validate_components(
         recomposed = (
             0.1 * air[components_ok]
             + 0.2 * component.loc[components_ok, "globe_value_c"].to_numpy(dtype=float)
-            + 0.7
-            * component.loc[components_ok, "natural_wet_bulb_value_c"].to_numpy(dtype=float)
+            + 0.7 * component.loc[components_ok, "natural_wet_bulb_value_c"].to_numpy(dtype=float)
         )
         recomposition_delta = np.abs(
             recomposed - component.loc[components_ok, "wbgt_value_c"].to_numpy(dtype=float)
@@ -375,9 +519,7 @@ def validate_components(
                 "target": target,
                 "rows": len(component),
                 "globe_ok": int(component["globe_status"].eq("ok").sum()),
-                "natural_wet_bulb_ok": int(
-                    component["natural_wet_bulb_status"].eq("ok").sum()
-                ),
+                "natural_wet_bulb_ok": int(component["natural_wet_bulb_status"].eq("ok").sum()),
                 "wbgt_ok": int(mutually_ok.sum()),
                 "maximum_probe_vs_recorded_wbgt_c": probe_max,
                 "maximum_component_recomposition_error_c": recomposition_max,
@@ -416,10 +558,7 @@ def derive_precomponents(campaign_path: Path, frames: dict[str, Any]) -> None:
         zenith = np.arccos(np.clip(cosine[usable], -1.0, 1.0))
         wick_projection[usable] = np.tan(zenith) / np.pi
         frame["globe_absorbed_shortwave_w_m2"] = (
-            0.5
-            * solar
-            * (1.0 - 0.05)
-            * (1.0 - direct + direct * globe_projection + surface_albedo)
+            0.5 * solar * (1.0 - 0.05) * (1.0 - direct + direct * globe_projection + surface_albedo)
         )
         wick_geometry = 0.25 * 0.007 / 0.0254
         frame["wick_absorbed_shortwave_w_m2"] = (

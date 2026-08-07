@@ -310,12 +310,12 @@ def validate_canonical_projection_maps(
 ) -> tuple[CanonicalProjectionMapRow, ...]:
     """Require canonical projections to preserve one ordered source identity."""
 
-    if set(paths) != set(TARGETS):
-        raise RunError("canonical projection map target set differs")
+    if not paths or not set(paths) <= set(TARGETS):
+        raise RunError("canonical projection map target set is invalid")
     canonical: tuple[CanonicalProjectionMapRow, ...] | None = None
-    for target in TARGETS:
+    for target, path in paths.items():
         try:
-            with paths[target].open(encoding="ascii", newline="") as stream:
+            with path.open(encoding="ascii", newline="") as stream:
                 reader = csv.DictReader(stream)
                 if reader.fieldnames != ["projected_row_id", "source_row_id"]:
                     raise RunError(f"canonical projection map header differs: {target}")
@@ -335,8 +335,8 @@ def validate_canonical_projection_maps(
 def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedProjectionMaps:
     """Require all six gridded projections to preserve one ordered source identity."""
 
-    if set(paths) != set(TARGETS):
-        raise RunError("gridded projection map target set differs")
+    if not paths or not set(paths) <= set(TARGETS):
+        raise RunError("gridded projection map target set is invalid")
     expected_header = [
         "projected_row_id",
         "source_row_id",
@@ -346,9 +346,9 @@ def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedP
     ]
     canonical: tuple[GriddedProjectionMapRow, ...] | None = None
     digests: dict[str, str] = {}
-    for target in TARGETS:
+    for target, path in paths.items():
         try:
-            with paths[target].open(encoding="ascii", newline="") as stream:
+            with path.open(encoding="ascii", newline="") as stream:
                 reader = csv.DictReader(stream)
                 if reader.fieldnames != expected_header:
                     raise RunError(f"gridded projection map header differs: {target}")
@@ -361,7 +361,7 @@ def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedP
             canonical = rows
         elif rows != canonical:
             raise RunError(f"gridded projection map identities differ: {target}")
-        digests[target] = _digest(paths[target])
+        digests[target] = _digest(path)
     assert canonical is not None
     return VerifiedGriddedProjectionMaps(canonical, digests)
 
@@ -369,8 +369,8 @@ def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedP
 def validate_projection_maps(paths: dict[str, Path]) -> VerifiedProjectionMaps:
     """Require all target maps to preserve one identical ordered source identity."""
 
-    if set(paths) != set(TARGETS):
-        raise RunError("realistic projection map target set differs")
+    if not paths or not set(paths) <= set(TARGETS):
+        raise RunError("realistic projection map target set is invalid")
     expected_header = [
         "projected_row_id",
         "source_row_id",
@@ -380,8 +380,7 @@ def validate_projection_maps(paths: dict[str, Path]) -> VerifiedProjectionMaps:
     ]
     canonical: tuple[ProjectionMapRow, ...] | None = None
     digests: dict[str, str] = {}
-    for target in TARGETS:
-        path = paths[target]
+    for target, path in paths.items():
         try:
             with path.open(encoding="ascii", newline="") as stream:
                 reader = csv.DictReader(stream)

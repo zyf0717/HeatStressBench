@@ -1,121 +1,78 @@
 # Architecture
 
-HeatStressBench is a small application, not an extensible runtime. Its supported
-interface is the `hsb` CLI and its versioned file formats. Python imports are
-internal and are not a supported v1 API.
-
-## Dependency boundary
-
-- `heatstressbench.framework` implements domain-neutral canonical JSON,
-  SHA-256 identities, atomic writes, resumable state, process timing, and Docker
-  command construction.
-- `heatstressbench.app` implements resource lookup, providers, projections,
-  target recipes, campaigns, workflows, reporting, and the CLI.
-
-Dependencies point from `app` to `framework`; tests prohibit the reverse.
-Definitions select explicit code paths and cannot register modules or plugins.
-Campaign execution, Parquet transport, ERA5, and NASA POWER each occupy a
-focused subpackage, and application imports use their canonical paths.
-
-## Runtime data flow
-
-1. `app/resources/index.json` resolves packaged IDs; `path:<definition.json>`
-   uses the same validator for a local definition.
-2. A provider writes a normalized dataset bundle with a manifest, digests, row
-   counts, classification, and transformation metadata.
-3. A target recipe prepares an image from one normalized upstream implementation
-   identity, a packaged adapter, and informational runtime documentation.
-4. A campaign requires a clean HeatStressBench source revision, validates the
-   dataset manifest, resolves all image tags to immutable IDs and execution
-   platforms, and copies configurations. Format v1 writes durable target
-   workloads and source maps; format v2 materializes bounded transient shards.
-5. Each adapter reads read-only `/input/workload.csv` and
-   `/input/run-config.json`, then writes `results.csv` and
-   `result-manifest.json` to `/output`.
-6. `campaign.json` checkpoints every target transition and becomes the terminal
-   manifest. Format-v1 results remain adapter CSV bundles; format-v2 adapter
-   output is validated and converted to durable Parquet. Separate workflows
-   consume direct paths to campaign or other result artifacts.
-
-Generator N and local CSV use the canonical WBGT schema and the generated
-configuration family. Their projection deterministically renumbers rows and
-normalizes the fixed pressure/direct-fraction controls. Generator N emits exact
-UTC-hour timestamps required by that configuration family. NASA POWER and ERA5
-use their existing source-specific projections.
-
-## Sharded ERA5 pipeline
-
-The format-v2 engine is provider-neutral; the ERA5 adapter owns NetCDF access,
-scientific transformation, rejection assignment, ordering, and target schemas.
-For each latitude-bounded shard it copies source arrays under a narrow,
-process-local NetCDF I/O lock. Monthly reads follow the files' latitude chunk
-alignment, select native-order land-cell coordinates before conversion, and
-avoid per-latitude decompression and full-longitude permutation. The adapter
-then vectorizes transformations and fixed-decimal formatting in bounded batches
-of at most 2,048 cells. Ambiguous half-even cases use the scalar Decimal oracle.
-Shared Arrow string arrays are projected into four physical read-only CSVs:
-legacy HeatStress, a modern file shared by HeatStressR, Liljegren C, and
-thermofeel, HeatStress.jl, and pywbgt. There is no canonical tabular shard
-between NetCDF and container input.
-
-Materialization and execution use separate bounds, both defaulting to one.
-ERA5 materialization uses spawned processes when its bound exceeds one;
-execution workers retain shard affinity and run the six containers sequentially.
-The coordinator keeps at most `materializers` in-flight or ready shards and at
-most `workers` executing shards. Thus live transient workspaces are bounded by
-their sum; unscheduled shards are descriptors only. Completed workloads remain
-part of the materialization bound until an execution slot opens.
-
-Each workload is closed, hashed, and made read-only before execution. A shard
-workspace survives until all six targets have consumed its shared files, then
-is removed. Durable state stores materialization and workload identities;
-validated adapter CSV results are converted to Zstandard Parquet. Resume can
-adopt identity-matching orphan results, and verification regenerates the four
-workloads once per shard to validate state and result coverage. Verification is
-shard-parallel only when explicitly bounded; each worker streams all six target
-results against one shared materialization before cleaning its workspace.
-
-## Persistent state
+HeatStressBench separates declarative selection, provider-specific data work,
+generic orchestration, and artifact verification.
 
 ```text
-.hsb/
-  acquired/              raw remote acquisitions
-  cache/                 project-configured tool caches
-  data/                  normalized dataset bundles
-  campaigns/<id>/        terminal or resumable campaign artifacts
-  runs/<run-id>/         durable generic workflow state and results
-  work/                  automatically cleaned transient target staging
+resource manifest
+    -> explicit handler registry
+    -> verified dataset adapter
+    -> logical shard plan
+    -> transient per-target CSV workloads
+    -> isolated target execution
+    -> adapter-selected result store
+       -> CSV for one shard
+       -> Parquet for multiple shards
 ```
 
-Dataset, result, workflow, and campaign metadata remain beside the artifacts
-they describe. There is no generic evidence database or pin namespace.
+## Manifest boundary
 
-## File-format invariants
+Packaged resources are indexed in `app/resources/index.json`. A reference is
+either a packaged ID or `path:<json>`. Each profile and workflow definition has
+an explicit `handler`; registries map that identifier to known Python functions.
+There is no module-name import, entry-point discovery, or executable content in
+manifests.
 
-Identity-bearing application JSON is canonical: key-sorted, compact,
-newline-terminated, and free of floating-point values. Scientific decimals are
-strings where exact representation matters. Artifact declarations use safe
-relative paths and SHA-256. Dataset and campaign verifiers reject undeclared,
-missing, escaping, duplicate, or symlinked executable artifacts as applicable.
+Manifest contracts are open-core: a handler validates the fields it consumes
+and ignores unknown fields. This allows research metadata to evolve without a
+format-version dispatcher. Declared artifacts remain strict about safe relative
+paths, regular files, and content digests.
 
-Campaign inventory is closed over every owned file except `campaign.json`
-itself. Source provenance contains the package version, exact Git commit, clean
-state, and resolution method without a repository path. Target recipe digests
-are supplemented by normalized package-version, Git-commit, or source-file
-SHA-256 identities. Image OS, architecture, and variant are executable campaign
-identity; host OS, hostname, filesystem paths, and permission bits are not.
+## Data and campaign flow
 
-Resume trusts recorded immutable image IDs and copied inputs, preserves
-successful targets, and retries pending, interrupted, or failed targets only
-after confirming the stored image ID and platform remain available. It never
-re-resolves a stored mutable tag.
+Data handlers own acquisition, bundle construction, and offline verification.
+Dataset adapters own dataset identity, optional date selection, shard planning,
+target workload materialization, and result-format selection.
 
-## Deliberate exclusions
+All datasets enter one campaign engine. Generator N, local CSV, NASA POWER,
+pilot ERA5, and decomposition expose one logical shard. Global/monthly ERA5
+exposes bounded date/cell shards. The engine owns copied configurations,
+per-shard state, bounded materialization and execution, retry, and verification.
 
-There is no general task graph, distributed scheduler, runtime plugin discovery,
-compatibility command layer, remote provenance service, recipe snapshot, OCI
-archive, dependency lock, publication bundle, certification state, or supported
-Python API. Campaigns do not build images or automatically run pairwise
-analyses. Format-v1 campaigns are serial; format-v2 concurrency is a bounded
-local pipeline. Recorded image IDs are local identities, not retrieval
-mechanisms or historical reconstruction guarantees.
+For each shard, one materialization produces all target workloads. A worker then
+runs selected targets in manifest order. State is checkpointed per
+`partition/ordinal/target`, so resume retries only incomplete units. Concurrent
+materialization is process-based only when the adapter declares it safe;
+otherwise bounded thread pools are used.
+
+## Result stores
+
+The adapter declares `result_format`:
+
+- `csv` preserves the adapter result bundle for a one-shard dataset;
+- `parquet` validates adapter CSV and converts it to durable Zstandard Parquet;
+- more than one planned shard with a non-Parquet store is rejected centrally.
+
+The CSV store has no PyArrow dependency. The Parquet store imports PyArrow
+lazily, so ordinary campaign use requires only Python. Analysis also uses the
+optional Arrow/Pandas stack.
+
+## Verification and audit
+
+Verification answers whether declared executable inputs and results are safe
+and internally consistent. It checks dataset identity, copied configuration
+digests, path containment, result schemas, row/cycle coverage, and checkpoint
+consistency. Additional manifest fields and unrelated files are ignored.
+
+`campaign audit` compares recorded research context with the current
+environment. Source revision/state, target recipe, upstream identity, and image
+platform differences are warnings. They are recorded for review but are not
+execution authorization. An incomplete unit still requires its recorded image
+ID to be locally available because execution cannot proceed without it.
+
+## Dependency direction
+
+`framework` does not import `app`. Application modules depend on framework
+primitives; provider adapters do not own campaign scheduling; result stores do
+not own dataset logic. Optional dependency imports remain inside the features
+that require them.

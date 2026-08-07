@@ -1,1 +1,1 @@
-{"format_version":1,"id":"consequence-analysis","inputs":["identities","left","right"],"workflow":"consequence-analysis"}
+{"format_version":1,"handler":"consequence-analysis","id":"consequence-analysis","inputs":["identities","left","right"]}

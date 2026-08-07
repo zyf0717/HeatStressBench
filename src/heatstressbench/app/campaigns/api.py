@@ -2,10 +2,45 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 
-from heatstressbench.app.campaigns.common import format_version
+from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.framework.records import read_object
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignHandler:
+    """One explicit campaign implementation selected by a manifest."""
+
+    id: str
+    module: ModuleType
+
+
+def _handlers() -> dict[str, CampaignHandler]:
+    from heatstressbench.app.campaigns import engine
+
+    return {
+        "campaign": CampaignHandler("campaign", engine),
+    }
+
+
+def _handler(handler_id: object) -> CampaignHandler:
+    handlers = _handlers()
+    if not isinstance(handler_id, str) or handler_id not in handlers:
+        raise CampaignError(f"unknown campaign handler: {handler_id}")
+    return handlers[handler_id]
+
+
+def _recorded_handler(root: Path) -> CampaignHandler:
+    try:
+        campaign = read_object(root.resolve() / "campaign.json")
+    except RecordError as error:
+        raise CampaignError(f"campaign manifest is invalid: {root}") from error
+    handler_id = campaign.get("handler")
+    return _handler(handler_id)
 
 
 def start(
@@ -24,53 +59,42 @@ def start(
     date_to: date | None = None,
     target_order: tuple[str, ...] | None = None,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns import v1, v2
-    from heatstressbench.app.data.sharded import adapter_for_manifest
-
-    if adapter_for_manifest(dataset.resolve() / "manifest.json") is not None:
-        return v2.start(
-            dataset,
-            output,
-            images,
-            cycles=cycles,
-            timeout=timeout,
-            maximum_rows_per_shard=(
-                v2.DEFAULT_MAXIMUM_ROWS_PER_SHARD
-                if maximum_rows_per_shard is None
-                else maximum_rows_per_shard
-            ),
-            maximum_workers=(
-                v2.DEFAULT_MAXIMUM_WORKERS if maximum_workers is None else maximum_workers
-            ),
-            maximum_materializers=(
-                v2.DEFAULT_MAXIMUM_MATERIALIZERS
-                if maximum_materializers is None
-                else maximum_materializers
-            ),
-            verification_workers=(
-                v2.DEFAULT_VERIFICATION_WORKERS
-                if verification_workers is None
-                else verification_workers
-            ),
-            diagnostics=diagnostics,
-            date_from=date_from,
-            date_to=date_to,
-            target_order=v1.TARGETS if target_order is None else target_order,
-        )
-    return v1.start(
+    try:
+        dataset_manifest = read_object(dataset.resolve() / "manifest.json")
+    except RecordError:
+        dataset_manifest = {}
+    handler_id = dataset_manifest.get("campaign_handler")
+    if handler_id is None:
+        handler_id = "campaign"
+    backend = _handler(handler_id).module
+    return backend.start(
         dataset,
         output,
         images,
         cycles=cycles,
         timeout=timeout,
-        maximum_rows_per_shard=maximum_rows_per_shard,
-        maximum_workers=maximum_workers,
-        maximum_materializers=maximum_materializers,
-        verification_workers=verification_workers,
+        maximum_rows_per_shard=(
+            backend.DEFAULT_MAXIMUM_ROWS_PER_SHARD
+            if maximum_rows_per_shard is None
+            else maximum_rows_per_shard
+        ),
+        maximum_workers=(
+            backend.DEFAULT_MAXIMUM_WORKERS if maximum_workers is None else maximum_workers
+        ),
+        maximum_materializers=(
+            backend.DEFAULT_MAXIMUM_MATERIALIZERS
+            if maximum_materializers is None
+            else maximum_materializers
+        ),
+        verification_workers=(
+            backend.DEFAULT_VERIFICATION_WORKERS
+            if verification_workers is None
+            else verification_workers
+        ),
         diagnostics=diagnostics,
         date_from=date_from,
         date_to=date_to,
-        target_order=target_order,
+        target_order=backend.TARGETS if target_order is None else target_order,
     )
 
 
@@ -80,19 +104,16 @@ def resume(
     dataset: Path | None = None,
     verification_workers: int | None = None,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns import v1, v2
-
-    if format_version(root) == 2:
-        return v2.resume(
-            root,
-            dataset=dataset,
-            verification_workers=(
-                v2.DEFAULT_VERIFICATION_WORKERS
-                if verification_workers is None
-                else verification_workers
-            ),
-        )
-    return v1.resume(root, dataset=dataset, verification_workers=verification_workers)
+    backend = _recorded_handler(root).module
+    return backend.resume(
+        root,
+        dataset=dataset,
+        verification_workers=(
+            backend.DEFAULT_VERIFICATION_WORKERS
+            if verification_workers is None
+            else verification_workers
+        ),
+    )
 
 
 def verify(
@@ -101,16 +122,13 @@ def verify(
     dataset: Path | None = None,
     verification_workers: int | None = None,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns import v1, v2
-
-    if format_version(root) == 2:
-        return v2.verify(
-            root,
-            dataset=dataset,
-            verification_workers=(
-                v2.DEFAULT_VERIFICATION_WORKERS
-                if verification_workers is None
-                else verification_workers
-            ),
-        )
-    return v1.verify(root, dataset=dataset, verification_workers=verification_workers)
+    backend = _recorded_handler(root).module
+    return backend.verify(
+        root,
+        dataset=dataset,
+        verification_workers=(
+            backend.DEFAULT_VERIFICATION_WORKERS
+            if verification_workers is None
+            else verification_workers
+        ),
+    )

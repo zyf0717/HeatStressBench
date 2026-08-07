@@ -8,16 +8,19 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import campaigns, provenance
+from heatstressbench.app.audit import audit_campaign
 from heatstressbench.app.campaigns.timeout import timeout_for_rows
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.local_csv import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
+from heatstressbench.app.data.sharded import adapter_for_manifest
+from heatstressbench.app.results import result_store
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
-from heatstressbench.errors import BundleError, CampaignError, ExecutionError
+from heatstressbench.errors import BundleError, CampaignError
 from heatstressbench.framework.execution import Measurement
-from heatstressbench.framework.records import canonical_json, sha256_file
+from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 SOURCE_IDENTITY = {
     "version": "1.0.0.dev0",
@@ -235,30 +238,22 @@ def test_source_identity_rejects_unavailable_git(monkeypatch) -> None:
         provenance.resolve_source_identity()
 
 
-@pytest.mark.parametrize(
-    ("identity", "message"),
-    [
-        ({**SOURCE_IDENTITY, "source_state": "dirty"}, "source tree is dirty"),
-        (None, "source revision is unavailable"),
-    ],
-)
-def test_campaign_creation_rejects_dirty_or_unknown_source_before_output(
-    tmp_path: Path, monkeypatch, identity: dict[str, str] | None, message: str
+def test_campaign_creation_records_unavailable_source_without_gating(
+    tmp_path: Path, monkeypatch
 ) -> None:
-    if identity is None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(
+        campaigns,
+        "resolve_source_identity",
+        lambda: (_ for _ in ()).throw(CampaignError("source unavailable")),
+    )
+    monkeypatch.setattr(campaigns, "run_process", _fake_process())
 
-        def resolve() -> dict[str, str]:
-            raise CampaignError("HeatStressBench source revision is unavailable")
-    else:
+    result = campaigns.start(dataset, tmp_path / "campaign", _images(), cycles=1, timeout=5)
 
-        def resolve() -> dict[str, str]:
-            return identity
-
-    monkeypatch.setattr(campaigns, "resolve_source_identity", resolve)
-    output = tmp_path / "campaign"
-    with pytest.raises(CampaignError, match=message):
-        campaigns._prepare_campaign(tmp_path / "missing", output, _images(), 1, 5)
-    assert not output.exists()
+    assert result["heatstressbench"]["source"] == "unavailable"  # type: ignore[index]
+    assert result["heatstressbench"]["source_state"] == "unknown"  # type: ignore[index]
 
 
 def test_image_mappings_are_exact_and_resolved_in_target_order() -> None:
@@ -293,7 +288,7 @@ def test_campaign_targets_are_canonical_and_images_match_selection() -> None:
             "platform": dict(PLATFORM),
         }
 
-    assert campaigns.resolve_targets(list(reversed(selected))) == selected
+    assert campaigns.resolve_targets(list(reversed(selected))) == tuple(reversed(selected))
     assert tuple(campaigns.resolve_images(values, resolver, targets=selected)) == selected
     with pytest.raises(CampaignError, match="every selected"):
         campaigns.resolve_images(values[:-1], resolver, targets=selected)
@@ -346,21 +341,22 @@ def test_bundle_resolver_rejects_unsupported_schema(tmp_path: Path) -> None:
         wbgt_bundle(root)
 
 
-@pytest.mark.parametrize("profile", ["generator-n", "local-csv", "nasa-power", "era5"])
-def test_all_bundle_profiles_generate_six_target_projections(
-    tmp_path: Path, monkeypatch, profile: str
-) -> None:
-    dataset = tmp_path / f"dataset-{profile}"
-    dataset.mkdir()
-    bundle = _synthetic_bundle(dataset, profile)
-    monkeypatch.setattr(campaigns, "wbgt_bundle", lambda path: bundle)
-    output = tmp_path / f"campaign-{profile}"
-    campaign = campaigns._prepare_campaign(dataset, output, _images(), 1, 5)
-    assert campaign["dataset"]["profile"] == profile  # type: ignore[index]
-    assert set((output / "workloads").glob("*.csv")) == {
-        output / "workloads" / f"{target}.csv" for target in TARGETS
-    }
-    assert len(list((output / "maps").glob("*.csv"))) == 6
+def test_non_era5_bundle_selects_single_shard_csv_results(tmp_path: Path) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+
+    adapter = adapter_for_manifest(dataset / "manifest.json")
+
+    assert adapter is not None
+    assert adapter.result_format == "csv"
+    assert len(adapter.execution_shards(adapter.verify_dataset(dataset), 1)) == 1
+
+
+def test_multiple_shards_require_parquet_results() -> None:
+    assert result_store("csv", shard_count=1).id == "csv"
+    assert result_store("parquet", shard_count=2).id == "parquet"
+    with pytest.raises(CampaignError, match="multi-shard campaigns require"):
+        result_store("csv", shard_count=2)
 
 
 @pytest.mark.parametrize(
@@ -373,13 +369,10 @@ def test_campaign_target_timeout_scales_by_row_count(row_count: int, expected: i
 
 def test_campaign_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    bundle = _synthetic_bundle(dataset, "generator-n")
-    monkeypatch.setattr(campaigns, "wbgt_bundle", lambda path: bundle)
+    generate_bundle(dataset)
+    monkeypatch.setattr(campaigns, "run_process", _fake_process())
 
-    campaign = campaigns._prepare_campaign(
-        dataset, tmp_path / "campaign", _images(), cycles=1, timeout=None
-    )
+    campaign = campaigns.start(dataset, tmp_path / "campaign", _images(), cycles=1, timeout=None)
 
     assert campaign["execution"]["timeout_seconds"] == 240  # type: ignore[index]
 
@@ -395,7 +388,8 @@ def test_campaign_success_resume_verify_and_closed_inventory(
     assert result["status"] == "succeeded"
     assert campaigns.resume(output)["status"] == "succeeded"
     assert campaigns.verify(output)["status"] == "succeeded"
-    assert len(result["artifacts"]) == 30
+    assert result["handler"] == "campaign"
+    assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["heatstressbench"] == SOURCE_IDENTITY
     assert all(record["upstream"] for record in result["targets"].values())  # type: ignore[union-attr]
     assert all(record["image"]["platform"] == PLATFORM for record in result["targets"].values())  # type: ignore[union-attr,index]
@@ -405,32 +399,37 @@ def test_campaign_success_resume_verify_and_closed_inventory(
         if isinstance(value, str)
     )
 
+    manifest = read_object(output / "campaign.json")
+    manifest["research_note"] = {"reviewed": False}
+    (output / "campaign.json").write_bytes(canonical_json(manifest))
+    state_path = output / "state" / "all" / "0001" / f"{TARGETS[0]}.json"
+    state = read_object(state_path)
+    state["research_note"] = "extension fields are advisory"
+    state_path.write_bytes(canonical_json(state))
+    assert campaigns.verify(output)["status"] == "succeeded"
+
     extra = output / "unowned.txt"
     extra.write_text("unexpected", encoding="ascii")
-    with pytest.raises(CampaignError, match="inventory"):
-        campaigns.verify(output)
+    assert campaigns.verify(output)["status"] == "succeeded"
     extra.unlink()
 
     link = output / "linked-results.csv"
-    symlink_or_skip(link, output / "results" / TARGETS[0] / "results.csv")
-    with pytest.raises(CampaignError, match="symlink"):
-        campaigns.verify(output)
+    symlink_or_skip(link, output / "results" / "all" / "0001" / TARGETS[0] / "results.csv")
+    assert campaigns.verify(output)["status"] == "succeeded"
     link.unlink()
 
-    results = output / "results" / TARGETS[0] / "results.csv"
+    results = output / "results" / "all" / "0001" / TARGETS[0] / "results.csv"
     original = results.read_bytes()
     results.chmod(0o644)
     results.write_bytes(original + b"tamper")
-    with pytest.raises(CampaignError, match="inventory"):
+    with pytest.raises(CampaignError, match="result"):
         campaigns.verify(output)
     results.write_bytes(original)
     results.chmod(0o444)
     assert campaigns.verify(output)["status"] == "succeeded"
 
 
-def test_decomposition_campaign_runs_once_per_target_serially(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_decomposition_campaign_runs_once_per_target_serially(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     calls: list[str] = []
@@ -444,12 +443,13 @@ def test_decomposition_campaign_runs_once_per_target_serially(
         timeout=5,
     )
 
-    assert result["format_version"] == 1
+    assert result["manifest_version"] == 1
     assert calls == list(TARGETS)
-    assert "scheduler" not in result
+    assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["profile"] == "decomposition-sweep"  # type: ignore[index]
     assert {
-        artifact["path"] for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
+        artifact["path"]
+        for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
     } == {"dataset/design-cases.csv", "dataset/design.json"}
 
 
@@ -462,24 +462,24 @@ def test_campaign_attempts_all_targets_then_resumes_only_failure(
     failures = {"heatstress-jl"}
     monkeypatch.setattr(campaigns, "run_process", _fake_process(failures, calls))
     output = tmp_path / "campaign"
-    with pytest.raises(CampaignError, match="heatstress-jl"):
+    with pytest.raises(CampaignError, match="failed execution units"):
         campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
     assert calls == list(TARGETS)
     partial = campaigns.verify(output)
     assert partial["status"] == "failed"
-    assert partial["targets"]["heatstress-jl"]["status"] == "failed"  # type: ignore[index]
+    failed_state = read_object(output / "state/all/0001/heatstress-jl.json")
+    assert failed_state["status"] == "failed"
 
     failures.clear()
     calls.clear()
     resumed = campaigns.resume(output)
     assert calls == ["heatstress-jl"]
     assert resumed["status"] == "succeeded"
-    assert len(resumed["targets"]["heatstress-jl"]["attempts"]) == 2  # type: ignore[index]
+    retried_state = read_object(output / "state/all/0001/heatstress-jl.json")
+    assert len(retried_state["attempts"]) == 2
 
 
-def test_resume_rejects_stale_source_before_execution_or_mutation(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_resume_allows_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     calls: list[str] = []
@@ -488,35 +488,35 @@ def test_resume_rejects_stale_source_before_execution_or_mutation(
     output = tmp_path / "campaign"
     with pytest.raises(CampaignError):
         campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
-    before = (output / "campaign.json").read_bytes()
+    failures.clear()
     calls.clear()
-    monkeypatch.setattr(
-        campaigns,
-        "resolve_source_identity",
-        lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
-    )
-    with pytest.raises(CampaignError, match="different HeatStressBench revision"):
-        campaigns.resume(output)
-    assert calls == []
-    assert (output / "campaign.json").read_bytes() == before
+
+    def current() -> dict[str, str]:
+        return {**SOURCE_IDENTITY, "git_commit": "d" * 40}
+
+    assert campaigns.resume(output)["status"] == "succeeded"
+    assert calls == ["heatstress-jl"]
+    codes = {item["code"] for item in audit_campaign(output, source_resolver=current)["findings"]}
+    assert "source-identity-differs" in codes
 
 
-def test_verify_rejects_stale_source(tmp_path: Path, monkeypatch) -> None:
+def test_verify_ignores_stale_source(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(campaigns, "run_process", _fake_process())
     output = tmp_path / "campaign"
     campaigns.start(dataset, output, _images(), cycles=1, timeout=5)
-    monkeypatch.setattr(
-        campaigns,
-        "resolve_source_identity",
-        lambda: {**SOURCE_IDENTITY, "git_commit": "e" * 40},
+    assert campaigns.verify(output)["status"] == "succeeded"
+    audit = audit_campaign(
+        output,
+        source_resolver=lambda: {**SOURCE_IDENTITY, "git_commit": "e" * 40},
     )
-    with pytest.raises(CampaignError, match="different HeatStressBench revision"):
-        campaigns.verify(output)
+    assert audit["findings"][0]["code"] == "source-identity-differs"  # type: ignore[index]
 
 
-def test_verify_rejects_changed_upstream_identity(tmp_path: Path, monkeypatch) -> None:
+def test_verify_ignores_changed_upstream_identity_but_audit_reports_it(
+    tmp_path: Path, monkeypatch
+) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(campaigns, "run_process", _fake_process())
@@ -530,14 +530,14 @@ def test_verify_rejects_changed_upstream_identity(tmp_path: Path, monkeypatch) -
             checked["upstream"] = {"kind": "package-version", "name": "pywbgt", "value": "9.9.9"}
         return checked
 
-    monkeypatch.setattr(campaigns, "check_target", changed)
-    with pytest.raises(CampaignError, match="target recipe differs: pywbgt"):
-        campaigns.verify(output)
+    assert campaigns.verify(output)["status"] == "succeeded"
+    findings = audit_campaign(output, target_checker=changed)["findings"]
+    assert any(item["code"] == "target-upstream-differs" for item in findings)  # type: ignore[index]
 
 
-@pytest.mark.parametrize("mode", ["absent", "platform"])
-def test_resume_rejects_unavailable_or_changed_image(
-    tmp_path: Path, monkeypatch, mode: str
+@pytest.mark.parametrize(("mode", "blocked"), [("absent", True), ("platform", False)])
+def test_resume_requires_image_availability_but_not_recorded_platform(
+    tmp_path: Path, monkeypatch, mode: str, blocked: bool
 ) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
@@ -549,7 +549,7 @@ def test_resume_rejects_unavailable_or_changed_image(
 
     def inspect(reference: str) -> dict[str, object]:
         if mode == "absent":
-            raise ExecutionError("missing")
+            raise campaigns.ExecutionError("missing")
         return {
             "reference": reference,
             "resolved_id": reference,
@@ -557,8 +557,12 @@ def test_resume_rejects_unavailable_or_changed_image(
         }
 
     monkeypatch.setattr(campaigns, "inspect_image", inspect)
-    with pytest.raises(CampaignError, match="different platform: heatstress-jl"):
-        campaigns.resume(output)
+    failures.clear()
+    if blocked:
+        with pytest.raises(CampaignError, match="unavailable"):
+            campaigns.resume(output)
+    else:
+        assert campaigns.resume(output)["status"] == "succeeded"
 
 
 def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
@@ -619,14 +623,5 @@ def test_campaign_result_identity_preserves_non_success_status(tmp_path: Path) -
         "target_id": "pywbgt",
     }
     (output / "result-manifest.json").write_bytes(canonical_json(manifest))
-    identity = campaigns._result_identity(
-        output,
-        workload,
-        "pywbgt",
-        {
-            "configuration": {"sha256": configuration_digest},
-            "image": {"resolved_id": "sha256:" + "a" * 64},
-        },
-        1,
-    )
+    identity = result_store("csv").verify(output, workload=workload, cycles=1)
     assert identity["statuses"] == {"non-convergent": 1}

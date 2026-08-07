@@ -6,15 +6,13 @@ receives only declared inputs.
 
 ## Target lifecycle
 
-`target show` returns a packaged recipe and digest. `target check` without
-execution arguments performs a static resource check.
+`target inspect` returns a packaged recipe, digest, and advisory resource
+warnings. `target build` prepares an image.
 
 ```sh
-uv run hsb target show thermofeel
-uv run hsb target check thermofeel
-uv run hsb target prepare thermofeel \
-  --variant generated \
-  --image hsb/thermofeel:generated
+uv run hsb target inspect thermofeel
+uv run hsb target build thermofeel hsb/thermofeel:generated \
+  --variant generated
 ```
 
 Preparation supports `generated`, `nasa-power`, and `era5` variants. R, Julia,
@@ -29,21 +27,19 @@ NASA POWER and ERA5 variants derive from a prepared base image supplied through
 ## Isolated invocation
 
 ```sh
-uv run hsb target check thermofeel \
-  --image hsb/thermofeel:generated \
-  --workload .hsb/data/generator-n/workload.csv \
-  --configuration generated-thermofeel \
+uv run hsb target run thermofeel hsb/thermofeel:generated \
+  .hsb/data/generator-n/workload.csv generated-thermofeel \
   --cycles 1 \
   --timeout 300
 ```
 
-The workload must already match the target input schema. `target check` executes
+The workload must already match the target input schema. `target run` executes
 only that target. Use `campaign start` for manifest-backed projection or sharded
 materialization and execution across all six targets.
 
 Before execution, image tags are resolved to immutable IDs and input files are
 copied to mode-`0444` staging paths under `--work-root` (default `.hsb/work`).
-Target checks remove that staging directory after success or failure.
+Target runs remove that staging directory after success or failure.
 Docker receives:
 
 - no network, a read-only root filesystem, dropped capabilities, and

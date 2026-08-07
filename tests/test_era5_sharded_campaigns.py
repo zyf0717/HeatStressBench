@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import campaigns
-from heatstressbench.app.campaigns import sharded as campaigns_sharded
+from heatstressbench.app.campaigns import engine as campaigns_sharded
 from heatstressbench.app.data.era5.sharded import (
     SCHEMA_ID,
     execution_shards,
@@ -318,7 +318,7 @@ def test_sharded_campaign_writes_parquet_and_preserves_v1_dispatch(
     assert default_result["scheduler"] == {
         "maximum_materializers": 1,
         "maximum_workers": 1,
-        "mode": "shard-affine-direct-csv-v2",
+        "mode": "shard-affine",
         "timings": "operational-only",
     }
     assert calls == list(TARGETS)

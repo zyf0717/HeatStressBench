@@ -31,9 +31,9 @@ local work products.
 Inspect the exact record rather than relying on this summary:
 
 ```sh
-uv run hsb target list
-uv run hsb target show heatstress-jl
-uv run hsb target check heatstress-jl
+uv run hsb catalog list targets
+uv run hsb catalog show targets heatstress-jl
+uv run hsb target inspect heatstress-jl
 ```
 
 ## Recipe contents
@@ -49,8 +49,9 @@ Each recipe records:
 Sibling resources provide adapter source, Dockerfiles, informational runtime
 records, capabilities, notices, and license annotations. Runtime interpreters,
 base images, compilers, and transitive dependencies resolve when the image is
-built; they are not target acceptance constraints. `target check` inventories
-these files and rejects missing resources or mutable upstream identities.
+built; they are not target acceptance constraints. `target inspect` inventories
+these files. Missing capability/runtime documents are warnings; missing
+executable resources or mutable upstream identities remain errors.
 
 ## Configuration is part of the comparison
 
@@ -90,17 +91,15 @@ diagnostics are never presented as direct target internals.
 Package target example:
 
 ```sh
-uv run hsb target prepare pywbgt \
-  --variant generated \
-  --image hsb/pywbgt:3.0.7-generated
+uv run hsb target build pywbgt hsb/pywbgt:3.0.7-generated \
+  --variant generated
 ```
 
 Julia package target example:
 
 ```sh
-uv run hsb target prepare heatstress-jl \
-  --variant generated \
-  --image hsb/heatstress-jl:0.3.2-generated
+uv run hsb target build heatstress-jl hsb/heatstress-jl:0.3.2-generated \
+  --variant generated
 ```
 
 The R, Julia, and Python targets use their ecosystem package installers.
@@ -119,13 +118,13 @@ Extra Docker build arguments use repeated `--build-arg NAME=VALUE` options.
 Runtime selections are informational; the resolved image ID is the authoritative
 identity of the built environment.
 
-Derived NASA POWER and ERA5 variants require `BASE_IMAGE`. Preparation verifies
-that image's target, predecessor variant, and upstream implementation label
+Derived NASA POWER and ERA5 variants require `BASE_IMAGE`. Preparation records
+warnings when that image's target, predecessor variant, or upstream label
 (package version or source revision). A derived NASA POWER image requires a
 `generated` base; an ERA5 image requires a `nasa-power` base. Self-contained
 variant Dockerfiles, including Liljegren C NASA POWER, do not require a base.
-No runtime or dependency version is checked; the resulting image ID identifies
-the resolved derivative.
+These compatibility findings do not gate the build. No runtime or dependency
+version is checked; the resulting image ID identifies the resolved derivative.
 
 `hsb campaign start` requires one prepared image per target and resolves every
 tag before creating campaign state. Docker inspection records the immutable ID

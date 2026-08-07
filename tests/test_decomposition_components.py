@@ -63,9 +63,7 @@ def test_exact_component_contributions_and_signed_summary() -> None:
     assert row["tg_contribution_c"] == pytest.approx(-0.4)
     assert row["tnwb_contribution_c"] == pytest.approx(0.7)
     assert row["composition_residual_c"] == pytest.approx(0)
-    aggregate = analysis.summary[
-        analysis.summary["design_tier"].eq("all-designed-cases")
-    ].iloc[0]
+    aggregate = analysis.summary[analysis.summary["design_tier"].eq("all-designed-cases")].iloc[0]
     assert aggregate["aggregate_kind"] == "engineering-design aggregate"
     assert aggregate["mutually_ok_rows"] == 2
     assert "percentage" not in " ".join(analysis.summary.columns)
@@ -75,17 +73,36 @@ def test_component_contribution_identity_violation_fails() -> None:
     broken = _frame(2.0, -1.0)
     broken.loc[0, "wbgt_value_c"] += 0.01
     with pytest.raises(CampaignError, match="component identity differs"):
-        analyze_component_contributions(
-            {"target-a": _frame(), "target-b": broken}, _design()
-        )
+        analyze_component_contributions({"target-a": _frame(), "target-b": broken}, _design())
 
 
 def test_design_tier_precedence_is_exclusive_and_zero_strata_are_retained() -> None:
     design = pd.DataFrame(
         [
-            {"case_id": "c1", "row_id": "row-1", "kind": "baseline", "tier_a": "", "tier_b": "", "mechanism": "reference"},
-            {"case_id": "c2", "row_id": "row-1", "kind": "main", "tier_a": "implementation-boundary", "tier_b": "", "mechanism": "wind-processing"},
-            {"case_id": "c3", "row_id": "row-2", "kind": "boundary", "tier_a": "physical-stress", "tier_b": "", "mechanism": "solver-domain"},
+            {
+                "case_id": "c1",
+                "row_id": "row-1",
+                "kind": "baseline",
+                "tier_a": "",
+                "tier_b": "",
+                "mechanism": "reference",
+            },
+            {
+                "case_id": "c2",
+                "row_id": "row-1",
+                "kind": "main",
+                "tier_a": "implementation-boundary",
+                "tier_b": "",
+                "mechanism": "wind-processing",
+            },
+            {
+                "case_id": "c3",
+                "row_id": "row-2",
+                "kind": "boundary",
+                "tier_a": "physical-stress",
+                "tier_b": "",
+                "mechanism": "solver-domain",
+            },
         ]
     )
     metadata = design_row_metadata(design, pd)
@@ -102,9 +119,12 @@ def test_design_tier_precedence_is_exclusive_and_zero_strata_are_retained() -> N
         "solver-pathology",
         "all-designed-cases",
     ]
-    assert analysis.summary.loc[
-        analysis.summary["design_tier"].eq("physical-stress"), "mutually_ok_rows"
-    ].item() == 0
+    assert (
+        analysis.summary.loc[
+            analysis.summary["design_tier"].eq("physical-stress"), "mutually_ok_rows"
+        ].item()
+        == 0
+    )
 
 
 @pytest.mark.parametrize("defect", ["duplicate", "status", "missing"])

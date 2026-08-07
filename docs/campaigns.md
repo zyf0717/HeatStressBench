@@ -1,14 +1,77 @@
 # Campaigns
 
-A campaign projects one verified dataset across packaged targets and executes
-each selected target once per requested cycle count. It accepts Generator N,
-local CSV, NASA POWER, and ERA5 bundles by inspecting `manifest.json`. Format-v1
-campaigns use all six targets; format-v2 sharded campaigns may select a nonempty
-subset with repeatable `--target` options.
+A campaign executes one verified dataset through a nonempty ordered target set.
+Every supported dataset uses the same manifest-driven engine and durable layout.
+
+## Lifecycle
+
+The complete path includes dataset and image preparation before campaign
+creation, then separates integrity verification from advisory environment
+auditing:
+
+```mermaid
+flowchart TD
+    subgraph setup[Pre-campaign setup]
+        catalog["Select profile, target, and configuration manifests<br/>hsb catalog list / show"]
+        remote{"Does the profile require remote data?"}
+        acquire["Acquire source responses<br/>hsb data acquire"]
+        build_data["Build normalized dataset bundle<br/>hsb data build"]
+        verify_data["Verify dataset bundle offline<br/>hsb data verify"]
+        inspect_target["Inspect target recipes and warnings<br/>hsb target inspect"]
+        build_image["Build each target image<br/>hsb target build"]
+        image_ids["Immutable Docker image IDs"]
+
+        catalog --> remote
+        remote -- Yes --> acquire --> build_data
+        remote -- No --> build_data
+        build_data --> verify_data
+        catalog --> inspect_target --> build_image --> image_ids
+    end
+
+    verify_data --> start
+    image_ids --> start
+
+    subgraph campaign[Campaign start and execution]
+        start["Resolve selected images and start campaign<br/>hsb campaign start"]
+        select_adapter["Dataset manifest selects an explicit adapter"]
+        plan["Reverify dataset and plan logical shards"]
+        shard_count{"Multi-shard adapter?"}
+        csv["CSV result store"]
+        parquet["Parquet result store<br/>PyArrow loaded lazily"]
+        initialize["Copy configurations; record shard plan,<br/>image identities, and advisory provenance"]
+        materialize["Materialize transient per-target CSV workloads"]
+        execute["Execute selected targets in recorded order<br/>with bounded shard concurrency"]
+        persist["Validate and persist target result"]
+        checkpoint["Checkpoint partition / shard / target state"]
+        remaining{"Execution units remaining?"}
+        complete{"All units succeeded?"}
+        succeeded["Campaign status: succeeded"]
+        failed["Campaign status: failed"]
+
+        start --> select_adapter --> plan --> shard_count
+        shard_count -- No --> csv --> initialize
+        shard_count -- Yes --> parquet --> initialize
+        initialize --> materialize --> execute --> persist --> checkpoint --> remaining
+        remaining -- Yes --> materialize
+        remaining -- No --> complete
+        complete -- Yes --> succeeded
+        complete -- No --> failed
+    end
+
+    failed --> resume["Retry only incomplete units<br/>hsb campaign resume"]
+    resume --> materialize
+    succeeded --> verify["Rematerialize and verify declared integrity<br/>hsb campaign verify"]
+    failed --> verify
+    succeeded --> audit["Compare current provenance, recipes, and platforms<br/>hsb campaign audit"]
+    failed --> audit
+    succeeded --> analyze["Produce derived comparison reports<br/>hsb campaign analyze"]
+```
 
 ## Start
 
-Supply exactly one image mapping for every packaged target:
+Provide one image for each selected target. Without `--target`, all packaged
+targets run in their packaged order. Repeated `--target` values define an
+explicit execution order.
 
 ```sh
 uv run hsb campaign start .hsb/data/generator-n .hsb/campaigns/generator-n \
@@ -20,105 +83,68 @@ uv run hsb campaign start .hsb/data/generator-n .hsb/campaigns/generator-n \
   --image pywbgt=hsb/pywbgt:generated
 ```
 
-For a sharded campaign, each explicit `--target` requires one matching image;
-the manifest records the selected targets in canonical order. Omitting
-`--target` preserves the six-target default.
+Image references resolve to immutable Docker IDs before campaign creation. The
+manifest records the requested reference, resolved ID, platform, configuration
+digest, target recipe digest, normalized upstream identity, dataset identity,
+shard plan, scheduler limits, timestamps, and informational source provenance.
+Unknown or dirty source provenance is recorded rather than rejected.
 
-Every reference is resolved to Docker's immutable `sha256:` image ID before the
-exclusive output directory is created. The Docker inspection also records the
-image OS, architecture, and optional variant. The campaign definition therefore
-distinguishes, for example, `linux/amd64` from `linux/arm64`, regardless of the
-host operating system or architecture. Targets run sequentially in fixed order;
-a failure does not prevent later targets from being attempted. Any failed target
-makes the command exit nonzero after the terminal failed manifest is written.
-
-Campaign creation also requires a known, clean HeatStressBench Git revision.
-CI or an exported source tree can provide equivalent metadata with
-`HEATSTRESSBENCH_GIT_COMMIT` and `HEATSTRESSBENCH_SOURCE_STATE`; otherwise the
-current Git checkout is inspected. Absolute repository paths are not recorded.
-
-## Format-v1 layout and manifest
+## Unified layout
 
 ```text
 campaign.json
 configurations/<target>.json
-workloads/<target>.csv
-maps/<target>.csv
-results/<target>/result-manifest.json
-results/<target>/results.csv
-results/<target>/diagnostics.csv       # only when emitted
+state/<partition>/<ordinal>/<target>.json
+results/<partition>/<ordinal>/<target>/result-manifest.json
+results/<partition>/<ordinal>/<target>/results.csv       # one shard
+results/<partition>/<ordinal>/<target>/results.parquet   # multiple shards
+dataset/...                                               # optional analysis inputs
 ```
 
-`campaign.json` records the HeatStressBench version and commit, the dataset
-manifest and executable artifact identity, target recipe digests and normalized
-upstream identities, requested references and resolved image IDs/platforms,
-projection and configuration identities, cycles, timeout, target order,
-attempts, timing and cleanup results, failures, validated result identities,
-timestamps, aggregate status, and a closed file inventory. The recorded
-HeatStressBench commit pins the adapters, projections, validation, campaign
-logic, and analyses used by that campaign. The manifest is atomically replaced
-at each state transition and is excluded from its own inventory.
+Ordinary datasets use partition `all`, ordinal `0001`, and CSV. ERA5 datasets
+that plan multiple shards use date partitions and Parquet. The engine enforces
+the multi-shard Parquet rule; adapters cannot accidentally create a large tree
+of durable CSV result shards.
 
-Generator N and local CSV source rows are deterministically mapped to
-`wbgt-row-NNNNNNNN`; pressure and direct fraction are explicitly normalized to
-the generated configurations' fixed `1010 hPa` and `0.8` controls. NASA and ERA5
-retain their source-specific mappings. All six maps must identify the same
-ordered source rows.
+Projected target workloads and row maps are transient. Verification
+rematerializes them from the referenced dataset and checks their identity
+against checkpoint records.
 
-## Resume and verify
+## Resume, verify, and audit
 
 ```sh
 uv run hsb campaign resume .hsb/campaigns/generator-n
 uv run hsb campaign verify .hsb/campaigns/generator-n
+uv run hsb campaign audit .hsb/campaigns/generator-n
 ```
 
-Resume reuses copied configurations, workloads, maps, and recorded image IDs;
-it never resolves the original mutable tags again. Before retrying a target, it
-inspects the stored ID and requires the recorded OS, architecture, and variant.
-It preserves successful targets and retries failed, pending, or interrupted
-ones. Resuming a successful campaign is a verified no-op.
+Resume preserves successful units and retries failed or interrupted units using
+the recorded immutable image ID. A required image must be locally available.
+Source revision, recipe, upstream, or recorded-platform drift does not block the
+retry; use `campaign audit` to surface those differences.
 
-Resume and verify both require the currently running HeatStressBench version and
-clean Git commit to match the manifest. Historical use therefore requires
-checking out the recorded HeatStressBench revision and making every recorded
-image ID available locally. Image IDs identify the actual local execution
-environment, but do not make an image retrievable or guarantee historical
-reconstruction.
+Verify accepts successful and terminal partial campaigns. It does not inspect
+Docker. It validates:
 
-Verify accepts successful and partial failed terminal campaigns. It validates
-the closed inventory, target/configuration/recipe/upstream relationships,
-projection digests and cross-target maps, cycles, result transport, and any
-image ID emitted by an adapter. Explicit non-success result statuses are valid
-campaign output and remain available to comparison workflows; process,
-identity, and transport failures make the target attempt fail. Verification
-does not inspect or execute Docker.
+- the referenced dataset and recorded dataset identity;
+- safe declared paths and copied configuration digests;
+- deterministic rematerialized workload identities;
+- checkpoint attempt and projection structure;
+- target, configuration, image, cycle, row, status, and result digests;
+- aggregate status derived from target/shard states.
 
-## Sharded campaigns
+Manifest extensions and unrelated files are not execution gates.
 
-Campaign format version 2 is provider-neutral: a registered dataset adapter
-verifies the immutable source, plans bounded shards, materializes transient
-container-ready target workloads, and records their exact identities.
-Source-specific partitioning remains in the adapter; execution,
-checkpoint/resume, and result Parquet persistence do not depend on NetCDF or
-ERA5.
+## Global ERA5
 
-The decomposition sweep uses the normal format-v1 campaign path: its complete
-8,217-row v2 workload runs once for each target, serially in canonical target
-order. It does not use the shard scheduler or accept `--max-rows-per-shard`,
-`--workers`, date selection, or target diagnostics.
-
-Unless `--timeout` is provided, each target process receives 240 seconds for
-every 100,000 input rows or part thereof. Sharded campaigns derive the default
-from the largest planned shard; an explicit timeout remains a fixed override.
-
-Global ERA5 can execute directly over the lightweight monthly-source dataset.
-Install the ERA5 extra. The default shard bound is 1,055,544 rows:
+Global ERA5 needs the `era5` extra and uses Parquet because its adapter plans
+multiple bounded shards.
 
 ```sh
 uv run --extra era5 hsb campaign start .hsb/data/era5-global-2025 \
   .hsb/campaigns/era5-2025 \
-  --materializers 2 --workers 4 --verification-workers 4 \
   --date-from 2025-01-01 --date-to 2025-12-31 \
+  --materializers 2 --workers 4 --verification-workers 4 \
   --image heatstress=hsb/heatstress:era5 \
   --image heatstress-r=hsb/heatstress-r:era5 \
   --image heatstress-jl=hsb/heatstress-jl:era5 \
@@ -127,173 +153,32 @@ uv run --extra era5 hsb campaign start .hsb/data/era5-global-2025 \
   --image pywbgt=hsb/pywbgt:era5
 ```
 
-`--date-from` and `--date-to` select an inclusive UTC date range and must be
-provided together. The selection is recorded in the campaign and reapplied by
-resume and verification; it does not rewrite or copy source NetCDF files.
+`--date-from` and `--date-to` are inclusive and must be supplied together.
+`--max-rows-per-shard` bounds candidate rows. `--materializers` and `--workers`
+bound their respective pools; the defaults are one. `--verification-workers`
+bounds rematerialization during verification. An explicit `--timeout` applies
+per target unit; otherwise timeout scales by projected rows.
 
-The bound must be at least 24; all 24 hours for one land cell remain together.
-Concurrency applies only to format-v2 sharded comparison campaigns.
-Materialization and execution each default to one. `--materializers` bounds
-vectorized NetCDF transformation and direct CSV serialization;
-`--workers` bounds concurrently executing shard workspaces. A `1/1`
-configuration still pipelines: while one shard executes, at most one later
-shard may be materialized and wait for the execution slot.
-
-Each accepted ERA5 row is written to four physical read-only workloads:
-
-- legacy HeatStress;
-- one modern workload shared by HeatStressR, Liljegren C, and thermofeel;
-- HeatStress.jl with diffuse radiation;
-- pywbgt with the source interval start.
-
-Each execution worker retains shard affinity and runs all six targets
-sequentially in recorded order; one target failure does not skip the remaining
-targets for that shard. ERA5 uses spawned processes when `--materializers`
-exceeds one, allowing transformation and CSV formatting to use multiple CPU
-cores without sharing NetCDF handles. Each materializer opens its own source
-view; NetCDF reads are copied under a narrow process-local I/O lock, while
-transformation and serialization occur outside it.
-
-Backpressure counts both in-flight and completed-but-waiting materializations.
-At most `materializers + workers` shard workspaces can therefore exist, even
-when the remaining shard plan is large. No new materialization is submitted
-until a completed workload is handed to a free execution worker. Partial files
-are removed on materialization failure, and the complete transient workspace is
-removed after all six targets finish or execution is interrupted.
-
-Both bounds are recorded in the campaign manifest and reused by resume.
-Container durations from concurrent campaigns are operational metadata only;
-they are not performance benchmark evidence. Performance runs, target checks,
-and non-sharded campaigns do not use this scheduler.
-
-HeatStress.jl diagnostics are disabled by default because their per-row artifact
-is large. Pass `--diagnostics` to execute its diagnostic API and retain
-`diagnostics.parquet`; the choice is recorded in the campaign execution
-definition. Shards are ordered by UTC day and row-major land-cell position. No
-canonical CSV or Parquet shard is written. The four target CSV workloads are
-transient; adapter CSV output is validated and converted with pinned PyArrow
-into authoritative Zstandard Parquet:
-
-For monthly ERA5 sources, row-major position is evaluated after the source
-`[0, 360)` longitude columns have been logically rotated into canonical
-ascending `[-180, 180)` order. The same permutation is applied to the land mask
-and all meteorological variables before rows are generated.
-
-```text
-state/YYYY-MM-DD/NNNN/<target>.json
-results/YYYY-MM-DD/NNNN/<target>/adapter-result-manifest.json
-results/YYYY-MM-DD/NNNN/<target>/result-manifest.json
-results/YYYY-MM-DD/NNNN/<target>/results.parquet
-results/YYYY-MM-DD/NNNN/<target>/diagnostics.parquet  # when emitted
-```
-
-`results.parquet` contains non-null `uint32 cycle_ordinal`, UTF-8 `row_id`,
-`uint32 row_ordinal`, dictionary-encoded UTF-8 `status`, and nullable `float64`
-`value_c`. The source ERA5 row identity is retained across every target. Shard
-states checkpoint independently, so resume retries only failed, missing, or
-interrupted target/shard units. Projection state records accepted/rejected row
-coverage, rejection counts, ordered row-ID digest, materialization digest, and
-the executable workload digest. Verification rematerializes the four workloads
-once per shard and checks these identities and durable result coverage before
-removing its temporary workspace. Validation defaults to one shard at a time;
-`--verification-workers` explicitly bounds concurrent shard validation for
-start, resume, and verify. Each validation worker owns one temporary shard
-workspace and validates its six targets serially.
-
-Format-v2 verification requires the referenced dataset. If the shared dataset
-has moved without changing identity, provide its new location:
+If the immutable source moved, rebind it without changing the manifest:
 
 ```sh
-uv run --extra era5 hsb campaign resume .hsb/campaigns/era5-2025 \
-  --dataset /new/path/to/era5-global-2025 --verification-workers 4
 uv run --extra era5 hsb campaign verify .hsb/campaigns/era5-2025 \
-  --dataset /new/path/to/era5-global-2025 --verification-workers 4
+  --dataset /new/path/to/era5-global-2025
 ```
 
-## Exploratory comparative analysis
+HeatStress.jl diagnostics are off by default. `--diagnostics` retains them in
+the selected result format.
 
-Successful format-v2 campaigns and normal format-v1 decomposition campaigns can
-be streamed into all-pairs CSV summaries and a Markdown report without reopening
-the source dataset:
+## Analysis
+
+Successful CSV or Parquet campaigns can be streamed into pairwise CSV tables
+and a Markdown report:
 
 ```sh
-uv run --extra analysis hsb campaign analyze .hsb/campaigns/era5-2025
+uv run --extra analysis hsb campaign analyze .hsb/campaigns/generator-n
 ```
 
-The default output is `.hsb/analyses/<campaign-name>`, outside the campaign's
-strict verified inventory. Use `--output PATH` to select another location and
-`--overwrite` to replace an existing derived analysis. Each unordered target
-pair is reported once; signed differences are target A minus target B. Numerical
-metrics use only rows where both targets returned `ok`, while separate normalized
-tables retain every status combination. The ten largest successful discrepancies
-per pair are retained; no full row-level comparison is written.
-
-For compatibility, a decomposition campaign passed to `campaign analyze`
-additionally writes whole-WBGT main-effect,
-two-factor interaction, status-effect, effective-input, and contrast-envelope
-tables. Effects are signed target-A-minus-target-B contrasts relative to one
-declared anchor. Envelopes are unweighted descriptive summaries, not global
-factor-importance or correctness estimates.
-
-For the complete hierarchical Tg/Tnwb analysis, run the target-native component
-probes against the exact recorded images:
-
-```sh
-uv run --extra analysis hsb campaign analyze-decomposition \
-  .hsb/campaigns/decomposition-v2
-```
-
-The default output is
-`.hsb/analyses/<campaign-name>/decomposition-analysis`. It validates probe WBGT
-against the authoritative campaign outputs, verifies exact
-`0.2*ΔTg + 0.7*ΔTnwb` composition, analyzes Tg/Tnwb-specific declared
-interactions, stratifies exact component contributions by engineering tier, and
-retains identity-aware status pathologies. `--docker`, `--output`, and
-`--overwrite` control the local Docker executable and derived output only;
-campaign artifacts remain immutable.
-
-The same implementation can be imported from a notebook running in any Python
-environment that has HeatStressBench's `analysis` extra available:
-
-```python
-from pathlib import Path
-
-from heatstressbench.app.campaigns.analysis import (
-    analyze_campaign,
-    default_analysis_output,
-    write_campaign_analysis,
-)
-
-campaign = Path(".hsb/campaigns/era5-2025")
-analysis = analyze_campaign(campaign)
-
-display(analysis.frames["campaign_summary"])
-display(analysis.frames["target_summary"])
-display(analysis.frames["pairwise_summary"])
-display(analysis.frames["pairwise_status_counts"])
-display(analysis.frames["pairwise_outliers"])
-
-write_campaign_analysis(
-    analysis,
-    default_analysis_output(campaign),
-    overwrite=False,
-)
-```
-
-Notebook servers and kernels are intentionally not project dependencies.
-
-The hierarchical API is also notebook-importable:
-
-```python
-from heatstressbench.app.wbgt.decomposition import (
-    analyze_decomposition,
-    default_decomposition_output,
-    write_decomposition_analysis,
-)
-
-analysis = analyze_decomposition(campaign)
-write_decomposition_analysis(
-    analysis,
-    default_decomposition_output(campaign),
-)
-```
+The default output is `.hsb/analyses/<campaign-name>`, outside the campaign.
+Use `--output` to select a location and `--overwrite` to replace derived output.
+Decomposition campaigns additionally emit factor and interaction tables from
+their copied design artifacts.

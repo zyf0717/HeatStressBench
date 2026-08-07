@@ -203,9 +203,7 @@ def _mechanism_summary(
                         if forcing_metric in precomponents
                         else None
                     ),
-                    "maximum_absolute_component_contrast_c": (
-                        envelope.maximum_absolute_effect_c
-                    ),
+                    "maximum_absolute_component_contrast_c": (envelope.maximum_absolute_effect_c),
                     "component_wbgt_weight": weight,
                     "pair_mean_absolute_weighted_contribution_c": weighted,
                 }
@@ -235,9 +233,7 @@ def _ranked_findings(analysis: MetricContrastAnalysis, pd: Any) -> Any:
             identity = dict(zip(group_columns, keys, strict=True))
             statuses = analysis.status_effects
             if not statuses.empty:
-                mask = statuses["kind"].eq(
-                    "interaction" if has_factor_b else "main"
-                )
+                mask = statuses["kind"].eq("interaction" if has_factor_b else "main")
                 for column, value in identity.items():
                     mask &= statuses[column].eq(value)
                 status_count = int(mask.sum())
@@ -269,21 +265,25 @@ def _ranked_findings(analysis: MetricContrastAnalysis, pd: Any) -> Any:
                 "status_count",
             )
         )
-    return pd.DataFrame(rows).sort_values(
-        [
-            "maximum_absolute_effect_c",
-            "rms_effect_c",
-            "target_a",
-            "target_b",
-            "mechanism",
-            "anchor_id",
-            "factor_a",
-            "factor_b",
-            "contrast_type",
-        ],
-        ascending=[False, False, True, True, True, True, True, True, True],
-        kind="stable",
-    ).reset_index(drop=True)
+    return (
+        pd.DataFrame(rows)
+        .sort_values(
+            [
+                "maximum_absolute_effect_c",
+                "rms_effect_c",
+                "target_a",
+                "target_b",
+                "mechanism",
+                "anchor_id",
+                "factor_a",
+                "factor_b",
+                "contrast_type",
+            ],
+            ascending=[False, False, True, True, True, True, True, True, True],
+            kind="stable",
+        )
+        .reset_index(drop=True)
+    )
 
 
 def _status_pathologies(
@@ -306,24 +306,22 @@ def _status_pathologies(
                 mechanisms = str(design["mechanisms"]).split(";")
                 rows.extend(
                     {
-                    "record_type": "target-component",
-                    "target": target,
-                    "target_a": "",
-                    "target_b": "",
-                    "cycle_ordinal": int(record.cycle_ordinal),
-                    "row_id": str(record.row_id),
-                    "component": component,
-                    "status": str(getattr(record, status_column)),
-                    "case_ids": str(design["case_ids"]),
-                    "mechanism": mechanism,
-                    "design_tier": str(design["design_tier"]),
-                    "required_statuses": "",
-                }
+                        "record_type": "target-component",
+                        "target": target,
+                        "target_a": "",
+                        "target_b": "",
+                        "cycle_ordinal": int(record.cycle_ordinal),
+                        "row_id": str(record.row_id),
+                        "component": component,
+                        "status": str(getattr(record, status_column)),
+                        "case_ids": str(design["case_ids"]),
+                        "mechanism": mechanism,
+                        "design_tier": str(design["design_tier"]),
+                        "required_statuses": "",
+                    }
                     for mechanism in mechanisms
                 )
-        margin = pd.to_numeric(
-            frame["wet_bulb_pressure_margin_hpa"], errors="coerce"
-        )
+        margin = pd.to_numeric(frame["wet_bulb_pressure_margin_hpa"], errors="coerce")
         for record in frame[margin.notna() & margin.le(0)].itertuples(index=False):
             design = metadata.loc[str(record.row_id)]
             rows.append(
@@ -390,9 +388,7 @@ def _status_pathologies(
                 "target_component_pathology_records": len(
                     target_records.drop_duplicates(target_identity)
                 ),
-                "pairwise_unavailable_rows": len(
-                    pair_records.drop_duplicates(pair_identity)
-                ),
+                "pairwise_unavailable_rows": len(pair_records.drop_duplicates(pair_identity)),
             }
         ]
     )
@@ -417,9 +413,7 @@ def _status_pathologies(
                 "target_component_pathology_records": len(
                     target_group.drop_duplicates(target_identity)
                 ),
-                "pairwise_unavailable_rows": len(
-                    pair_group.drop_duplicates(pair_identity)
-                ),
+                "pairwise_unavailable_rows": len(pair_group.drop_duplicates(pair_identity)),
             }
         )
     return detail, summary, pd.DataFrame(breakdown_rows)
@@ -435,9 +429,7 @@ def analyze_mechanisms(
     pd = _dependencies()
     try:
         design = read_object(campaign_path / "dataset" / "design.json")
-        cases = pd.read_csv(
-            campaign_path / "dataset" / "design-cases.csv", dtype=str
-        ).fillna("")
+        cases = pd.read_csv(campaign_path / "dataset" / "design-cases.csv", dtype=str).fillna("")
     except Exception as error:
         raise CampaignError("decomposition design metadata is unavailable") from error
     policies = design.get("target_policies")

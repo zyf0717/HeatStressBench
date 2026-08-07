@@ -135,12 +135,15 @@ def _campaign(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "cycles": cycles,
                     "date_range": {"end": "2025-01-01", "start": "2025-01-01"},
                     "maximum_rows_per_shard": 10,
+                    "result_format": "parquet",
                     "shard_order": shards,
                     "target_order": list(TARGETS),
                 },
                 "exploratory": True,
-                "format_version": 2,
+                "handler": "campaign",
                 "id": "campaign-test",
+                "manifest_type": "campaign",
+                "manifest_version": 1,
                 "scheduler": {"maximum_workers": 2, "timings": "operational-only"},
                 "status": "succeeded",
             }
@@ -252,7 +255,7 @@ def test_analysis_writes_stable_csv_markdown_and_cli_output(tmp_path: Path, caps
     assert payload["result"]["output"] == str(cli_output.resolve())
 
 
-@pytest.mark.parametrize("defect", ["identity", "status-value", "running", "format-v1"])
+@pytest.mark.parametrize("defect", ["identity", "status-value", "running", "handler"])
 def test_analysis_rejects_invalid_campaign_results(tmp_path: Path, defect: str) -> None:
     root = _campaign(tmp_path)
     if defect in {"identity", "status-value"}:
@@ -269,7 +272,7 @@ def test_analysis_rejects_invalid_campaign_results(tmp_path: Path, defect: str) 
         if defect == "running":
             campaign["status"] = "running"
         else:
-            campaign["format_version"] = 1
+            campaign["handler"] = "unknown"
         (root / "campaign.json").write_bytes(canonical_json(campaign))
     with pytest.raises(CampaignError):
         analyze_campaign(root)
@@ -333,11 +336,10 @@ def test_analysis_output_failure_leaves_no_partial_directory(tmp_path: Path, mon
 def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Path) -> None:
     root = tmp_path / ".hsb" / "campaigns" / "decomposition"
     for target in TARGETS:
-        directory = root / "results" / target
+        directory = root / "results" / "all" / "0001" / target
         directory.mkdir(parents=True, exist_ok=True)
         content = "cycle_ordinal,row_id,row_ordinal,status,value_c\n" + "".join(
-            f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]}\n"
-            for index in range(4)
+            f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]}\n" for index in range(4)
         )
         (directory / "results.csv").write_text(content, encoding="ascii", newline="\n")
         (directory / "result-manifest.json").write_bytes(
@@ -348,6 +350,11 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                     "target_id": target,
                 }
             )
+        )
+        state = root / "state" / "all" / "0001" / f"{target}.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_bytes(
+            canonical_json({"attempts": [{"measurement": {"duration_ns": 1_000_000_000}}]})
         )
     dataset = root / "dataset"
     dataset.mkdir()
@@ -381,17 +388,27 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "completed_at_utc": "2025-01-01T00:10:00Z",
                 "created_at_utc": "2025-01-01T00:00:00Z",
                 "dataset": {"accepted_rows": 4, "profile": "decomposition-sweep"},
-                "execution": {"cycles": 1, "target_order": list(TARGETS)},
-                "exploratory": True,
-                "format_version": 1,
-                "id": "campaign-decomposition-test",
-                "status": "succeeded",
-                "targets": {
-                    target: {
-                        "attempts": [{"measurement": {"duration_ns": 1_000_000_000}}]
-                    }
-                    for target in TARGETS
+                "execution": {
+                    "cycles": 1,
+                    "maximum_rows_per_shard": 4,
+                    "result_format": "csv",
+                    "shard_order": [
+                        {
+                            "candidate_rows": 4,
+                            "id": "decomposition-sweep-all",
+                            "ordinal": 1,
+                            "partition": "all",
+                        }
+                    ],
+                    "target_order": list(TARGETS),
                 },
+                "exploratory": True,
+                "handler": "campaign",
+                "id": "campaign-decomposition-test",
+                "manifest_type": "campaign",
+                "manifest_version": 1,
+                "scheduler": {"maximum_materializers": 1, "maximum_workers": 1},
+                "status": "succeeded",
             }
         )
     )
@@ -406,8 +423,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     assert row["effect_on_delta_c"] == pytest.approx(0)
     interaction = analysis.frames["factor_interactions"]
     row = interaction[
-        (interaction.target_a == "heatstress")
-        & (interaction.target_b == "heatstress-r")
+        (interaction.target_a == "heatstress") & (interaction.target_b == "heatstress-r")
     ].iloc[0]
     assert row["interaction_c"] == pytest.approx(0)
     assert not analysis.frames["factor_envelopes"].empty

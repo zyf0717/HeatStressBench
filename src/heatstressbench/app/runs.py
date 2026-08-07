@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from heatstressbench.app.catalog import packaged_path
+from heatstressbench.app.registry import Registry
 from heatstressbench.app.wbgt.analyses.niosh import (
     analyze_consequences,
     compare_consequences,
@@ -423,13 +424,14 @@ WORKFLOWS: dict[str, Workflow] = {
     "performance": _performance,
     "realistic-comparison": _realistic,
 }
+_WORKFLOW_REGISTRY = Registry("workflow", WORKFLOWS)
 
 
 def validate_definition(definition: dict[str, object]) -> dict[str, object]:
-    workflow = definition.get("workflow")
+    workflow = definition.get("handler")
     inputs = definition.get("inputs")
     if (
-        definition.get("format_version") != 1
+        not isinstance(definition.get("format_version"), int)
         or not isinstance(definition.get("id"), str)
         or workflow not in WORKFLOWS
         or not isinstance(inputs, list)
@@ -459,7 +461,8 @@ def start(
     }
     write_state(workspace, state)
     try:
-        workflow = WORKFLOWS[str(definition["workflow"])]
+        workflow_id = definition.get("handler")
+        workflow = _WORKFLOW_REGISTRY.resolve(workflow_id)
         result = workflow(definition, inputs, workspace)
         artifacts = workspace / "artifacts"
         artifacts.mkdir()

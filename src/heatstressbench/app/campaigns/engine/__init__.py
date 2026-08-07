@@ -1,4 +1,4 @@
-"""Provider-neutral format-v2 sharded campaign execution."""
+"""Provider-neutral campaign execution engine."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from heatstressbench.app.campaigns.common import (
     now as _now,
 )
 from heatstressbench.app.campaigns.common import (
-    require_current_source,
     valid_image,
 )
 from heatstressbench.app.campaigns.common import (
@@ -26,8 +25,11 @@ from heatstressbench.app.data.sharded import (
     adapter_for_manifest,
     adapter_for_schema,
 )
-from heatstressbench.app.parquet import verify_parquet_result
-from heatstressbench.app.provenance import resolve_source_identity, validate_source_identity
+from heatstressbench.app.provenance import (
+    resolve_source_identity as resolve_source_identity,
+)
+from heatstressbench.app.provenance import validate_source_identity
+from heatstressbench.app.results import result_store
 from heatstressbench.app.targets import check as check_target
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import CampaignError, ExecutionError, RecordError
@@ -38,7 +40,7 @@ from heatstressbench.framework.execution import (
 )
 from heatstressbench.framework.records import canonical_json, read_object, safe_relative
 
-FORMAT_VERSION = 2
+MANIFEST_VERSION = 1
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_055_544
 DEFAULT_MAXIMUM_WORKERS = 1
 DEFAULT_MAXIMUM_MATERIALIZERS = 1
@@ -68,7 +70,7 @@ def _date_range(start: date | None, end: date | None) -> dict[str, str] | None:
 def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: object) -> object:
     if value is None:
         return dataset
-    if not isinstance(value, dict) or set(value) != {"end", "start"}:
+    if not isinstance(value, dict) or not {"end", "start"} <= set(value):
         raise CampaignError("sharded campaign date range differs")
     try:
         start = date.fromisoformat(str(value["start"]))
@@ -141,7 +143,7 @@ def _execution_shards(
             or not isinstance(candidate_rows, int)
             or isinstance(candidate_rows, bool)
             or candidate_rows < 1
-            or candidate_rows > maximum_rows
+            or (getattr(adapter, "enforce_maximum_rows", True) and candidate_rows > maximum_rows)
             or shard_id in identities
             or (partition, ordinal) in locations
         ):
@@ -156,9 +158,7 @@ def _configured_targets(
     configuration_variant: str,
     target_order: tuple[str, ...],
 ) -> tuple[dict[str, dict[str, object]], dict[str, Path]]:
-    if set(images) != set(target_order) or any(
-        not valid_image(image) for image in images.values()
-    ):
+    if set(images) != set(target_order) or any(not valid_image(image) for image in images.values()):
         raise CampaignError("campaign image identities differ")
     records: dict[str, dict[str, object]] = {}
     paths: dict[str, Path] = {}
@@ -191,8 +191,6 @@ def _configured_targets(
     return records, paths
 
 
-
-
 def _prepare(
     adapter: ShardedDatasetAdapter,
     dataset_path: Path,
@@ -209,7 +207,7 @@ def _prepare(
     date_to: date | None,
     target_order: tuple[str, ...],
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
-    from heatstressbench.app.campaigns.v2.preparation import _prepare as prepare
+    from heatstressbench.app.campaigns.engine.preparation import _prepare as prepare
 
     return prepare(
         adapter,
@@ -264,9 +262,7 @@ def _attempt_state(
                 or prior.get("failure") is not None
                 or prior.get("measurement") is not None
             ):
-                raise CampaignError(
-                    f"campaign shard attempt history differs: {shard_id}/{target}"
-                )
+                raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
             prior["completed_at_utc"] = started_at
             prior["failure"] = _INTERRUPTED_ATTEMPT
     attempt: dict[str, object] = {
@@ -280,7 +276,8 @@ def _attempt_state(
     state: dict[str, object] = {
         "attempts": attempts,
         "failure": None,
-        "format_version": FORMAT_VERSION,
+        "manifest_type": "campaign-state",
+        "manifest_version": MANIFEST_VERSION,
         "projection": None,
         "result": None,
         "shard_id": shard_id,
@@ -312,11 +309,14 @@ def _adopt_orphan(
     cycles: int,
     configuration_sha256: str,
     image_id: str,
+    result_format: str = "parquet",
 ) -> dict[str, object] | None:
     if not destination.exists() or state is None or state.get("status") != "running":
         return None
     try:
-        result = verify_parquet_result(destination)
+        result = result_store(result_format).verify(
+            destination, workload=projected.path, cycles=cycles
+        )
     except CampaignError:
         remove_tree(destination)
         return None
@@ -337,8 +337,6 @@ def _adopt_orphan(
     return state
 
 
-
-
 def _execute_unit(
     root: Path,
     campaign: dict[str, object],
@@ -348,7 +346,7 @@ def _execute_unit(
     materialized: MaterializedShard,
     temporary: Path,
 ) -> bool:
-    from heatstressbench.app.campaigns.v2.execution import _execute_unit as execute
+    from heatstressbench.app.campaigns.engine.execution import _execute_unit as execute
 
     return execute(root, campaign, adapter, shard, target, materialized, temporary)
 
@@ -376,15 +374,13 @@ def _materialize_shard_in_process(root: Path, shard: object) -> _PreparedShard:
     return _materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard)
 
 
-
-
 def _materialize_shard(
     root: Path,
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
 ) -> _PreparedShard:
-    from heatstressbench.app.campaigns.v2.execution import _materialize_shard as materialize
+    from heatstressbench.app.campaigns.engine.execution import _materialize_shard as materialize
 
     return materialize(root, adapter, dataset, shard)
 
@@ -395,7 +391,7 @@ def _execute_prepared_shard(
     adapter: ShardedDatasetAdapter,
     prepared: _PreparedShard,
 ) -> bool:
-    from heatstressbench.app.campaigns.v2.execution import (
+    from heatstressbench.app.campaigns.engine.execution import (
         _execute_prepared_shard as execute,
     )
 
@@ -403,7 +399,7 @@ def _execute_prepared_shard(
 
 
 def _scheduler_limits(campaign: dict[str, object]) -> tuple[int, int]:
-    from heatstressbench.app.campaigns.v2.execution import _scheduler_limits as limits
+    from heatstressbench.app.campaigns.engine.execution import _scheduler_limits as limits
 
     return limits(campaign)
 
@@ -417,7 +413,7 @@ def _execute(
     *,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns.v2.execution import _execute as execute
+    from heatstressbench.app.campaigns.engine.execution import _execute as execute
 
     return execute(
         root,
@@ -482,22 +478,26 @@ def _load_campaign(root: Path, *, terminal: bool) -> dict[str, object]:
     if canonical_json(campaign) != (root / "campaign.json").read_bytes():
         raise CampaignError("campaign manifest is not canonical JSON")
     if (
-        set(campaign)
-        != {
+        not {
             "completed_at_utc",
             "created_at_utc",
             "dataset",
             "execution",
             "exploratory",
-            "format_version",
             "heatstressbench",
             "id",
             "scheduler",
             "status",
             "targets",
             "updated_at_utc",
+            "manifest_type",
+            "manifest_version",
+            "handler",
         }
-        or campaign.get("format_version") != FORMAT_VERSION
+        <= set(campaign)
+        or campaign.get("manifest_type") != "campaign"
+        or campaign.get("manifest_version") != MANIFEST_VERSION
+        or campaign.get("handler") != "campaign"
         or campaign.get("exploratory") is not True
         or campaign.get("status") not in {"running", "failed", "succeeded"}
         or not validate_source_identity(campaign.get("heatstressbench"))
@@ -534,16 +534,13 @@ def _current_dataset(
         source_dataset = adapter.verify_dataset(path)
     except Exception as error:
         raise CampaignError(str(error)) from error
+    current_identity = adapter.dataset_identity(source_dataset)
     expected_identity = {**record, "source_path": str(path)}
-    if adapter.dataset_identity(source_dataset) != expected_identity:
+    if any(expected_identity.get(key) != value for key, value in current_identity.items()):
         raise CampaignError("sharded campaign dataset identity differs")
     execution = campaign.get("execution")
     selection = execution.get("date_range") if isinstance(execution, dict) else object()
     return adapter, _select_dataset(adapter, source_dataset, selection)
-
-
-def _require_current_source(campaign: dict[str, object]) -> None:
-    require_current_source(campaign, resolve_source_identity)
 
 
 def _campaign_shards(
@@ -553,8 +550,7 @@ def _campaign_shards(
     execution = campaign.get("execution")
     if (
         not isinstance(execution, dict)
-        or set(execution)
-        != {
+        or not {
             "cycles",
             "date_range",
             "diagnostics",
@@ -563,10 +559,11 @@ def _campaign_shards(
             "target_order",
             "timeout_seconds",
         }
+        <= set(execution)
         or not isinstance(execution.get("target_order"), list)
         or not execution["target_order"]
-        or tuple(execution["target_order"])
-        != tuple(target for target in TARGETS if target in execution["target_order"])
+        or len(execution["target_order"]) != len(set(execution["target_order"]))
+        or not set(execution["target_order"]) <= set(TARGETS)
         or not isinstance(execution.get("diagnostics"), bool)
         or not isinstance(execution.get("cycles"), int)
         or isinstance(execution.get("cycles"), bool)
@@ -583,6 +580,7 @@ def _campaign_shards(
         raise CampaignError(str(error)) from error
     if execution.get("shard_order") != [adapter.shard_record(shard) for shard in shards]:
         raise CampaignError("sharded campaign execution order differs")
+    result_store(execution.get("result_format", "parquet"), shard_count=len(shards))
     return shards
 
 
@@ -607,14 +605,9 @@ def _require_images(
         image = record.get("image")
         assert isinstance(image, dict)
         try:
-            current = inspect_image(str(image["resolved_id"]))
+            inspect_image(str(image["resolved_id"]))
         except ExecutionError as error:
             raise CampaignError(f"campaign image is unavailable: {target}") from error
-        if current.get("resolved_id") != image.get("resolved_id") or current.get(
-            "platform"
-        ) != image.get("platform"):
-            raise CampaignError(f"campaign image identity differs: {target}")
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,7 +619,7 @@ class _VerifiedShard:
 def _validate_attempts(
     state: dict[str, object], adapter: ShardedDatasetAdapter, shard: object, target: str
 ) -> None:
-    from heatstressbench.app.campaigns.v2.validation import _validate_attempts as validate
+    from heatstressbench.app.campaigns.engine.validation import _validate_attempts as validate
 
     validate(state, adapter, shard, target)
 
@@ -638,7 +631,7 @@ def _verify_shard(
     dataset: object,
     shard: object,
 ) -> _VerifiedShard:
-    from heatstressbench.app.campaigns.v2.validation import _verify_shard as validate
+    from heatstressbench.app.campaigns.engine.validation import _verify_shard as validate
 
     return validate(root, campaign, adapter, dataset, shard)
 
@@ -651,7 +644,7 @@ def _verify_shards(
     shards: tuple[object, ...],
     verification_workers: int,
 ) -> tuple[_VerifiedShard, ...]:
-    from heatstressbench.app.campaigns.v2.validation import _verify_shards as validate
+    from heatstressbench.app.campaigns.engine.validation import _verify_shards as validate
 
     return validate(root, campaign, adapter, dataset, shards, verification_workers)
 
@@ -665,7 +658,6 @@ def resume(
     _require_verification_workers(verification_workers)
     root = root.resolve()
     campaign = _load_campaign(root, terminal=False)
-    _require_current_source(campaign)
     adapter, verified = _current_dataset(campaign, dataset)
     shards = _campaign_shards(campaign, adapter, verified)
     if campaign["status"] == "succeeded":
@@ -683,14 +675,12 @@ def resume(
     )
 
 
-
-
 def verify(
     root: Path,
     *,
     dataset: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
-    from heatstressbench.app.campaigns.v2.validation import verify as validate
+    from heatstressbench.app.campaigns.engine.validation import verify as validate
 
     return validate(root, dataset=dataset, verification_workers=verification_workers)

@@ -229,12 +229,13 @@ def verify_monthly_era5_dataset(root: Path) -> Era5MonthlyDataset:
     source = manifest.get("source")
     if (
         canonical_json(manifest) != manifest_bytes
-        or set(manifest) != {"bundle_id", "classification", "format_version", "schema_id", "source"}
+        or not {"bundle_id", "classification", "format_version", "schema_id", "source"}
+        <= set(manifest)
         or manifest.get("format_version") != FORMAT_VERSION
         or manifest.get("schema_id") != SCHEMA_ID
         or manifest.get("classification") != "model-derived"
         or not isinstance(source, dict)
-        or set(source) != {"acquisition_sha256", "path", "year"}
+        or not {"acquisition_sha256", "path", "year"} <= set(source)
         or not isinstance(source.get("path"), str)
         or not Path(str(source["path"])).is_absolute()
         or not isinstance(source.get("year"), int)

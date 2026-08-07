@@ -339,8 +339,8 @@ def verify_sharded_era5_dataset(root: Path) -> Era5ShardedDataset:
     if canonical_json(manifest) != manifest_bytes:
         raise BundleError("sharded ERA5 manifest is not canonical JSON")
     if (
-        set(manifest)
-        != {"bundle_id", "classification", "days", "format_version", "land_mask", "schema_id"}
+        not {"bundle_id", "classification", "days", "format_version", "land_mask", "schema_id"}
+        <= set(manifest)
         or manifest.get("format_version") != FORMAT_VERSION
         or manifest.get("schema_id") != SCHEMA_ID
         or manifest.get("classification") != "model-derived"
@@ -358,7 +358,7 @@ def verify_sharded_era5_dataset(root: Path) -> Era5ShardedDataset:
     previous: date | None = None
     declared_files = {manifest_path, mask_path}
     for record in records:
-        if not isinstance(record, dict) or set(record) != {"date", "path", "role", "sha256"}:
+        if not isinstance(record, dict) or not {"date", "path", "role", "sha256"} <= set(record):
             raise BundleError("sharded ERA5 day declaration differs")
         try:
             day_date = date.fromisoformat(str(record["date"]))
@@ -440,8 +440,6 @@ def execution_shards(
     return tuple(shards)
 
 
-
-
 def _write_arrow_csv(projection: object, stream: object, write_options: object) -> None:
     from heatstressbench.app.data.era5.materialization import _write_arrow_csv as write
 
@@ -511,6 +509,7 @@ class Era5ShardedAdapter:
 
     configuration_variant = "era5"
     process_safe_materialization = True
+    result_format = "parquet"
 
     def __init__(self, schema_id: str, verifier: Callable[[Path], Era5CampaignDataset]) -> None:
         self.schema_id = schema_id

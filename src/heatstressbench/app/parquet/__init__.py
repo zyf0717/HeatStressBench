@@ -1,4 +1,4 @@
-"""Canonical Parquet transport for format-v2 campaign results."""
+"""Canonical Parquet transport for multi-shard campaign results."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def _arrow() -> tuple[object, object]:
         import pyarrow as pa
         import pyarrow.parquet as pq
     except ImportError as error:
-        raise CampaignError("sharded campaign results require PyArrow") from error
+        raise CampaignError("Parquet campaign results require PyArrow") from error
     version = importlib.metadata.version("pyarrow")
     if version != PYARROW_VERSION:
         raise CampaignError(f"sharded campaign results require pyarrow=={PYARROW_VERSION}")
@@ -382,12 +382,10 @@ def convert_adapter_result(
         raise
 
 
-
-
 def verify_parquet_result(
     root: Path, *, workload: Path | None = None, cycles: int | None = None
 ) -> dict[str, object]:
-    """Verify one authoritative format-v2 Parquet result bundle offline."""
+    """Verify one authoritative Parquet result bundle offline."""
 
     from heatstressbench.app.parquet.validation import verify_parquet_result as validate
 

@@ -46,11 +46,7 @@ def design_row_metadata(design_cases: Any, pd: Any) -> Any:
     for case in design_cases.fillna("").itertuples(index=False):
         mechanism = str(getattr(case, "mechanism", "unclassified"))
         if case.kind == "boundary":
-            tier = (
-                "solver-pathology"
-                if mechanism == "solver-domain"
-                else "implementation-boundary"
-            )
+            tier = "solver-pathology" if mechanism == "solver-domain" else "implementation-boundary"
         elif "implementation-boundary" in {case.tier_a, case.tier_b}:
             tier = "implementation-boundary"
         elif "physical-stress" in {case.tier_a, case.tier_b}:

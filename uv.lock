@@ -192,6 +192,9 @@ era5 = [
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyarrow" },
 ]
+parquet = [
+    { name = "pyarrow" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -208,9 +211,10 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.2,<3" },
     { name = "pyarrow", marker = "extra == 'analysis'", specifier = ">=25,<26" },
     { name = "pyarrow", marker = "extra == 'era5'", specifier = "==25.0.0" },
+    { name = "pyarrow", marker = "extra == 'parquet'", specifier = "==25.0.0" },
     { name = "tabulate", marker = "extra == 'analysis'", specifier = ">=0.9,<1" },
 ]
-provides-extras = ["era5", "analysis"]
+provides-extras = ["parquet", "era5", "analysis"]
 
 [package.metadata.requires-dev]
 dev = [

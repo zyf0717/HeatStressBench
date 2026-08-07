@@ -1,4 +1,4 @@
-"""Bounded materialization and execution for format-v2 campaign shards."""
+"""Bounded materialization and execution for campaign shards."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from dataclasses import asdict
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.campaigns import v2 as runtime
-from heatstressbench.app.campaigns.v2 import (
+from heatstressbench.app.campaigns import engine as runtime
+from heatstressbench.app.campaigns.engine import (
     DEFAULT_VERIFICATION_WORKERS,
     TARGETS,
     _adopt_orphan,
@@ -31,7 +31,7 @@ from heatstressbench.app.campaigns.v2 import (
     _write,
 )
 from heatstressbench.app.data.sharded import MaterializedShard, ShardedDatasetAdapter
-from heatstressbench.app.parquet import convert_adapter_result, verify_parquet_result
+from heatstressbench.app.results import result_store
 from heatstressbench.errors import CampaignError
 from heatstressbench.framework.execution import container_command, remove_tree
 
@@ -56,9 +56,7 @@ def _execute_unit(
     state_path = _state_path(root, adapter, shard, target)
     destination = _result_path(root, adapter, shard, target)
     previous = _load_state(state_path)
-    if previous is not None and previous.get("status") == "succeeded":
-        verify_parquet_result(destination)
-        return True
+    store = result_store(execution.get("result_format", "parquet"))
     projected = materialized.targets.get(target)
     if (
         projected is None
@@ -67,6 +65,9 @@ def _execute_unit(
         or not projected.path.resolve().is_relative_to(temporary.resolve())
     ):
         raise CampaignError("target shard materialization differs")
+    if previous is not None and previous.get("status") == "succeeded":
+        store.verify(destination, workload=projected.path, cycles=int(execution["cycles"]))
+        return True
     workload = projected.path
     adopted = _adopt_orphan(
         destination,
@@ -76,6 +77,7 @@ def _execute_unit(
         cycles=int(execution["cycles"]),
         configuration_sha256=str(configuration["sha256"]),
         image_id=str(image["resolved_id"]),
+        result_format=store.id,
     )
     if adopted is not None:
         adopted["projection"] = _projection_record(materialized, projected)
@@ -112,7 +114,7 @@ def _execute_unit(
         attempt["measurement"] = asdict(measurement)
         if measurement.returncode or measurement.cleanup_returncode not in {None, 0}:
             raise CampaignError(f"target shard process failed: {asdict(measurement)}")
-        result = convert_adapter_result(
+        result = store.finalize(
             adapter_output,
             converted,
             workload,
@@ -141,7 +143,6 @@ def _execute_unit(
         remove_tree(adapter_output)
         remove_tree(converted)
         _write(state_path, state)
-
 
 
 def _materialize_shard(
@@ -200,9 +201,7 @@ def _scheduler_limits(campaign: dict[str, object]) -> tuple[int, int]:
     scheduler = campaign.get("scheduler")
     if (
         not isinstance(scheduler, dict)
-        or set(scheduler) != {"maximum_materializers", "maximum_workers", "mode", "timings"}
-        or scheduler.get("mode") != "shard-affine-direct-csv-v2"
-        or scheduler.get("timings") != "operational-only"
+        or not {"maximum_materializers", "maximum_workers"} <= set(scheduler)
         or not isinstance(scheduler.get("maximum_materializers"), int)
         or isinstance(scheduler.get("maximum_materializers"), bool)
         or int(scheduler["maximum_materializers"]) < 1

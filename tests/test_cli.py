@@ -58,49 +58,7 @@ def test_decomposition_sweep_builds_and_verifies(tmp_path: Path, capsys) -> None
     assert _payload(capsys)["result"]["omitted_cases"] == 578  # type: ignore[index]
 
 
-def test_decomposition_analysis_cli_routes_options(
-    tmp_path: Path, capsys, monkeypatch
-) -> None:
-    calls = {}
-
-    def analyze(campaign, *, docker):
-        calls["analyze"] = (campaign, docker)
-        return "analysis"
-
-    def write(analysis, output, *, overwrite):
-        calls["write"] = (analysis, output, overwrite)
-        return {"output": str(output)}
-
-    monkeypatch.setattr(
-        "heatstressbench.app.wbgt.decomposition.analyze_decomposition", analyze
-    )
-    monkeypatch.setattr(
-        "heatstressbench.app.wbgt.decomposition.write_decomposition_analysis", write
-    )
-    campaign = tmp_path / "campaign"
-    output = tmp_path / "analysis"
-    docker = tmp_path / "docker"
-    assert (
-        main(
-            [
-                "campaign",
-                "analyze-decomposition",
-                str(campaign),
-                "--output",
-                str(output),
-                "--docker",
-                str(docker),
-                "--overwrite",
-            ]
-        )
-        == 0
-    )
-    assert calls["analyze"] == (campaign, docker)
-    assert calls["write"] == ("analysis", output, True)
-    assert _payload(capsys)["result"]["output"] == str(output)
-
-
-def test_matched_state_cli_and_public_module_are_removed() -> None:
+def test_legacy_decomposition_cli_and_public_module_are_removed() -> None:
     with pytest.raises(SystemExit):
         parser().parse_args(
             ["campaign", "analyze-decomposition", "campaign", "--matched-top-n", "3"]
@@ -180,7 +138,7 @@ def test_run_defaults_to_durable_root_and_uses_direct_input_binding(
             [
                 "--work-root",
                 str(tmp_path / "work"),
-                "run",
+                "workflow",
                 "start",
                 "numeric-comparison",
                 "--input",
@@ -227,13 +185,10 @@ def test_target_execution_check_always_cleans_workspace(
             "--work-root",
             str(work_root),
             "target",
-            "check",
+            "run",
             "heatstress-r",
-            "--image",
             "image",
-            "--workload",
             str(workload),
-            "--configuration",
             "generated-common",
         ]
     )
@@ -365,8 +320,7 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(
         "heatstressbench.app.cli.campaigns.verify",
         lambda output, dataset, verification_workers: (
-            rebound.append((output, dataset, verification_workers))
-            or {"status": "succeeded"}
+            rebound.append((output, dataset, verification_workers)) or {"status": "succeeded"}
         ),
     )
     assert (
@@ -387,7 +341,7 @@ def test_campaign_cli_forwards_sharded_era5_options(tmp_path: Path, monkeypatch)
 
 
 def test_campaign_cli_forwards_selected_targets(tmp_path: Path, monkeypatch) -> None:
-    selected = ("heatstress-r", "pywbgt")
+    selected = ("pywbgt", "heatstress-r")
     resolved = {target: {"reference": target} for target in selected}
     captured: dict[str, object] = {}
     monkeypatch.setattr(
@@ -396,26 +350,30 @@ def test_campaign_cli_forwards_selected_targets(tmp_path: Path, monkeypatch) -> 
     )
     monkeypatch.setattr(
         "heatstressbench.app.cli.campaigns.start",
-        lambda dataset, output, images, **options: captured.update(options)
-        or {"status": "succeeded"},
+        lambda dataset, output, images, **options: (
+            captured.update(options) or {"status": "succeeded"}
+        ),
     )
 
-    assert main(
-        [
-            "campaign",
-            "start",
-            str(tmp_path / "dataset"),
-            str(tmp_path / "campaign"),
-            "--target",
-            "pywbgt",
-            "--target",
-            "heatstress-r",
-            "--image",
-            "heatstress-r=image-r",
-            "--image",
-            "pywbgt=image-py",
-        ]
-    ) == 0
+    assert (
+        main(
+            [
+                "campaign",
+                "start",
+                str(tmp_path / "dataset"),
+                str(tmp_path / "campaign"),
+                "--target",
+                "pywbgt",
+                "--target",
+                "heatstress-r",
+                "--image",
+                "heatstress-r=image-r",
+                "--image",
+                "pywbgt=image-py",
+            ]
+        )
+        == 0
+    )
     assert captured["target_order"] == selected
 
 

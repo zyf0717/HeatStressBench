@@ -98,9 +98,12 @@ def check(target_id: str) -> dict[str, object]:
     recipe, path, digest = load("targets", target_id)
     root = path.parent
     runtime_path = root / "environment" / "runtime.json"
-    required = [root / "adapters", root / "environment", root / "capabilities.json", runtime_path]
+    required = [root / "adapters", root / "environment"]
     if not all(item.exists() for item in required):
         raise TargetError(f"target resources are incomplete: {target_id}")
+    warnings: list[dict[str, str]] = []
+    if not (root / "capabilities.json").is_file():
+        warnings.append({"code": "capabilities-missing", "severity": "warning"})
     revision = recipe.get("revision")
     acquisition = recipe.get("acquisition")
     if not isinstance(revision, dict) or not isinstance(acquisition, dict):
@@ -111,13 +114,12 @@ def check(target_id: str) -> dict[str, object]:
     )
     if not immutable or not isinstance(acquisition.get("url"), str):
         raise TargetError(f"target upstream identity is not immutable: {target_id}")
-    runtime = read_object(runtime_path)
-    if (
-        runtime.get("format_version") != 1
-        or runtime.get("informational") is not True
-        or not isinstance(runtime.get("tested"), dict)
-    ):
-        raise TargetError(f"target runtime documentation is invalid: {target_id}")
+    if runtime_path.is_file():
+        runtime = read_object(runtime_path)
+        if runtime.get("informational") is not True or not isinstance(runtime.get("tested"), dict):
+            warnings.append({"code": "runtime-documentation-invalid", "severity": "warning"})
+    else:
+        warnings.append({"code": "runtime-documentation-missing", "severity": "warning"})
     recipe_id = recipe.get("id")
     if not isinstance(recipe_id, str) or not recipe_id:
         raise TargetError(f"target recipe ID is invalid: {target_id}")
@@ -128,6 +130,7 @@ def check(target_id: str) -> dict[str, object]:
         "recipe_sha256": digest,
         "target": recipe_id,
         "upstream": upstream_identity(recipe),
+        "warnings": warnings,
     }
 
 
@@ -203,7 +206,7 @@ def _verify_base_image(
     *,
     expected_target: str,
     expected_variant: str,
-) -> None:
+) -> list[dict[str, object]]:
     try:
         inspected = subprocess.run(
             [
@@ -224,19 +227,28 @@ def _verify_base_image(
         )
     except FileNotFoundError as error:
         raise TargetError("Docker is unavailable") from error
+    if inspected.returncode:
+        raise TargetError("derived target base image is unavailable")
     fields = inspected.stdout.split()
-    if inspected.returncode or len(fields) != 4:
-        raise TargetError("derived target base has no preparation contract")
-    if fields[1] != expected_identity:
-        raise TargetError("derived target base has a different upstream identity")
-    if not fields[0].startswith("sha256:"):
+    if not fields or not fields[0].startswith("sha256:"):
         raise TargetError("derived target base image identity is unavailable")
+    warnings: list[dict[str, object]] = []
+    if len(fields) != 4:
+        return [{"code": "base-image-contract-missing", "severity": "warning"}]
+    if fields[1] != expected_identity:
+        warnings.append({"code": "base-image-upstream-differs", "severity": "warning"})
     if fields[2] != expected_target:
-        raise TargetError("derived target base belongs to a different target")
+        warnings.append({"code": "base-image-target-differs", "severity": "warning"})
     if fields[3] != expected_variant:
-        raise TargetError(
-            f"derived target base variant must be {expected_variant}, not {fields[3]}"
+        warnings.append(
+            {
+                "actual": fields[3],
+                "code": "base-image-variant-differs",
+                "expected": expected_variant,
+                "severity": "warning",
+            }
         )
+    return warnings
 
 
 def prepare(
@@ -269,18 +281,21 @@ def prepare(
     elif source is not None:
         raise TargetError(f"target variant does not accept --source: {target_id}/{variant}")
     resolved_build_args = list(build_args)
+    warnings = list(checked.get("warnings", []))
     if variant not in {"decomposition", "generated"} and "ARG BASE_IMAGE" in dockerfile_text:
         base_arguments = [item for item in build_args if item.startswith("BASE_IMAGE=")]
         if len(base_arguments) != 1:
             raise TargetError("derived target preparation requires one BASE_IMAGE argument")
         base_reference = base_arguments[0].split("=", 1)[1]
         label, expected_identity = _implementation_identity(recipe)
-        _verify_base_image(
-            base_reference,
-            label,
-            expected_identity,
-            expected_target=recipe_id,
-            expected_variant=DERIVED_BASE_VARIANTS[variant],
+        warnings.extend(
+            _verify_base_image(
+                base_reference,
+                label,
+                expected_identity,
+                expected_target=recipe_id,
+                expected_variant=DERIVED_BASE_VARIANTS[variant],
+            )
         )
     context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
     try:
@@ -358,6 +373,7 @@ def prepare(
         "exploratory": True,
         "image": image,
         "image_id": inspected.stdout.strip(),
+        "warnings": warnings,
         "recipe_sha256": checked["recipe_sha256"],
         "target": recipe_id,
         "variant": variant,

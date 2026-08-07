@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import campaigns
-from heatstressbench.app.campaigns import sharded as campaigns_sharded
+from heatstressbench.app.campaigns import engine as campaigns_sharded
 from heatstressbench.app.data import sharded
 from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
 from heatstressbench.app.wbgt.realistic import TARGETS
@@ -195,12 +195,12 @@ def test_campaign_dispatch_uses_sharded_adapter_capability(
     assert captured["verification_workers"] == 4
 
 
-def test_campaign_rejects_workers_for_nonsharded_dataset(
+def test_campaign_rejects_dataset_without_registered_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sharded, "adapter_for_manifest", lambda path: None)
 
-    with pytest.raises(CampaignError, match="--workers requires"):
+    with pytest.raises(CampaignError, match="supported sharded schema"):
         campaigns.start(
             tmp_path / "dataset",
             tmp_path / "campaign",
@@ -208,24 +208,6 @@ def test_campaign_rejects_workers_for_nonsharded_dataset(
             cycles=1,
             timeout=1,
             maximum_workers=2,
-        )
-    with pytest.raises(CampaignError, match="--materializers requires"):
-        campaigns.start(
-            tmp_path / "dataset",
-            tmp_path / "campaign",
-            {},
-            cycles=1,
-            timeout=1,
-            maximum_materializers=2,
-        )
-    with pytest.raises(CampaignError, match="--verification-workers requires"):
-        campaigns.start(
-            tmp_path / "dataset",
-            tmp_path / "campaign",
-            {},
-            cycles=1,
-            timeout=1,
-            verification_workers=2,
         )
 
 
@@ -272,9 +254,7 @@ def test_verification_workers_bound_shards_and_preserve_result_order(
 
     assert maximum_active == 2
     assert sorted(calls) == sorted(shard.id for shard in shards)
-    assert [result.expected_files[0].stem for result in results] == [
-        shard.id for shard in shards
-    ]
+    assert [result.expected_files[0].stem for result in results] == [shard.id for shard in shards]
 
 
 def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(

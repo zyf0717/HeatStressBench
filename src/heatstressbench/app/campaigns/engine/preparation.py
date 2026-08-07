@@ -1,4 +1,4 @@
-"""Preparation of immutable format-v2 campaign definitions."""
+"""Preparation of immutable campaign definitions."""
 
 from __future__ import annotations
 
@@ -6,10 +6,9 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from heatstressbench.app.campaigns import v2 as runtime
-from heatstressbench.app.campaigns.timeout import timeout_for_rows
-from heatstressbench.app.campaigns.v2 import (
-    FORMAT_VERSION,
+from heatstressbench.app.campaigns import engine as runtime
+from heatstressbench.app.campaigns.engine import (
+    MANIFEST_VERSION,
     TARGETS,
     _configured_targets,
     _date_range,
@@ -18,9 +17,13 @@ from heatstressbench.app.campaigns.v2 import (
     _select_dataset,
     _write,
 )
+from heatstressbench.app.campaigns.timeout import timeout_for_rows
 from heatstressbench.app.data.sharded import ShardedDatasetAdapter
+from heatstressbench.app.provenance import capture_source_identity
+from heatstressbench.app.results import result_store
 from heatstressbench.errors import CampaignError
 from heatstressbench.framework.execution import remove_tree
+from heatstressbench.framework.records import sha256_file
 
 
 def _prepare(
@@ -39,18 +42,17 @@ def _prepare(
     date_to: date | None,
     target_order: tuple[str, ...],
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
-    source_identity = runtime.resolve_source_identity()
-    if source_identity["source_state"] == "dirty":
-        raise CampaignError("HeatStressBench source tree is dirty")
+    source_identity = capture_source_identity(runtime.resolve_source_identity)
     if output.exists() or output.is_symlink():
         raise CampaignError(f"campaign output already exists: {output}")
     if not isinstance(diagnostics, bool):
         raise CampaignError("campaign diagnostics setting must be boolean")
     if (
         not target_order
-        or target_order != tuple(target for target in TARGETS if target in target_order)
+        or len(target_order) != len(set(target_order))
+        or not set(target_order) <= set(TARGETS)
     ):
-        raise CampaignError("campaign target order must be a canonical nonempty subset")
+        raise CampaignError("campaign target order must be a distinct nonempty subset")
     if (
         not isinstance(maximum_workers, int)
         or isinstance(maximum_workers, bool)
@@ -78,6 +80,8 @@ def _prepare(
         source_dataset = adapter.verify_dataset(dataset_path)
         dataset = _select_dataset(adapter, source_dataset, selection)
         shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
+        output_format = getattr(adapter, "result_format", "parquet")
+        result_store(output_format, shard_count=len(shards))
     except Exception as error:
         if isinstance(error, CampaignError):
             raise
@@ -98,28 +102,48 @@ def _prepare(
             destination.parent.mkdir(parents=True, exist_ok=True)
             runtime.shutil.copyfile(source, destination)
             destination.chmod(0o444)
+        dataset_record = adapter.dataset_identity(source_dataset)
+        supporting = getattr(adapter, "campaign_artifacts", lambda _dataset: {})(source_dataset)
+        if supporting:
+            records = []
+            for role, source in supporting.items():
+                destination = output / "dataset" / source.name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                runtime.shutil.copyfile(source, destination)
+                destination.chmod(0o444)
+                records.append(
+                    {
+                        "path": destination.relative_to(output).as_posix(),
+                        "role": role,
+                        "sha256": sha256_file(destination),
+                    }
+                )
+            dataset_record["analysis_artifacts"] = records
         created = _now()
         campaign: dict[str, object] = {
             "completed_at_utc": None,
             "created_at_utc": created,
-            "dataset": adapter.dataset_identity(source_dataset),
+            "dataset": dataset_record,
             "execution": {
                 "cycles": cycles,
                 "date_range": selection,
                 "diagnostics": diagnostics,
                 "maximum_rows_per_shard": maximum_rows_per_shard,
+                "result_format": output_format,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(target_order),
                 "timeout_seconds": effective_timeout,
             },
             "exploratory": True,
-            "format_version": FORMAT_VERSION,
+            "handler": "campaign",
             "heatstressbench": source_identity,
             "id": f"campaign-{uuid.uuid4().hex}",
+            "manifest_type": "campaign",
+            "manifest_version": MANIFEST_VERSION,
             "scheduler": {
                 "maximum_materializers": maximum_materializers,
                 "maximum_workers": maximum_workers,
-                "mode": "shard-affine-direct-csv-v2",
+                "mode": "shard-affine",
                 "timings": "operational-only",
             },
             "status": "running",

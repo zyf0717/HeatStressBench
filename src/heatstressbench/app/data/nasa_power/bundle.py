@@ -214,8 +214,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     except (BundleError, OSError) as error:
         raise VerificationError("NASA POWER manifest is malformed") from error
     if (
-        set(manifest)
-        != {
+        not {
             "artifacts",
             "created_at_utc",
             "exploratory",
@@ -229,6 +228,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
             "source_row_count",
             "transformations",
         }
+        <= set(manifest)
         or manifest.get("format_version") != 1
         or not _is_whole_second_utc(manifest.get("created_at_utc"))
         or manifest.get("exploratory") is not True
@@ -251,12 +251,12 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     if (bundle / REQUESTS_FILENAME).read_bytes() != expected_request_bytes:
         raise VerificationError("NASA POWER request record differs")
     records = manifest.get("records")
-    if not isinstance(records, dict) or set(records) != {
+    if not isinstance(records, dict) or not {
         "acquisition",
         "requests",
         "responses",
         "source_notes",
-    }:
+    } <= set(records):
         raise VerificationError("NASA POWER manifest records differ")
 
     def verify_record(name: str, filename: str) -> bytes:
@@ -264,7 +264,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         content = (bundle / filename).read_bytes()
         if (
             not isinstance(record, dict)
-            or set(record) != {"path", "sha256"}
+            or not {"path", "sha256"} <= set(record)
             or record.get("path") != filename
             or record.get("sha256") != sha256_hex(content)
         ):
@@ -389,7 +389,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         content = (bundle / filename).read_bytes()
         if (
             not isinstance(record, dict)
-            or set(record) != {"bytes", "path", "sha256"}
+            or not {"bytes", "path", "sha256"} <= set(record)
             or record.get("path") != filename
             or record.get("bytes") != len(content)
             or record.get("sha256") != sha256_hex(content)

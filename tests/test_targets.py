@@ -228,7 +228,7 @@ def test_derived_prepare_verifies_upstream_identity(monkeypatch) -> None:
         ("heatstress-r", "nasa-power", "variant must be generated"),
     ],
 )
-def test_derived_prepare_rejects_incompatible_base_contract(
+def test_derived_prepare_warns_about_incompatible_base_contract(
     monkeypatch, base_target: str, base_variant: str, message: str
 ) -> None:
     recipe = targets.check("heatstress-r")["recipe"]
@@ -238,11 +238,13 @@ def test_derived_prepare_rejects_incompatible_base_contract(
         return subprocess.CompletedProcess(command, 0, output, "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    with pytest.raises(TargetError, match=message):
-        targets.prepare(
-            "heatstress-r",
-            source=None,
-            image="hsb/heatstress-r:test-realistic",
-            build_args=["BASE_IMAGE=hsb/heatstress-r:test"],
-            variant="nasa-power",
-        )
+    result = targets.prepare(
+        "heatstress-r",
+        source=None,
+        image="hsb/heatstress-r:test-realistic",
+        build_args=["BASE_IMAGE=hsb/heatstress-r:test"],
+        variant="nasa-power",
+    )
+    warning_codes = {warning["code"] for warning in result["warnings"]}
+    expected = "base-image-target-differs" if "target" in message else "base-image-variant-differs"
+    assert expected in warning_codes

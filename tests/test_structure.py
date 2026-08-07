@@ -39,6 +39,11 @@ def test_resource_index_is_complete() -> None:
     assert all(
         load("configurations", item)[0]["format_version"] in {1, 2} for item in configurations
     )
+    for group in ("profiles", "runs"):
+        for item in ids(group):
+            definition = load(group, item)[0]
+            assert isinstance(definition.get("handler"), str)
+            assert "provider" not in definition and "workflow" not in definition
     generated = {
         "generated-common",
         "generated-liljegren-c",

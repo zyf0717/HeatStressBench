@@ -58,9 +58,7 @@ def _analysis(tmp_path: Path) -> DecompositionAnalysis:
             }
         ]
     )
-    contributions = ComponentContributionAnalysis(
-        contribution_rows, contribution_summary
-    )
+    contributions = ComponentContributionAnalysis(contribution_rows, contribution_summary)
     tg = _contrast("tg")
     tnwb = _contrast("tnwb")
     findings = pd.DataFrame(
@@ -127,13 +125,9 @@ def _analysis(tmp_path: Path) -> DecompositionAnalysis:
     record = {
         "id": "campaign-test",
         "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
-        "targets": {
-            "a": {"image": {"reference": "target:a", "resolved_id": "sha256:a"}}
-        },
+        "targets": {"a": {"image": {"reference": "target:a", "resolved_id": "sha256:a"}}},
     }
-    return DecompositionAnalysis(
-        campaign, record, validation, contributions, mechanisms
-    )
+    return DecompositionAnalysis(campaign, record, validation, contributions, mechanisms)
 
 
 def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path) -> None:

@@ -229,13 +229,9 @@ def analyze_metric_contrasts(
                 single_a = single_b = None
                 single_a_status = single_b_status = "structurally-unavailable"
                 if case.factor_a_row_id:
-                    single_a, single_a_status = delta(
-                        left, right, cycle, case.factor_a_row_id
-                    )
+                    single_a, single_a_status = delta(left, right, cycle, case.factor_a_row_id)
                 if case.factor_b_row_id:
-                    single_b, single_b_status = delta(
-                        left, right, cycle, case.factor_b_row_id
-                    )
+                    single_b, single_b_status = delta(left, right, cycle, case.factor_b_row_id)
                 interaction_common = {
                     **common,
                     "factor_b": case.factor_b,
@@ -304,8 +300,7 @@ def analyze_metric_contrasts(
             )
     effective_rows = []
     factors = sorted(
-        set(design_cases["factor_a"].astype(str))
-        | set(design_cases["factor_b"].astype(str))
+        set(design_cases["factor_a"].astype(str)) | set(design_cases["factor_b"].astype(str))
     )
     for target in targets:
         for factor in factors:
@@ -341,12 +336,10 @@ def _read_campaign_metric_frames(
 ) -> dict[str, Any]:
     execution = campaign["execution"]
     assert isinstance(execution, dict)
-    if campaign.get("format_version") == 2:
-        shards = execution["shard_order"]
-        assert isinstance(shards, list)
-        result_roots = [(_shard_location(root, record)[3], True) for record in shards]
-    else:
-        result_roots = [(root / "results", False)]
+    shards = execution["shard_order"]
+    assert isinstance(shards, list)
+    parquet = execution.get("result_format") == "parquet"
+    result_roots = [(_shard_location(root, record)[3], parquet) for record in shards]
     records: dict[str, list[dict[str, object]]] = {target: [] for target in targets}
     for result_root, parquet in result_roots:
         for target in targets:

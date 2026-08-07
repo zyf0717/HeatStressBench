@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from heatstressbench.errors import BundleError
-from heatstressbench.framework.records import sha256_file
+from heatstressbench.app.manifests import declared_artifacts, load_manifest
+from heatstressbench.errors import BundleError, RecordError
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,15 +18,16 @@ class DatasetBundle:
     accepted_rows: int
     rejected_rows: int
     artifacts: dict[str, Path]
+    result_format: str = "csv"
 
 
 def verify_dataset_bundle(root: Path) -> DatasetBundle:
-    """Verify a format-v1 generic dataset bundle without domain interpretation."""
+    """Verify a generic dataset bundle without domain interpretation."""
 
     root = root.resolve()
     try:
-        manifest = json.loads((root / "manifest.json").read_text(encoding="ascii"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        manifest = load_manifest(root / "manifest.json")
+    except (OSError, RecordError) as error:
         raise BundleError(f"dataset bundle manifest is invalid: {root}") from error
     required = {
         "artifacts",
@@ -40,10 +40,10 @@ def verify_dataset_bundle(root: Path) -> DatasetBundle:
         "source",
         "transformation",
     }
-    if not isinstance(manifest, dict) or set(manifest) != required:
-        raise BundleError("dataset bundle manifest keys differ")
-    if manifest["format_version"] != 1:
-        raise BundleError("dataset bundle format revision differs")
+    if not isinstance(manifest, dict) or not required <= set(manifest):
+        raise BundleError("dataset bundle manifest is incomplete")
+    if not isinstance(manifest["format_version"], int):
+        raise BundleError("dataset bundle format revision is invalid")
     if manifest["classification"] not in {"generated", "observed", "model-derived", "mixed"}:
         raise BundleError("dataset content classification differs")
     try:
@@ -63,28 +63,10 @@ def verify_dataset_bundle(root: Path) -> DatasetBundle:
         or not records
     ):
         raise BundleError("dataset bundle counts or artifacts differ")
-    artifacts: dict[str, Path] = {}
-    for record in records:
-        try:
-            relative = record["path"]
-            digest = record["sha256"]
-            role = record["role"]
-        except (KeyError, TypeError) as error:
-            raise BundleError("dataset artifact record is incomplete") from error
-        if not all(isinstance(value, str) and value for value in (relative, digest, role)):
-            raise BundleError("dataset artifact identity differs")
-        path = (root / relative).resolve()
-        try:
-            path.relative_to(root)
-        except ValueError as error:
-            raise BundleError(f"dataset artifact leaves bundle: {relative}") from error
-        if role in artifacts or not path.is_file() or sha256_file(path) != digest:
-            raise BundleError(f"dataset artifact differs: {relative}")
-        artifacts[role] = path
-    expected_files = {path.resolve() for path in root.iterdir() if path.is_file()}
-    declared_files = {root / "manifest.json", *artifacts.values()}
-    if expected_files != declared_files:
-        raise BundleError("dataset bundle file inventory differs")
+    try:
+        artifacts = declared_artifacts(root, records)
+    except (OSError, RecordError) as error:
+        raise BundleError(str(error)) from error
     bundle_id = manifest["bundle_id"]
     schema_id = manifest["schema_id"]
     if not isinstance(bundle_id, str) or not bundle_id.startswith("sha256:"):

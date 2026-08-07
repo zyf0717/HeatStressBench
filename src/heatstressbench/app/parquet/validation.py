@@ -1,4 +1,4 @@
-"""Closed validation for authoritative format-v2 Parquet result bundles."""
+"""Integrity validation for authoritative Parquet result bundles."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from pathlib import Path
 from heatstressbench.app.parquet import (
     CONVERTER_ID,
     IMAGE_ID,
-    PYARROW_VERSION,
-    RESULT_SCHEMA,
     ROW_GROUP_SIZE,
     SHA256,
     _arrow,
@@ -101,7 +99,7 @@ def _verify_parquet_rows(
 def verify_parquet_result(
     root: Path, *, workload: Path | None = None, cycles: int | None = None
 ) -> dict[str, object]:
-    """Verify one authoritative format-v2 Parquet result bundle offline."""
+    """Verify one authoritative Parquet result bundle offline."""
 
     if (workload is None) != (cycles is None):
         raise CampaignError("campaign Parquet coverage inputs are incomplete")
@@ -123,8 +121,7 @@ def verify_parquet_result(
     if actual_entries != expected_files or any(path.is_symlink() for path in actual_entries):
         raise CampaignError("campaign Parquet result inventory differs")
     if (
-        set(manifest)
-        != {
+        not {
             "adapter_manifest_sha256",
             "adapter_results_sha256",
             "compression",
@@ -143,6 +140,7 @@ def verify_parquet_result(
             "target_id",
             "workload_sha256",
         }
+        <= set(manifest)
         or not isinstance(manifest.get("cycles"), int)
         or isinstance(manifest.get("cycles"), bool)
         or int(manifest["cycles"]) < 1
@@ -156,14 +154,10 @@ def verify_parquet_result(
         or not manifest.get("target_id")
         or manifest.get("format_version") != 2
         or manifest.get("converter_id") != CONVERTER_ID
-        or manifest.get("pyarrow_version") != PYARROW_VERSION
-        or manifest.get("row_group_size") != ROW_GROUP_SIZE
-        or manifest.get("compression") != {"codec": "zstd", "level": 3}
-        or manifest.get("schema")
-        != [
-            {"name": name, "nullable": nullable, "type": kind}
-            for name, kind, nullable in RESULT_SCHEMA
-        ]
+        or not isinstance(manifest.get("pyarrow_version"), str)
+        or not isinstance(manifest.get("row_group_size"), int)
+        or not isinstance(manifest.get("compression"), dict)
+        or not isinstance(manifest.get("schema"), list)
         or manifest.get("adapter_manifest_sha256")
         != sha256_file(root / "adapter-result-manifest.json")
         or manifest.get("parquet_sha256") != sha256_file(root / "results.parquet")
@@ -177,19 +171,20 @@ def verify_parquet_result(
         adapter_manifest.get("target_id") != manifest.get("target_id")
         or adapter_manifest.get("cycles") != manifest.get("cycles")
         or adapter_manifest.get("image_id") not in {None, manifest.get("image_id")}
-        or adapter_manifest.get("run_configuration_sha256")
-        != manifest.get("configuration_sha256")
+        or adapter_manifest.get("run_configuration_sha256") != manifest.get("configuration_sha256")
         or adapter_manifest.get("result_rows") != manifest.get("result_rows")
         or adapter_manifest.get("results_sha256") != manifest.get("adapter_results_sha256")
     ):
         raise CampaignError("campaign adapter result manifest identity differs")
-    expected = _expected_rows(workload, cycles) if workload is not None and cycles is not None else None
+    expected = (
+        _expected_rows(workload, cycles) if workload is not None and cycles is not None else None
+    )
     rows, statuses = _verify_parquet_rows(root / "results.parquet", manifest, expected)
     if manifest.get("result_rows") != rows or manifest.get("statuses") != statuses:
         raise CampaignError("campaign Parquet result coverage differs")
     if diagnostics is not None and (
         not isinstance(diagnostics, dict)
-        or set(diagnostics) != {"adapter_csv_sha256", "path", "sha256"}
+        or not {"adapter_csv_sha256", "path", "sha256"} <= set(diagnostics)
         or SHA256.fullmatch(str(diagnostics.get("adapter_csv_sha256"))) is None
         or SHA256.fullmatch(str(diagnostics.get("sha256"))) is None
         or diagnostics.get("path") != "diagnostics.parquet"

@@ -16,9 +16,9 @@ profile-specific scientific and structural invariants.
 | `era5-land-2025-pilot` | model-derived | Fixed December 2025 gridded pilot | Yes, Copernicus CDS |
 | `era5-global-2025` | model-derived | Full-year global ERA5 acquisition descriptor and sharded campaigns | Yes, Copernicus CDS |
 
-List profiles with `uv run hsb data list`. A packaged ID may be replaced by a
-`path:<profile.json>` reference, but provider dispatch remains restricted to the
-six implemented providers.
+List profiles with `uv run hsb catalog list profiles`. A packaged ID may be
+replaced by a `path:<profile.json>` reference. Its explicit `handler` must name
+one of the six implemented data handlers.
 
 ## Canonical WBGT inputs
 
@@ -95,7 +95,7 @@ by manifest identity and retains exact read/verification support for historical
 
 ## Local CSV
 
-The local importer requires a UTF-8 source CSV and a closed JSON mapping:
+The local importer requires a UTF-8 source CSV and a JSON mapping manifest:
 
 ```sh
 uv run hsb data build local-csv .hsb/data/imported \
@@ -228,7 +228,7 @@ path and content identity.
 Generator N's declared `workload.csv` and local CSV's role-`data` artifact use
 the canonical generated projection. NASA POWER's `workload` declaration and
 ERA5's single role-`data` declaration select their realistic projections.
-Both global ERA5 manifests select the format-v2 sharded path instead.
+Both global ERA5 manifests select the multi-shard adapter and Parquet store.
 
 All acquisition and build outputs are exclusive: commands fail if the output
 path already exists, preventing accidental overwrite of source or normalized

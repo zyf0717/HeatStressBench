@@ -4,8 +4,8 @@ HeatStressBench contains four explicit workflows. A run definition selects one
 workflow and names its required inputs; it cannot load new application code.
 
 ```sh
-uv run hsb run list
-uv run hsb run validate numeric-comparison
+uv run hsb catalog list runs
+uv run hsb catalog show runs numeric-comparison
 ```
 
 Workflow bindings are direct paths: `--input NAME=PATH`. Numeric result inputs
@@ -18,9 +18,9 @@ successful values are validated before analysis.
 Required inputs: `left`, `right`.
 
 ```sh
-uv run hsb run start numeric-comparison \
-  --input left=.hsb/campaigns/example/results/heatstress \
-  --input right=.hsb/campaigns/example/results/heatstress-r \
+uv run hsb workflow start numeric-comparison \
+  --input left=.hsb/campaigns/example/results/all/0001/heatstress \
+  --input right=.hsb/campaigns/example/results/all/0001/heatstress-r \
   --workspace .hsb/runs/a-vs-b
 ```
 
@@ -36,7 +36,7 @@ The workflow resolves dataset type and executable input from `manifest.json`:
 NASA POWER's declared `workload` artifact or a non-sharded ERA5 bundle's single
 artifact with role `data`. It projects all six target inputs, validates source
 maps, resolves harmonized capability cohorts, and verifies effective controls.
-Global format-v2 ERA5 campaigns instead use `hsb campaign analyze` over their
+Global multi-shard ERA5 campaigns instead use `hsb campaign analyze` over their
 durable Parquet results.
 
 `left` and `right` must already have been executed against the corresponding
@@ -95,7 +95,7 @@ deterministic percentile-bootstrap interval. Progress is resumable.
 A successful workflow writes `<workspace>/artifacts/result.json`.
 
 ```sh
-uv run hsb run report .hsb/runs/a-vs-b .hsb/reports/a-vs-b.md
+uv run hsb workflow report .hsb/runs/a-vs-b .hsb/reports/a-vs-b.md
 ```
 
 The JSON result is authoritative; Markdown is a concise view. Generated and
