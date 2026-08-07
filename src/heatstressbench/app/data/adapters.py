@@ -74,7 +74,6 @@ def decomposition_bundle(root: Path) -> DatasetBundle:
         DESIGN_CASES_FILENAME,
         DESIGN_FILENAME,
         ROW_DIGEST_FILENAME,
-        SCHEMA_ID,
         WORKLOAD_FILENAME,
         verify_decomposition_bundle,
     )
@@ -83,7 +82,7 @@ def decomposition_bundle(root: Path) -> DatasetBundle:
     return DatasetBundle(
         summary.root,
         f"sha256:{summary.manifest_sha256}",
-        SCHEMA_ID,
+        summary.schema_id,
         "generated",
         summary.row_count,
         0,
@@ -110,9 +109,9 @@ def wbgt_bundle(root: Path) -> tuple[str, str, DatasetBundle]:
     if isinstance(schema, dict) and schema.get("id") == "hsb-wbgt-realistic-input-v1":
         return "nasa-power", "nasa-power", nasa_power_bundle(root)
     schema_id = manifest.get("schema_id")
-    from heatstressbench.app.data.decomposition import SCHEMA_ID as DECOMPOSITION_SCHEMA_ID
+    from heatstressbench.app.data.decomposition import SUPPORTED_SCHEMA_IDS
 
-    if schema_id == DECOMPOSITION_SCHEMA_ID:
+    if schema_id in SUPPORTED_SCHEMA_IDS:
         return "decomposition-sweep", "decomposition", decomposition_bundle(root)
     if schema_id == ERA5_SCHEMA_ID:
         verify_era5_bundle(root)

@@ -24,7 +24,7 @@ if (!grepl('"format_version":1', config_text, fixed = TRUE) ||
   fail("run configuration does not support heatstress-r")
 }
 decomposition <- grepl(
-  '"schema_id":"hsb-wbgt-decomposition-sweep-v1"', config_text, fixed = TRUE
+  '"schema_id":"hsb-wbgt-decomposition-sweep-v[12]"', config_text
 )
 
 expected <- c(

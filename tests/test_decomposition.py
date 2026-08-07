@@ -11,6 +11,7 @@ from heatstressbench.app.data.decomposition import (
     DESIGN_CASES_FILENAME,
     DESIGN_FILENAME,
     FACTORS,
+    INTERACTION_REGISTRY,
     MANIFEST_FILENAME,
     WORKLOAD_FILENAME,
     generate_decomposition_bundle,
@@ -25,18 +26,34 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     root = tmp_path / "bundle"
     summary = generate_decomposition_bundle(root)
 
-    assert summary.row_count == 22_215
-    assert summary.case_count == 22_219
-    assert summary.omitted_cases == 1_156
-    assert summary.manifest_sha256 == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+    assert summary.row_count == 8_217
+    assert summary.case_count == 8_234
+    assert summary.omitted_cases == 578
+    assert summary.manifest_sha256 == "080af1792b0a7e526d514e7f4ef9d1da7c2036353fd9a08b3317d8188b4f4a43"
+    assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v2"
+    assert summary.recipe_id == "decomposition-sweep-v2"
     assert verify_decomposition_bundle(root) == summary
     manifest = json.loads((root / MANIFEST_FILENAME).read_text())
     assert manifest["artifacts"] == {
-        "design-cases.csv": "340bf4a96319cbb0b1388fb8f0fb003cf2f7ae7b28ca51359208d4a5edb14596",
-        "design.json": "7242631b7b5a8f9947c07657fdb7ad9fbdecad7fbad546e2c6a993ba101e58d7",
-        "row-digests.csv": "b6f397b974bf3f237482094e9b3fcbfb8645dff8a232d98240d1daea6b2c66e0",
-        "workload.csv": "05a77f6447080eefdd4b09d69c04391135caff5d4db5a6dc7a8c3f7805d0b923",
+        "design-cases.csv": "a038e12d1aa4590689bbca53a1286711998438639ee35c224988bcab6efd66a8",
+        "design.json": "dfc4d2b5548730759a2ab3af966dd29eadb509816a91f9a6edbaf25fc02581dc",
+        "row-digests.csv": "aebfb5a08d0756f39e14020cb9678d36b5ada391f52211713b297a75707e64b4",
+        "workload.csv": "8acce04551960279b5f11fca416747d046e8c3ceeaff94df73b3e4c8bd8e07fb",
     }
+
+
+def test_decomposition_v1_known_answer_remains_verifiable(tmp_path: Path) -> None:
+    root = tmp_path / "bundle-v1"
+    summary = generate_decomposition_bundle(root, version=1)
+
+    assert (summary.row_count, summary.case_count, summary.omitted_cases) == (
+        22_215,
+        22_219,
+        1_156,
+    )
+    assert summary.manifest_sha256 == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+    assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v1"
+    assert verify_decomposition_bundle(root) == summary
 
 
 def test_decomposition_design_covers_levels_and_valid_source_rows(tmp_path: Path) -> None:
@@ -49,8 +66,20 @@ def test_decomposition_design_covers_levels_and_valid_source_rows(tmp_path: Path
     } == FACTORS
     with (root / DESIGN_CASES_FILENAME).open(encoding="ascii", newline="") as stream:
         cases = list(csv.DictReader(stream))
-    assert {row["kind"] for row in cases} == {"baseline", "main", "interaction"}
+    assert {row["kind"] for row in cases} == {"baseline", "main", "interaction", "boundary"}
     assert len({row["anchor_id"] for row in cases}) == 5
+    assert all(row["outcome_scope"] and row["mechanism"] for row in cases)
+    declared = {
+        (left, right, scope, mechanism)
+        for left, right, scope, mechanism in INTERACTION_REGISTRY
+    }
+    generated = {
+        (row["factor_a"], row["factor_b"], row["outcome_scope"], row["mechanism"])
+        for row in cases
+        if row["kind"] == "interaction"
+    }
+    assert generated == declared
+    assert all(row["boundary_id"] for row in cases if row["kind"] == "boundary")
     with (root / WORKLOAD_FILENAME).open(encoding="ascii", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == len({row["row_id"] for row in rows})
@@ -97,7 +126,7 @@ def test_decomposition_uses_normal_campaign_bundle(tmp_path: Path) -> None:
     assert (profile, variant, bundle.accepted_rows) == (
         "decomposition-sweep",
         "decomposition",
-        22_215,
+        8_217,
     )
     assert set(bundle.artifacts) == {"data", "design", "design-cases", "row-digests"}
     assert adapter_for_manifest(root / MANIFEST_FILENAME) is None

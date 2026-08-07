@@ -20,8 +20,11 @@ from heatstressbench.app.wbgt.realistic import BASE_HEADER, TARGETS, RealisticPr
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_file, sha256_hex
 
-SCHEMA_ID = "hsb-wbgt-decomposition-sweep-v1"
-RECIPE_ID = "decomposition-sweep-v1"
+V1_SCHEMA_ID = "hsb-wbgt-decomposition-sweep-v1"
+V1_RECIPE_ID = "decomposition-sweep-v1"
+SCHEMA_ID = "hsb-wbgt-decomposition-sweep-v2"
+RECIPE_ID = "decomposition-sweep-v2"
+SUPPORTED_SCHEMA_IDS = frozenset({V1_SCHEMA_ID, SCHEMA_ID})
 PROFILE_ID = "decomposition-sweep"
 WORKLOAD_FILENAME = "workload.csv"
 DESIGN_CASES_FILENAME = "design-cases.csv"
@@ -146,11 +149,43 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
     },
 }
 
-CASE_HEADER = (
+V1_CASE_HEADER = (
     "case_id", "row_id", "anchor_id", "kind", "factor_a", "level_a", "tier_a",
     "factor_b", "level_b", "tier_b", "baseline_row_id", "factor_a_row_id",
     "factor_b_row_id",
 )
+CASE_HEADER = (*V1_CASE_HEADER, "outcome_scope", "mechanism", "boundary_id")
+
+INTERACTION_REGISTRY: tuple[tuple[str, str, str, str], ...] = (
+    ("air_temperature_c", "dew_point_depression_c", "shared", "humidity-vapour-pressure"),
+    ("air_temperature_c", "wind_speed_m_s", "tg", "wind-processing"),
+    ("air_temperature_c", "pressure_hpa", "tnwb", "pressure"),
+    ("dew_point_depression_c", "wind_speed_m_s", "tnwb", "humidity-vapour-pressure"),
+    ("dew_point_depression_c", "pressure_hpa", "tnwb", "pressure"),
+    ("wind_speed_m_s", "solar_radiation_w_m2", "shared", "shortwave"),
+    ("solar_radiation_w_m2", "direct_fraction", "tg", "radiation-partition"),
+    ("solar_radiation_w_m2", "latitude_deg_north", "shared", "solar-geometry"),
+    ("solar_radiation_w_m2", "longitude_deg_east", "shared", "solar-geometry"),
+    ("solar_radiation_w_m2", "date", "shared", "solar-geometry"),
+    ("solar_radiation_w_m2", "utc_hour", "shared", "solar-geometry"),
+    ("direct_fraction", "latitude_deg_north", "tg", "radiation-partition"),
+    ("direct_fraction", "longitude_deg_east", "tg", "radiation-partition"),
+    ("direct_fraction", "date", "tg", "radiation-partition"),
+    ("direct_fraction", "utc_hour", "tg", "radiation-partition"),
+)
+
+FACTOR_PATHWAYS: dict[str, tuple[str, str]] = {
+    "air_temperature_c": ("shared", "humidity-vapour-pressure"),
+    "dew_point_depression_c": ("shared", "humidity-vapour-pressure"),
+    "wind_speed_m_s": ("shared", "wind-processing"),
+    "solar_radiation_w_m2": ("shared", "shortwave"),
+    "pressure_hpa": ("shared", "pressure"),
+    "direct_fraction": ("tg", "radiation-partition"),
+    "latitude_deg_north": ("shared", "solar-geometry"),
+    "longitude_deg_east": ("shared", "solar-geometry"),
+    "date": ("shared", "solar-geometry"),
+    "utc_hour": ("shared", "solar-geometry"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +195,8 @@ class DecompositionBundle:
     case_count: int
     omitted_cases: int
     manifest_sha256: str
+    schema_id: str
+    recipe_id: str
 
 
 def _tier(factor: str, level: str) -> str:
@@ -210,7 +247,7 @@ def _key(values: dict[str, str]) -> tuple[str, ...]:
     return tuple(values[factor] for factor in FACTORS)
 
 
-def _design() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], int]:
+def _design_v1() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], int]:
     rows: list[WorkloadRow] = []
     cases: list[tuple[str, ...]] = []
     row_ids: dict[tuple[str, ...], str] = {}
@@ -284,16 +321,16 @@ def _design() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], int
     return tuple(rows), tuple(cases), omitted
 
 
-def _case_bytes(cases: tuple[tuple[str, ...], ...]) -> bytes:
+def _case_bytes(cases: tuple[tuple[str, ...], ...], header: tuple[str, ...]) -> bytes:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
-    writer.writerow(CASE_HEADER)
+    writer.writerow(header)
     writer.writerows(cases)
     return stream.getvalue().encode("ascii")
 
 
-def _artifacts() -> tuple[dict[str, bytes], dict[str, int]]:
-    rows, cases, omitted = _design()
+def _artifacts_v1() -> tuple[dict[str, bytes], dict[str, int]]:
+    rows, cases, omitted = _design_v1()
     workload = WORKLOAD_HEADER + b"".join(canonical_row_line(row) for row in rows)
     digests = ROW_DIGEST_HEADER + b"".join(
         f"{row.row_id},{sha256_hex(canonical_row_line(row))}\n".encode("ascii") for row in rows
@@ -307,30 +344,301 @@ def _artifacts() -> tuple[dict[str, bytes], dict[str, int]]:
         },
         "format_version": 1,
         "omitted_invalid_cases": omitted,
+        "recipe_id": V1_RECIPE_ID,
+        "row_count": len(rows),
+        "target_policies": TARGET_POLICIES,
+    }
+    return {
+        WORKLOAD_FILENAME: workload,
+        DESIGN_CASES_FILENAME: _case_bytes(cases, V1_CASE_HEADER),
+        DESIGN_FILENAME: canonical_json_bytes(design),
+        ROW_DIGEST_FILENAME: digests,
+    }, {"cases": len(cases), "omitted": omitted, "rows": len(rows)}
+
+
+def _boundary_specs() -> tuple[dict[str, object], ...]:
+    specs: list[dict[str, object]] = []
+
+    def add(
+        boundary_id: str,
+        updates: dict[str, str],
+        factor: str,
+        scope: str,
+        mechanism: str,
+        anchor: str = "mild-daytime",
+    ) -> None:
+        specs.append(
+            {
+                "anchor": anchor,
+                "boundary_id": boundary_id,
+                "factor": factor,
+                "mechanism": mechanism,
+                "outcome_scope": scope,
+                "updates": updates,
+            }
+        )
+
+    for value in ("0.099", "0.1", "0.101", "0.129", "0.13", "0.131"):
+        add(f"wind-floor-{value}", {"wind_speed_m_s": value}, "wind_speed_m_s", "shared", "wind-processing")
+    for value in ("0.899", "0.9", "0.901"):
+        add(f"direct-clamp-{value}", {"direct_fraction": value}, "direct_fraction", "tg", "radiation-partition")
+    for value in (
+        "9.999", "10", "10.001", "14.999", "15", "15.001", "899.999", "900", "900.001"
+    ):
+        add(f"legacy-radiation-{value}", {"solar_radiation_w_m2": value}, "solar_radiation_w_m2", "shared", "shortwave")
+    zenith_degrees = (
+        ("1.57", "89.9543738355"),
+        ("1.54", "88.2355009252"),
+        ("1.52", "87.089584491"),
+    )
+    for radians, centre in zenith_degrees:
+        for suffix, latitude in (
+            ("below", str(Decimal(centre) - Decimal("0.001"))),
+            ("at", centre),
+            ("above", str(Decimal(centre) + Decimal("0.001"))),
+        ):
+            add(
+                f"legacy-zenith-{radians}-{suffix}",
+                {
+                    "latitude_deg_north": latitude,
+                    "longitude_deg_east": "0",
+                    "date": "2024-03-20",
+                    "utc_hour": "12",
+                },
+                "latitude_deg_north",
+                "shared",
+                "solar-geometry",
+            )
+    for longitude in ("-0.001", "0", "0.001"):
+        add(
+            f"solar-horizon-longitude-{longitude}",
+            {
+                "latitude_deg_north": "0",
+                "longitude_deg_east": longitude,
+                "date": "2024-03-20",
+                "utc_hour": "6",
+            },
+            "longitude_deg_east",
+            "shared",
+            "solar-geometry",
+        )
+    for longitude in ("-180", "-179.999", "179.999", "180"):
+        add(f"longitude-seam-{longitude}", {"longitude_deg_east": longitude}, "longitude_deg_east", "shared", "solar-geometry")
+    for value in ("1950-01-01", "2024-02-29", "2049-12-31"):
+        add(f"date-seam-{value}", {"date": value}, "date", "shared", "solar-geometry")
+    add("time-seam-before", {"date": "2024-03-20", "utc_hour": "23"}, "utc_hour", "shared", "solar-geometry")
+    add("time-seam-after", {"date": "2024-03-21", "utc_hour": "0"}, "utc_hour", "shared", "solar-geometry")
+    pressure_states = (
+        ("60", "0", "225", "0.099"),
+        ("60", "0.0001", "225", "0.101"),
+        ("60", "0", "300", "0.129"),
+        ("60", "0.0001", "300", "0.131"),
+        ("80", "0", "500", "0.099"),
+        ("80", "0.0001", "500", "0.101"),
+        ("80", "0", "700", "0.129"),
+        ("80", "0.0001", "700", "0.131"),
+    )
+    for ordinal, (air, depression, pressure, wind) in enumerate(pressure_states, 1):
+        add(
+            f"pressure-pole-{ordinal:02d}",
+            {
+                "air_temperature_c": air,
+                "dew_point_depression_c": depression,
+                "pressure_hpa": pressure,
+                "solar_radiation_w_m2": "1000",
+                "wind_speed_m_s": wind,
+            },
+            "pressure_hpa",
+            "tnwb",
+            "solver-domain",
+            anchor="hot-humid",
+        )
+    return tuple(specs)
+
+
+def _design_v2() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], int]:
+    rows: list[WorkloadRow] = []
+    cases: list[tuple[str, ...]] = []
+    row_ids: dict[tuple[str, ...], str] = {}
+    omitted = 0
+
+    def row_id(values: dict[str, str]) -> str:
+        identity = _key(values)
+        if identity not in row_ids:
+            identifier = f"wbgt-row-{len(rows) + 1:08d}"
+            row_ids[identity] = identifier
+            rows.append(_row(values, identifier))
+        return row_ids[identity]
+
+    def add_case(
+        anchor: str,
+        kind: str,
+        values: dict[str, str],
+        factor_a: str = "",
+        level_a: str = "",
+        factor_b: str = "",
+        level_b: str = "",
+        baseline: str = "",
+        single_a: str = "",
+        single_b: str = "",
+        outcome_scope: str = "shared",
+        mechanism: str = "reference",
+        boundary_id: str = "",
+    ) -> None:
+        cases.append(
+            (
+                f"case-{len(cases) + 1:08d}",
+                row_id(values),
+                anchor,
+                kind,
+                factor_a,
+                level_a,
+                _tier(factor_a, level_a) if factor_a else "",
+                factor_b,
+                level_b,
+                _tier(factor_b, level_b) if factor_b else "",
+                baseline,
+                single_a,
+                single_b,
+                outcome_scope,
+                mechanism,
+                boundary_id,
+            )
+        )
+
+    for anchor_id, anchor in ANCHORS.items():
+        baseline_id = row_id(anchor)
+        add_case(anchor_id, "baseline", anchor, baseline=baseline_id)
+        singles: dict[tuple[str, str], str] = {}
+        for factor, levels in FACTORS.items():
+            scope, mechanism = FACTOR_PATHWAYS[factor]
+            for level in levels:
+                if level == anchor[factor]:
+                    continue
+                values = {**anchor, factor: level}
+                if not _valid(values):
+                    omitted += 1
+                    continue
+                single_id = row_id(values)
+                singles[factor, level] = single_id
+                add_case(
+                    anchor_id,
+                    "main",
+                    values,
+                    factor,
+                    level,
+                    baseline=baseline_id,
+                    single_a=single_id,
+                    outcome_scope=scope,
+                    mechanism=mechanism,
+                )
+        for left, right, scope, mechanism in INTERACTION_REGISTRY:
+            for left_level in FACTORS[left]:
+                if left_level == anchor[left]:
+                    continue
+                for right_level in FACTORS[right]:
+                    if right_level == anchor[right]:
+                        continue
+                    values = {**anchor, left: left_level, right: right_level}
+                    if not _valid(values):
+                        omitted += 1
+                        continue
+                    add_case(
+                        anchor_id,
+                        "interaction",
+                        values,
+                        left,
+                        left_level,
+                        right,
+                        right_level,
+                        baseline_id,
+                        singles.get((left, left_level), ""),
+                        singles.get((right, right_level), ""),
+                        scope,
+                        mechanism,
+                    )
+
+    for spec in _boundary_specs():
+        anchor_id = str(spec["anchor"])
+        anchor = ANCHORS[anchor_id]
+        updates = spec["updates"]
+        assert isinstance(updates, dict)
+        values = {**anchor, **{str(key): str(value) for key, value in updates.items()}}
+        if not _valid(values):
+            raise AssertionError(f"invalid declared boundary case: {spec['boundary_id']}")
+        factor = str(spec["factor"])
+        add_case(
+            anchor_id,
+            "boundary",
+            values,
+            factor,
+            values[factor],
+            baseline=row_id(anchor),
+            outcome_scope=str(spec["outcome_scope"]),
+            mechanism=str(spec["mechanism"]),
+            boundary_id=str(spec["boundary_id"]),
+        )
+    return tuple(rows), tuple(cases), omitted
+
+
+def _artifacts_v2() -> tuple[dict[str, bytes], dict[str, int]]:
+    rows, cases, omitted = _design_v2()
+    workload = WORKLOAD_HEADER + b"".join(canonical_row_line(row) for row in rows)
+    digests = ROW_DIGEST_HEADER + b"".join(
+        f"{row.row_id},{sha256_hex(canonical_row_line(row))}\n".encode("ascii") for row in rows
+    )
+    design = {
+        "anchors": ANCHORS,
+        "boundary_cases": [str(record["boundary_id"]) for record in _boundary_specs()],
+        "case_count": len(cases),
+        "factors": {
+            factor: [{"tier": _tier(factor, level), "value": level} for level in levels]
+            for factor, levels in FACTORS.items()
+        },
+        "format_version": 2,
+        "interaction_registry": [
+            {
+                "factor_a": left,
+                "factor_b": right,
+                "mechanism": mechanism,
+                "outcome_scope": scope,
+            }
+            for left, right, scope, mechanism in INTERACTION_REGISTRY
+        ],
+        "omitted_invalid_cases": omitted,
         "recipe_id": RECIPE_ID,
         "row_count": len(rows),
         "target_policies": TARGET_POLICIES,
     }
     return {
         WORKLOAD_FILENAME: workload,
-        DESIGN_CASES_FILENAME: _case_bytes(cases),
+        DESIGN_CASES_FILENAME: _case_bytes(cases, CASE_HEADER),
         DESIGN_FILENAME: canonical_json_bytes(design),
         ROW_DIGEST_FILENAME: digests,
     }, {"cases": len(cases), "omitted": omitted, "rows": len(rows)}
 
 
-def generate_decomposition_bundle(output: Path) -> DecompositionBundle:
+def generate_decomposition_bundle(output: Path, *, version: int = 2) -> DecompositionBundle:
     if output.exists() or output.is_symlink():
         raise BundleError(f"output already exists: {output}")
-    artifacts, counts = _artifacts()
+    if version == 1:
+        artifacts, counts = _artifacts_v1()
+        schema_id = V1_SCHEMA_ID
+        recipe_id = V1_RECIPE_ID
+    elif version == 2:
+        artifacts, counts = _artifacts_v2()
+        schema_id = SCHEMA_ID
+        recipe_id = RECIPE_ID
+    else:
+        raise BundleError(f"decomposition design version is unsupported: {version}")
     manifest = {
         "artifacts": {name: sha256_hex(content) for name, content in sorted(artifacts.items())},
         "classification": "generated",
         "counts": counts,
         "format_version": 1,
         "profile": PROFILE_ID,
-        "recipe": RECIPE_ID,
-        "schema_id": SCHEMA_ID,
+        "recipe": recipe_id,
+        "schema_id": schema_id,
     }
     output.mkdir(parents=True)
     for name, content in artifacts.items():
@@ -339,7 +647,7 @@ def generate_decomposition_bundle(output: Path) -> DecompositionBundle:
     (output / MANIFEST_FILENAME).write_bytes(manifest_bytes)
     return DecompositionBundle(
         output.resolve(), counts["rows"], counts["cases"], counts["omitted"],
-        sha256_hex(manifest_bytes),
+        sha256_hex(manifest_bytes), schema_id, recipe_id,
     )
 
 
@@ -350,15 +658,22 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
         manifest = json.loads(manifest_bytes)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BundleError(f"decomposition bundle is invalid: {root}") from error
-    artifacts, counts = _artifacts()
+    schema_id = manifest.get("schema_id")
+    recipe_id = manifest.get("recipe")
+    if schema_id == V1_SCHEMA_ID and recipe_id == V1_RECIPE_ID:
+        artifacts, counts = _artifacts_v1()
+    elif schema_id == SCHEMA_ID and recipe_id == RECIPE_ID:
+        artifacts, counts = _artifacts_v2()
+    else:
+        raise BundleError("decomposition bundle identity is unsupported")
     expected = {
         "artifacts": {name: sha256_hex(content) for name, content in sorted(artifacts.items())},
         "classification": "generated",
         "counts": counts,
         "format_version": 1,
         "profile": PROFILE_ID,
-        "recipe": RECIPE_ID,
-        "schema_id": SCHEMA_ID,
+        "recipe": recipe_id,
+        "schema_id": schema_id,
     }
     if manifest != expected or manifest_bytes != canonical_json_bytes(expected):
         raise BundleError("decomposition bundle manifest differs")
@@ -371,7 +686,13 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
         except OSError as error:
             raise BundleError(f"decomposition bundle artifact is unavailable: {name}") from error
     return DecompositionBundle(
-        root, counts["rows"], counts["cases"], counts["omitted"], sha256_hex(manifest_bytes)
+        root,
+        counts["rows"],
+        counts["cases"],
+        counts["omitted"],
+        sha256_hex(manifest_bytes),
+        str(schema_id),
+        str(recipe_id),
     )
 
 

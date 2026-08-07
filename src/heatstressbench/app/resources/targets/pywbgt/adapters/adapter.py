@@ -186,8 +186,9 @@ def main(arguments: list[str]) -> None:
     config_digest = hashlib.sha256(config_content).hexdigest()
     target_version = importlib.metadata.version("pywbgt")
 
-    decomposition = config.get("source") == {
-        "schema_id": "hsb-wbgt-decomposition-sweep-v1"
+    decomposition = config.get("source", {}).get("schema_id") in {
+        "hsb-wbgt-decomposition-sweep-v1",
+        "hsb-wbgt-decomposition-sweep-v2",
     }
     row_ids, arrays, timestamps = read_input(input_path, decomposition=decomposition)
     results_path = output_dir / "results.csv"

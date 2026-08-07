@@ -28,8 +28,9 @@ occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_content) ||
 occursin("\"heatstress-jl\"", config_content) ||
     fail("run configuration does not support heatstress-jl")
 config_digest = bytes2hex(sha256(config_content))
-decomposition = occursin(
-    "\"schema_id\":\"hsb-wbgt-decomposition-sweep-v1\"", config_content
+decomposition = any(
+    occursin("\"schema_id\":\"hsb-wbgt-decomposition-sweep-v$(version)\"", config_content)
+    for version in (1, 2)
 )
 
 lines = readlines(input_path)

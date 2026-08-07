@@ -6,10 +6,10 @@
 #undef main
 
 extern int calc_solar_parameters(
-    int year, int month, double day, double lat, double lon,
-    double *solar, double *cza, double *fdir
+    int year, int month, double day, float lat, float lon,
+    float *solar, float *cza, float *fdir
 );
-extern double emis_atm(double temperature_k, double relative_humidity);
+extern float emis_atm(float temperature_k, float relative_humidity);
 
 static const char *component_status(float value, const char *input_status, int target_status)
 {
@@ -101,9 +101,9 @@ static void write_components(
             print_component(stream, wet_status, wet);
             fputc(',', stream);
             print_component(stream, wbgt_status, wbgt);
-            double effective_solar = row->radiation_w_m2;
-            double cza = 0.0;
-            double fdir = 0.0;
+            float effective_solar = row->radiation_w_m2;
+            float cza = 0.0f;
+            float fdir = 0.0f;
             double decimal_day = row->day +
                 (row->hour + row->minute / 60.0) / 24.0;
             calc_solar_parameters(
@@ -123,7 +123,7 @@ static void write_components(
                 fdir,
                 fmax((double) row->wind_m_s, 0.13),
                 (double) row->pressure_hpa,
-                emis_atm((double) row->air_c + 273.15, relative_humidity / 100.0)
+                (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
             );
             if (strcmp(wet_status, "ok") == 0) {
                 fprintf(stream, "%.9g", (double) esat((double) wet + 273.15, 0));

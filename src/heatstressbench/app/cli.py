@@ -273,6 +273,29 @@ def _run(args: argparse.Namespace) -> object:
 
 
 def _campaign(args: argparse.Namespace) -> object:
+    if args.action == "analyze-decomposition":
+        from heatstressbench.app.wbgt.decomposition import (
+            analyze_decomposition,
+            default_decomposition_output,
+            write_decomposition_analysis,
+        )
+
+        campaign = Path(args.campaign)
+        output = (
+            Path(args.output)
+            if args.output
+            else default_decomposition_output(campaign)
+        )
+        return _response(
+            write_decomposition_analysis(
+                analyze_decomposition(
+                    campaign,
+                    docker=Path(args.docker) if args.docker else None,
+                ),
+                output,
+                overwrite=bool(args.overwrite),
+            )
+        )
     if args.action == "analyze":
         from heatstressbench.app.campaigns.analysis import (
             analyze_campaign,
@@ -427,6 +450,11 @@ def parser() -> argparse.ArgumentParser:
     campaign_analyze.add_argument("campaign")
     campaign_analyze.add_argument("--output")
     campaign_analyze.add_argument("--overwrite", action="store_true")
+    campaign_decomposition = campaign.add_parser("analyze-decomposition")
+    campaign_decomposition.add_argument("campaign")
+    campaign_decomposition.add_argument("--output")
+    campaign_decomposition.add_argument("--overwrite", action="store_true")
+    campaign_decomposition.add_argument("--docker")
     return root
 
 

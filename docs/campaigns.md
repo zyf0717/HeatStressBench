@@ -103,7 +103,7 @@ checkpoint/resume, and result Parquet persistence do not depend on NetCDF or
 ERA5.
 
 The decomposition sweep uses the normal format-v1 campaign path: its complete
-22,215-row workload runs once for each target, serially in canonical target
+8,217-row v2 workload runs once for each target, serially in canonical target
 order. It does not use the shard scheduler or accept `--max-rows-per-shard`,
 `--workers`, date selection, or target diagnostics.
 
@@ -228,11 +228,29 @@ metrics use only rows where both targets returned `ok`, while separate normalize
 tables retain every status combination. The ten largest successful discrepancies
 per pair are retained; no full row-level comparison is written.
 
-For a decomposition campaign the same command additionally writes main-effect,
+For compatibility, a decomposition campaign passed to `campaign analyze`
+additionally writes whole-WBGT main-effect,
 two-factor interaction, status-effect, effective-input, and contrast-envelope
 tables. Effects are signed target-A-minus-target-B contrasts relative to one
 declared anchor. Envelopes are unweighted descriptive summaries, not global
 factor-importance or correctness estimates.
+
+For the complete hierarchical Tg/Tnwb analysis, run the target-native component
+probes against the exact recorded images:
+
+```sh
+uv run --extra analysis hsb campaign analyze-decomposition \
+  .hsb/campaigns/decomposition-v2
+```
+
+The default output is
+`.hsb/analyses/<campaign-name>/decomposition-analysis`. It validates probe WBGT
+against the authoritative campaign outputs, verifies exact
+`0.2*ΔTg + 0.7*ΔTnwb` composition, analyzes Tg/Tnwb-specific declared
+interactions, stratifies exact component contributions by engineering tier, and
+retains identity-aware status pathologies. `--docker`, `--output`, and
+`--overwrite` control the local Docker executable and derived output only;
+campaign artifacts remain immutable.
 
 The same implementation can be imported from a notebook running in any Python
 environment that has HeatStressBench's `analysis` extra available:
@@ -263,3 +281,19 @@ write_campaign_analysis(
 ```
 
 Notebook servers and kernels are intentionally not project dependencies.
+
+The hierarchical API is also notebook-importable:
+
+```python
+from heatstressbench.app.wbgt.decomposition import (
+    analyze_decomposition,
+    default_decomposition_output,
+    write_decomposition_analysis,
+)
+
+analysis = analyze_decomposition(campaign)
+write_decomposition_analysis(
+    analysis,
+    default_decomposition_output(campaign),
+)
+```
