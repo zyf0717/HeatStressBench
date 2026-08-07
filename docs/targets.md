@@ -73,9 +73,17 @@ Generator N and mapped local CSV inputs while recording each dataset's own
 manifest and row map.
 
 Decomposition configurations use a separate target-aware schema and variant.
+New campaigns use `hsb-wbgt-decomposition-sweep-v2`; the v1 configurations stay
+packaged for historical inspection and validation.
 Canonical pressure and direct-fraction levels are passed only where the target
 accepts them as row-varying inputs. Fixed values, internal derivations, and
 target transformations remain native and are recorded in decomposition output.
+
+Decomposition mounts component probe shims into the campaign's immutable images.
+The shims call target-native Tg and Tnwb kernels, reproduce target WBGT, and do
+not modify production adapters. Cross-target quantities are labelled as either
+target-native/replayed state or derived comparable diagnostics; reconstructed
+diagnostics are never presented as direct target internals.
 
 ## Building images
 

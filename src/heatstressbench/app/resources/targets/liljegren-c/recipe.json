@@ -57,7 +57,7 @@
     "resolution": "runtime-resolved"
   },
   "configurations": {
-    "decomposition": "decomposition-liljegren-c",
+    "decomposition": "decomposition-v2-liljegren-c",
     "era5": "era5-liljegren-c",
     "generated": "generated-liljegren-c",
     "nasa-power": "nasa-power-liljegren-c"

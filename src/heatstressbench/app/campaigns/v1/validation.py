@@ -44,7 +44,10 @@ def verify(root: Path, runtime: ValidationRuntime) -> dict[str, object]:
         "era5": "era5",
     }
     schemas = {
-        "decomposition-sweep": "hsb-wbgt-decomposition-sweep-v1",
+        "decomposition-sweep": {
+            "hsb-wbgt-decomposition-sweep-v1",
+            "hsb-wbgt-decomposition-sweep-v2",
+        },
         "generator-n": "hsb-wbgt-input-v1",
         "local-csv": "hsb-wbgt-dataset-v1",
         "nasa-power": "hsb-wbgt-realistic-input-v1",
@@ -70,7 +73,11 @@ def verify(root: Path, runtime: ValidationRuntime) -> dict[str, object]:
         or not isinstance(dataset.get("accepted_rows"), int)
         or isinstance(dataset.get("accepted_rows"), bool)
         or int(dataset["accepted_rows"]) < 1
-        or dataset.get("schema_id") != schemas[profile]
+        or (
+            dataset.get("schema_id") not in schemas[profile]
+            if isinstance(schemas[profile], set)
+            else dataset.get("schema_id") != schemas[profile]
+        )
         or dataset.get("classification") not in {"generated", "observed", "model-derived", "mixed"}
         or SHA256.fullmatch(str(dataset.get("manifest_sha256"))) is None
         or not isinstance(executable, dict)

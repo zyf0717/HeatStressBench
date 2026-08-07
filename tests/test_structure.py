@@ -28,7 +28,7 @@ def test_resource_index_is_complete() -> None:
         "nasa-power-2025",
     }
     assert len(ids("runs")) == 4
-    assert len(ids("configurations")) == 23
+    assert len(ids("configurations")) == 29
     assert len(ids("wbgt")) == 2
     assert index()["format_version"] == 1
     configurations = set(ids("configurations"))

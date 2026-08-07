@@ -44,6 +44,33 @@ projections. The workflow performs analysis, not target execution. A campaign
 can create the six result bundles, after which selected pairs can be supplied
 here.
 
+## Hierarchical decomposition
+
+Synthetic decomposition treats recorded target WBGT as authoritative Level 0.
+Level 1 attributes each mutually successful pairwise difference exactly to
+`0.2*ΔTg` and `0.7*ΔTnwb`; analysis fails if the residual exceeds `1e-3 °C`.
+Level 2 runs anchor-conditional main effects and only declared mechanism-specific
+interactions separately for Tg and Tnwb. Whole-WBGT factor contrasts are
+secondary and are not global factor-importance estimates.
+
+Probe quantities such as effective wind, pressure, solar state, humidity, and
+target-formula saturation pressure are labelled `target-native/replayed`.
+Reconstructed longwave, absorbed shortwave, pressure-margin, and vapour-ratio
+quantities are labelled `derived-comparable-diagnostic`; reports do not describe
+them as direct target internals.
+
+The decomposition stops once a material discrepancy is attributable to a
+comparable preprocessing, physical-forcing, component-kernel, or solver/domain
+mechanism. Lower-level subterms are investigated only when necessary to resolve
+an otherwise unexplained material discrepancy.
+
+Synthetic contribution summaries are stratified as reference,
+implementation-boundary, physical-stress, solver-pathology, and an explicitly
+labelled all-designed-case engineering aggregate. They do not estimate
+real-world occurrence. Separate ERA5/NASA analysis supplies realistic prevalence
+and magnitude, NIOSH analysis supplies practical consequences, and performance
+analysis supplies computational implications.
+
 ## Consequence analysis
 
 Required inputs: `identities`, `left`, `right`.

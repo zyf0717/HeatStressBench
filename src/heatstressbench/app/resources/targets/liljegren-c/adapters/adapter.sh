@@ -26,7 +26,7 @@ grep -F '"operation_id":"liljegren-outdoor-wbgt-v1"' "$config_path" >/dev/null |
 grep -F '"liljegren-c"' "$config_path" >/dev/null ||
     fail "run configuration does not support liljegren-c"
 mode=generated
-if grep -F '"schema_id":"hsb-wbgt-decomposition-sweep-v1"' "$config_path" >/dev/null; then
+if grep -E '"schema_id":"hsb-wbgt-decomposition-sweep-v(1|2)"' "$config_path" >/dev/null; then
     mode=decomposition
 fi
 

@@ -48,7 +48,7 @@
     "resolution": "runtime-resolved"
   },
   "configurations": {
-    "decomposition": "decomposition-pywbgt",
+    "decomposition": "decomposition-v2-pywbgt",
     "era5": "era5-pywbgt",
     "generated": "generated-pywbgt",
     "nasa-power": "nasa-power-pywbgt"

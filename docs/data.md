@@ -67,11 +67,16 @@ Verification regenerates the expected bytes and requires exact equality.
 
 ## Decomposition sweep
 
-`decomposition-sweep-v1` generates 22,219 anchored design cases mapped onto
-22,215 unique canonical rows. Five declared reference scenarios are expanded
-through every valid one-factor level and every valid two-factor combination.
-Levels are labeled as reference, physical stress, or implementation boundary;
-they are engineering probes rather than climate-frequency claims.
+`decomposition-sweep-v2` generates 8,234 design cases mapped onto 8,217 unique
+canonical rows. Five declared reference scenarios retain every valid one-factor
+level, but two-factor cases are limited to 15 declared Tg/Tnwb mechanism pairs.
+Separate boundary cases cover wind floors, direct-fraction clamping, legacy
+radiation/zenith thresholds, solar and calendar seams, and wet-bulb pressure-pole
+stress. Every case declares `outcome_scope` and `mechanism`; these are
+anchor-conditional engineering probes rather than climate-frequency claims.
+Analysis assigns deduplicated rows to the exclusive `reference`,
+`implementation-boundary`, `physical-stress`, or `solver-pathology` tier. The
+combined `all-designed-cases` result is labelled an engineering-design aggregate.
 
 ```sh
 uv run hsb data build decomposition-sweep .hsb/data/decomposition-sweep
@@ -83,6 +88,10 @@ factor/anchor/policy definition, row digests, and a manifest. Pressure and
 direct fraction vary in the source. Campaign projection preserves them for
 targets with row-varying controls and applies each other target's declared
 fixed or internally derived policy.
+
+New builds use schema `hsb-wbgt-decomposition-sweep-v2`. Verification dispatches
+by manifest identity and retains exact read/verification support for historical
+`decomposition-sweep-v1` bundles without changing their meaning or hashes.
 
 ## Local CSV
 

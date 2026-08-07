@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 import subprocess
 import sys
@@ -51,10 +52,61 @@ def test_decomposition_sweep_builds_and_verifies(tmp_path: Path, capsys) -> None
     bundle = tmp_path / "decomposition"
     assert main(["data", "build", "decomposition-sweep", str(bundle)]) == 0
     result = _payload(capsys)["result"]
-    assert result["row_count"] == 22_215  # type: ignore[index]
-    assert result["case_count"] == 22_219  # type: ignore[index]
+    assert result["row_count"] == 8_217  # type: ignore[index]
+    assert result["case_count"] == 8_234  # type: ignore[index]
     assert main(["data", "verify", "decomposition-sweep", str(bundle)]) == 0
-    assert _payload(capsys)["result"]["omitted_cases"] == 1_156  # type: ignore[index]
+    assert _payload(capsys)["result"]["omitted_cases"] == 578  # type: ignore[index]
+
+
+def test_decomposition_analysis_cli_routes_options(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    calls = {}
+
+    def analyze(campaign, *, docker):
+        calls["analyze"] = (campaign, docker)
+        return "analysis"
+
+    def write(analysis, output, *, overwrite):
+        calls["write"] = (analysis, output, overwrite)
+        return {"output": str(output)}
+
+    monkeypatch.setattr(
+        "heatstressbench.app.wbgt.decomposition.analyze_decomposition", analyze
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.wbgt.decomposition.write_decomposition_analysis", write
+    )
+    campaign = tmp_path / "campaign"
+    output = tmp_path / "analysis"
+    docker = tmp_path / "docker"
+    assert (
+        main(
+            [
+                "campaign",
+                "analyze-decomposition",
+                str(campaign),
+                "--output",
+                str(output),
+                "--docker",
+                str(docker),
+                "--overwrite",
+            ]
+        )
+        == 0
+    )
+    assert calls["analyze"] == (campaign, docker)
+    assert calls["write"] == ("analysis", output, True)
+    assert _payload(capsys)["result"]["output"] == str(output)
+
+
+def test_matched_state_cli_and_public_module_are_removed() -> None:
+    with pytest.raises(SystemExit):
+        parser().parse_args(
+            ["campaign", "analyze-decomposition", "campaign", "--matched-top-n", "3"]
+        )
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("heatstressbench.app.wbgt.decomposition.matched")
 
 
 def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
