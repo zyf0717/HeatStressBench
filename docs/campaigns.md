@@ -13,6 +13,7 @@ auditing:
 flowchart TD
     subgraph setup[Pre-campaign setup]
         catalog["Select profile, target, and configuration manifests<br/>hsb catalog list / show"]
+        doctor["Optional host readiness preflight<br/>hsb doctor --profile PROFILE"]
         remote{"Does the profile require remote data?"}
         acquire["Acquire source responses<br/>hsb data acquire"]
         build_data["Build normalized dataset bundle<br/>hsb data build"]
@@ -21,11 +22,11 @@ flowchart TD
         build_image["Build each target image<br/>hsb target build"]
         image_ids["Immutable Docker image IDs"]
 
-        catalog --> remote
+        catalog --> doctor --> remote
         remote -- Yes --> acquire --> build_data
         remote -- No --> build_data
         build_data --> verify_data
-        catalog --> inspect_target --> build_image --> image_ids
+        doctor --> inspect_target --> build_image --> image_ids
     end
 
     verify_data --> start

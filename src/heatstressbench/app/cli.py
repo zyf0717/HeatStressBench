@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench import __version__
-from heatstressbench.app import campaigns, runs
+from heatstressbench.app import campaigns, doctor, runs
 from heatstressbench.app.audit import audit_campaign
 from heatstressbench.app.catalog import describe, ids, load
 from heatstressbench.app.data.service import BuildInputs
@@ -255,6 +255,8 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--work-root", default=".hsb/work", metavar="PATH")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("info")
+    doctor_command = commands.add_parser("doctor")
+    doctor_command.add_argument("--profile")
 
     catalog = commands.add_parser("catalog").add_subparsers(dest="action", required=True)
     catalog_list = catalog.add_parser("list")
@@ -368,6 +370,11 @@ def main(argv: list[str] | None = None) -> int:
                 "version": __version__,
                 "work_root": str(Path(args.work_root)),
             }
+        elif args.command == "doctor":
+            report = doctor.diagnose(Path(args.work_root), args.profile)
+            result = _response(report)
+            _emit(result)
+            return 0 if report["ready"] else 2
         elif args.command == "catalog":
             result = _catalog(args)
         elif args.command == "data":

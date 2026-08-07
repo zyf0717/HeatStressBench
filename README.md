@@ -46,6 +46,7 @@ version.
 ```sh
 uv sync --locked
 uv run hsb info
+uv run hsb doctor
 uv run hsb catalog list profiles
 uv run hsb catalog list targets
 uv run hsb catalog list runs
@@ -62,6 +63,7 @@ the artifacts they describe.
 
 ```text
 hsb [--work-root PATH] info
+hsb [--work-root PATH] doctor [--profile PROFILE]
 hsb catalog list KIND
 hsb catalog show KIND ID_OR_PATH_REFERENCE
 

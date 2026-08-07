@@ -4,6 +4,24 @@ HeatStressBench keeps target software outside its Python environment. Image
 construction may fetch dependencies; evaluated execution is offline and
 receives only declared inputs.
 
+## Readiness preflight
+
+`doctor` is a fast, read-only host check. Without a profile, unavailable Docker
+is advisory and unused optional dependencies are skipped. Selecting a profile
+makes Docker required and checks only dependencies needed by that profile; ERA5
+profiles therefore require the `era5` extra, while ordinary CSV workloads do
+not require PyArrow.
+
+```sh
+uv run hsb doctor
+uv run --extra era5 hsb doctor --profile era5-global-2025
+```
+
+The command does not contact services, validate credentials, pull images,
+create the work root, or inspect datasets. Use `data verify` for dataset
+integrity, `campaign verify` for campaign artifacts, and `campaign audit` for
+advisory provenance and platform drift.
+
 ## Target lifecycle
 
 `target inspect` returns a packaged recipe, digest, and advisory resource
