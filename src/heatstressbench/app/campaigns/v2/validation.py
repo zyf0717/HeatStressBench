@@ -44,10 +44,24 @@ def _validate_attempts(
     if not isinstance(attempts, list) or not attempts:
         raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
     for ordinal, attempt in enumerate(attempts, 1):
-        measurement = attempt.get("measurement") if isinstance(attempt, dict) else None
+        if not isinstance(attempt, dict):
+            raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
+        measurement = attempt.get("measurement")
+        legacy_interruption = (
+            ordinal < len(attempts)
+            and attempt.get("completed_at_utc") is None
+            and attempt.get("failure") is None
+            and measurement is None
+        )
+        adopted_success = (
+            ordinal == len(attempts)
+            and state.get("status") == "succeeded"
+            and isinstance(state.get("result"), dict)
+            and attempt.get("failure") is None
+            and measurement is None
+        )
         if (
-            not isinstance(attempt, dict)
-            or set(attempt)
+            set(attempt)
             != {
                 "completed_at_utc",
                 "failure",
@@ -57,9 +71,18 @@ def _validate_attempts(
             }
             or attempt.get("ordinal") != ordinal
             or not isinstance(attempt.get("started_at_utc"), str)
-            or not isinstance(attempt.get("completed_at_utc"), str)
+            or (
+                not isinstance(attempt.get("completed_at_utc"), str)
+                and not legacy_interruption
+            )
             or not isinstance(attempt.get("failure"), (str, type(None)))
             or not isinstance(measurement, (dict, type(None)))
+            or (
+                measurement is None
+                and not isinstance(attempt.get("failure"), str)
+                and not legacy_interruption
+                and not adopted_success
+            )
         ):
             raise CampaignError(f"campaign shard attempt history differs: {shard_id}/{target}")
         if isinstance(measurement, dict) and (

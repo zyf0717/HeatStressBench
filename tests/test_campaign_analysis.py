@@ -275,6 +275,28 @@ def test_analysis_rejects_invalid_campaign_results(tmp_path: Path, defect: str) 
         analyze_campaign(root)
 
 
+def test_analysis_ignores_legacy_interrupted_attempt_duration(tmp_path: Path) -> None:
+    root = _campaign(tmp_path)
+    state_path = root / "state/2025-01-01/0001/heatstress.json"
+    state = json.loads(state_path.read_text())
+    state["attempts"].insert(
+        0,
+        {
+            "completed_at_utc": None,
+            "failure": None,
+            "measurement": None,
+            "ordinal": 1,
+            "started_at_utc": "2025-01-01T00:00:00Z",
+        },
+    )
+    state_path.write_bytes(canonical_json(state))
+
+    analysis = analyze_campaign(root)
+    heatstress = analysis.frames["target_summary"].set_index("target").loc["heatstress"]
+
+    assert heatstress["operational_execution_seconds"] == pytest.approx(3)
+
+
 def test_analysis_rejects_campaign_and_parent_as_outputs(tmp_path: Path) -> None:
     root = _campaign(tmp_path)
     analysis = analyze_campaign(root)

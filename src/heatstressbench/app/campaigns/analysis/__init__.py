@@ -412,6 +412,7 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                     ),
                 )
         for target in targets:
+            state: dict[str, object] | None = None
             if sharded:
                 assert isinstance(record, dict)
                 state_path = (
@@ -442,8 +443,34 @@ def analyze_campaign(root: Path) -> CampaignAnalysis:
                 raise CampaignError(
                     f"campaign analysis state is malformed: {shard_id}/{target}"
                 )
-            for attempt in attempts:
-                measurement = attempt.get("measurement") if isinstance(attempt, dict) else None
+            for attempt_index, attempt in enumerate(attempts):
+                if not isinstance(attempt, dict):
+                    raise CampaignError(
+                        f"campaign analysis state is malformed: {shard_id}/{target}"
+                    )
+                measurement = attempt.get("measurement")
+                if measurement is None:
+                    legacy_interruption = (
+                        attempt_index < len(attempts) - 1
+                        and attempt.get("completed_at_utc") is None
+                        and attempt.get("failure") is None
+                    )
+                    adopted_success = (
+                        attempt_index == len(attempts) - 1
+                        and isinstance(state, dict)
+                        and state.get("status") == "succeeded"
+                        and isinstance(state.get("result"), dict)
+                        and attempt.get("failure") is None
+                    )
+                    if (
+                        not isinstance(attempt.get("failure"), str)
+                        and not legacy_interruption
+                        and not adopted_success
+                    ):
+                        raise CampaignError(
+                            f"campaign analysis state is malformed: {shard_id}/{target}"
+                        )
+                    continue
                 duration = measurement.get("duration_ns") if isinstance(measurement, dict) else None
                 if (
                     not isinstance(duration, int)
