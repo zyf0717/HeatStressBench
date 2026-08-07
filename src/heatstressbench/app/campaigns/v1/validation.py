@@ -2,29 +2,33 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
+from heatstressbench.app.campaigns.common import SHA256
+from heatstressbench.app.catalog import load
 from heatstressbench.app.targets import validate_upstream_identity
+from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.framework.records import safe_relative, sha256_file
 
 
-def verify(root: Path) -> dict[str, object]:
-    from heatstressbench.app import campaigns as runtime
+@dataclass(frozen=True)
+class ValidationRuntime:
+    """Version-local operations required for closed v1 validation."""
 
-    CampaignError = runtime.CampaignError
-    RecordError = runtime.RecordError
-    SHA256 = runtime.SHA256
-    TARGETS = runtime.TARGETS
-    _load = runtime._load
-    _owned_path = runtime._owned_path
-    _require_current_source = runtime._require_current_source
-    _result_identity = runtime._result_identity
-    _valid_image = runtime._valid_image
-    check_target = runtime.check_target
-    load = runtime.load
-    safe_relative = runtime.safe_relative
-    sha256_file = runtime.sha256_file
-    campaign = _load(root, terminal=True)
-    _require_current_source(campaign)
+    load_campaign: Callable[..., dict[str, object]]
+    owned_path: Callable[[Path, object], Path]
+    require_current_source: Callable[[dict[str, object]], None]
+    result_identity: Callable[..., dict[str, object]]
+    valid_image: Callable[[object], bool]
+    check_target: Callable[[str], dict[str, object]]
+
+
+def verify(root: Path, runtime: ValidationRuntime) -> dict[str, object]:
+    campaign = runtime.load_campaign(root, terminal=True)
+    runtime.require_current_source(campaign)
     targets = campaign["targets"]
     execution = campaign["execution"]
     assert isinstance(targets, dict) and isinstance(execution, dict)
@@ -99,7 +103,7 @@ def verify(root: Path) -> dict[str, object]:
                 or SHA256.fullmatch(str(artifact.get("sha256"))) is None
             ):
                 raise CampaignError("campaign analysis artifact identity differs")
-            path = _owned_path(root, artifact.get("path"))
+            path = runtime.owned_path(root, artifact.get("path"))
             if sha256_file(path) != artifact["sha256"]:
                 raise CampaignError("campaign analysis artifact identity differs")
     canonical_map: bytes | None = None
@@ -133,7 +137,7 @@ def verify(root: Path) -> dict[str, object]:
         assert isinstance(configuration, dict)
         assert isinstance(projection, dict)
         if (
-            not _valid_image(image)
+            not runtime.valid_image(image)
             or set(configuration) != {"id", "path", "sha256"}
             or set(projection)
             != {
@@ -146,7 +150,7 @@ def verify(root: Path) -> dict[str, object]:
             }
         ):
             raise CampaignError(f"campaign target image differs: {target}")
-        checked = check_target(target)
+        checked = runtime.check_target(target)
         recipe = checked.get("recipe")
         configured = recipe.get("configurations") if isinstance(recipe, dict) else None
         expected_configuration = configured.get(variant) if isinstance(configured, dict) else None
@@ -159,9 +163,9 @@ def verify(root: Path) -> dict[str, object]:
         _, _, expected_digest = load("configurations", str(expected_configuration))
         if configuration.get("sha256") != expected_digest:
             raise CampaignError(f"campaign target configuration differs: {target}")
-        configuration_path = _owned_path(root, configuration.get("path"))
-        workload_path = _owned_path(root, projection.get("workload_path"))
-        map_path = _owned_path(root, projection.get("map_path"))
+        configuration_path = runtime.owned_path(root, configuration.get("path"))
+        workload_path = runtime.owned_path(root, projection.get("workload_path"))
+        map_path = runtime.owned_path(root, projection.get("map_path"))
         if (
             sha256_file(configuration_path) != configuration.get("sha256")
             or sha256_file(workload_path) != projection.get("workload_sha256")
@@ -216,8 +220,8 @@ def verify(root: Path) -> dict[str, object]:
                 or attempts[-1].get("failure") is not None
             ):
                 raise CampaignError(f"campaign target result is malformed: {target}")
-            output = _owned_path(root, result.get("results_path")).parent
-            current = _result_identity(
+            output = runtime.owned_path(root, result.get("results_path")).parent
+            current = runtime.result_identity(
                 output,
                 workload_path,
                 target,

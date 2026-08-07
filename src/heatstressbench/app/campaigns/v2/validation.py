@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.campaigns import sharded as runtime
-from heatstressbench.app.campaigns.sharded import (
+from heatstressbench.app.campaigns import v2 as runtime
+from heatstressbench.app.campaigns.common import valid_image
+from heatstressbench.app.campaigns.v2 import (
     DEFAULT_VERIFICATION_WORKERS,
     FORMAT_VERSION,
     TARGETS,
@@ -257,15 +258,13 @@ def verify(
         raise CampaignError("sharded campaign target identities differ")
     expected_files = {root / "campaign.json"}
     succeeded = 0
-    from heatstressbench.app.campaigns import _valid_image
-
     for target in target_order:
         record = targets[target]
         if (
             not isinstance(record, dict)
             or set(record) != {"configuration", "image", "recipe_sha256", "upstream"}
             or not validate_upstream_identity(record.get("upstream"))
-            or not _valid_image(record.get("image"))
+            or not valid_image(record.get("image"))
         ):
             raise CampaignError(f"sharded campaign target record differs: {target}")
         configuration = record.get("configuration")

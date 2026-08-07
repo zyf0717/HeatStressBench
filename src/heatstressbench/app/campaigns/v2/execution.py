@@ -14,8 +14,8 @@ from dataclasses import asdict
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.campaigns import sharded as runtime
-from heatstressbench.app.campaigns.sharded import (
+from heatstressbench.app.campaigns import v2 as runtime
+from heatstressbench.app.campaigns.v2 import (
     DEFAULT_VERIFICATION_WORKERS,
     TARGETS,
     _adopt_orphan,

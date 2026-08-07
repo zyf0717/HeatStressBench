@@ -6,8 +6,9 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from heatstressbench.app.campaigns import sharded as runtime
-from heatstressbench.app.campaigns.sharded import (
+from heatstressbench.app.campaigns import v2 as runtime
+from heatstressbench.app.campaigns.timeout import timeout_for_rows
+from heatstressbench.app.campaigns.v2 import (
     FORMAT_VERSION,
     TARGETS,
     _configured_targets,
@@ -17,7 +18,6 @@ from heatstressbench.app.campaigns.sharded import (
     _select_dataset,
     _write,
 )
-from heatstressbench.app.campaigns.timeout import timeout_for_rows
 from heatstressbench.app.data.sharded import ShardedDatasetAdapter
 from heatstressbench.errors import CampaignError
 from heatstressbench.framework.execution import remove_tree
@@ -131,4 +131,3 @@ def _prepare(
     except BaseException:
         remove_tree(output)
         raise
-
