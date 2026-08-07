@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Extract target-native Tg and Tnwb from thermofeel or pywbgt."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+
+HEADER = (
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "globe_status",
+    "globe_value_c",
+    "natural_wet_bulb_status",
+    "natural_wet_bulb_value_c",
+    "wbgt_status",
+    "wbgt_value_c",
+    "relative_humidity_percent",
+    "air_vapour_pressure_hpa",
+    "cosine_solar_zenith",
+    "effective_solar_radiation_w_m2",
+    "effective_direct_fraction",
+    "effective_wind_speed_m_s",
+    "effective_pressure_hpa",
+    "atmospheric_emissivity",
+    "wet_bulb_saturation_vapour_pressure_hpa",
+)
+
+
+def _adapter():
+    spec = importlib.util.spec_from_file_location("target_adapter", "/opt/adapter.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load target adapter")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _status(value: float) -> str:
+    if np.isnan(value):
+        return "non-convergent"
+    if not np.isfinite(value):
+        return "non-finite"
+    return "ok"
+
+
+def _field(value: float, status: str) -> str:
+    return repr(float(value)) if status == "ok" else ""
+
+
+def _thermofeel(input_path: Path):
+    import thermofeel
+    from thermofeel.liljegren import (
+        CZA_MIN,
+        MIN_WIND_10M,
+        esat,
+        solve_globe,
+        solve_wetbulb,
+        wind_speed_2m,
+    )
+
+    adapter = _adapter()
+    row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
+    air_k = thermofeel.celsius_to_kelvin(arrays["air_temperature_c"])
+    dew_k = thermofeel.celsius_to_kelvin(arrays["dew_point_c"])
+    humidity = thermofeel.calculate_relative_humidity_percent(air_k, dew_k)
+    cosines = adapter.solar_cosines(
+        timestamps, arrays["latitude_deg_north"], arrays["longitude_deg_east"]
+    )
+    speed = wind_speed_2m(
+        np.maximum(arrays["wind_speed_m_s"], MIN_WIND_10M),
+        cosines,
+        arrays["solar_radiation_w_m2"],
+    )
+    direct = np.clip(arrays["direct_fraction"], 0.0, 0.9)
+    direct = np.where(cosines < CZA_MIN, 0.0, direct)
+    globe = solve_globe(
+        air_k,
+        humidity / 100.0,
+        arrays["pressure_hpa"],
+        speed,
+        arrays["solar_radiation_w_m2"],
+        direct,
+        cosines,
+    )
+    wet = solve_wetbulb(
+        air_k,
+        humidity / 100.0,
+        arrays["pressure_hpa"],
+        speed,
+        arrays["solar_radiation_w_m2"],
+        direct,
+        cosines,
+        1.0,
+    )
+    wbgt = adapter.calculate(arrays, timestamps)
+    air_vapour_pressure = humidity / 100.0 * esat(air_k)
+    wet_saturation = esat(wet + 273.15)
+    precomponents = (
+        humidity,
+        air_vapour_pressure,
+        cosines,
+        arrays["solar_radiation_w_m2"],
+        direct,
+        speed,
+        arrays["pressure_hpa"],
+        0.575 * air_vapour_pressure**0.143,
+        wet_saturation,
+    )
+    return row_ids, globe, wet, wbgt, precomponents
+
+
+def _pywbgt(input_path: Path):
+    import pywbgt
+    from metpy.calc import relative_humidity_from_dewpoint
+    from metpy.units import units
+    from pywbgt.solar import solar_parameters
+
+    adapter = _adapter()
+    row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
+    size = timestamps.size
+    outputs = pywbgt.wbgt(
+        timestamps,
+        arrays["latitude_deg_north"],
+        arrays["longitude_deg_east"],
+        units.Quantity(arrays["solar_radiation_w_m2"].copy(), "watt/meter**2"),
+        units.Quantity(arrays["pressure_hpa"], "hPa"),
+        units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
+        units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
+        units.Quantity(arrays["wind_speed_m_s"], "meter/second"),
+        method="liljegren",
+        urban=np.zeros(size, dtype=np.int32),
+        gmt=0,
+        avg=1.0,
+        zspeed=units.Quantity(10.0, "meter"),
+        dT=units.Quantity(np.full(size, -1.0), "degree_Celsius"),
+        min_speed=units.Quantity(2.0, "knot"),
+        d_globe=units.Quantity(0.0508, "meter"),
+    )
+
+    def celsius(index: int) -> np.ndarray:
+        return np.asarray(outputs[index].to("degree_Celsius").magnitude, dtype=np.float64)
+
+    solar, cosine, direct = solar_parameters(
+        timestamps,
+        arrays["latitude_deg_north"],
+        arrays["longitude_deg_east"],
+        arrays["solar_radiation_w_m2"].copy(),
+        gmt=0,
+        avg=1.0,
+    )
+    returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
+    returned = np.isfinite(returned_solar)
+    if not np.allclose(solar[returned], returned_solar[returned], rtol=0.0, atol=1e-4):
+        raise RuntimeError("pywbgt solar preprocessing replay differs")
+    humidity_fraction = np.asarray(
+        relative_humidity_from_dewpoint(
+            units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
+            units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
+        ).magnitude,
+        dtype=float,
+    )
+
+    def esat(temperature_k: np.ndarray) -> np.ndarray:
+        y = (temperature_k - 273.15) / (temperature_k - 32.18)
+        return 1.004 * 6.1121 * np.exp(17.502 * y)
+
+    air_vapour_pressure = humidity_fraction * esat(arrays["air_temperature_c"] + 273.15)
+    wet = celsius(2)
+    precomponents = (
+        100.0 * humidity_fraction,
+        air_vapour_pressure,
+        cosine,
+        solar,
+        direct,
+        np.asarray(outputs[5].to("meter/second").magnitude, dtype=float),
+        arrays["pressure_hpa"],
+        0.575 * air_vapour_pressure**0.143,
+        esat(wet + 273.15),
+    )
+    return row_ids, celsius(0), wet, celsius(3), precomponents
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("input", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("cycles", type=int)
+    parser.add_argument("target", choices=("thermofeel", "pywbgt"))
+    arguments = parser.parse_args()
+    if arguments.cycles < 1:
+        parser.error("cycles must be positive")
+    calculate = _thermofeel if arguments.target == "thermofeel" else _pywbgt
+    row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input)
+    with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(HEADER)
+        for cycle in range(1, arguments.cycles + 1):
+            for ordinal, (row_id, globe_value, wet_value, wbgt_value) in enumerate(
+                zip(row_ids, globe, wet, wbgt, strict=True), start=1
+            ):
+                statuses = tuple(_status(value) for value in (globe_value, wet_value, wbgt_value))
+                writer.writerow(
+                    (
+                        cycle,
+                        row_id,
+                        ordinal,
+                        statuses[0],
+                        _field(globe_value, statuses[0]),
+                        statuses[1],
+                        _field(wet_value, statuses[1]),
+                        statuses[2],
+                        _field(wbgt_value, statuses[2]),
+                        *(
+                            ""
+                            if index == 8 and statuses[1] != "ok"
+                            else repr(float(values[ordinal - 1]))
+                            for index, values in enumerate(precomponents)
+                        ),
+                    )
+                )
+
+
+if __name__ == "__main__":
+    main()
