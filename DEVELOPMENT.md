@@ -12,6 +12,18 @@ uv run pytest
 uv build
 ```
 
+## Git workflow
+
+Name branches with the same change-type prefixes used by commit subjects:
+`feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `perf/`, `build/`, `ci/`, or
+`chore/`. Follow the prefix with a short kebab-case description, for example
+`feat/decomposition-diagnostics`, `fix/campaign-validation`, or
+`docs/branch-naming`.
+
+Use `<type>[(scope)]: <summary>` for commit subjects. A branch prefix describes
+the branch's primary intent; supporting commits may use a different type when
+that more accurately describes the individual change.
+
 ## Windows
 
 Use Docker Desktop with the WSL 2 backend and Linux containers for target builds
