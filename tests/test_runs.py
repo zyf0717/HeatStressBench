@@ -21,6 +21,7 @@ from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as run_engine
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import service as run_service
+from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.manifests import load_run_manifest
 from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
 from heatstressbench.app.run.timeout import timeout_for_rows
@@ -502,6 +503,24 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     third, third_reservation = run_service._new_run_output(config)
     assert third.name == "wbgt-comparison-20250102-030405-1"
     third_reservation.unlink()
+
+
+def test_state_read_validates_one_atomic_snapshot(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "run"
+    root.mkdir()
+    expected = run_state.initialize(root, "run-test")
+    original_read_text = Path.read_text
+
+    def replace_after_read(path: Path, *args, **kwargs) -> str:
+        content = original_read_text(path, *args, **kwargs)
+        changed = dict(expected)
+        changed["phase"] = "running"
+        path.write_bytes(canonical_json(changed))
+        return content
+
+    monkeypatch.setattr(Path, "read_text", replace_after_read)
+
+    assert run_state.read(root) == expected
 
 
 def test_era5_existing_nested_file_is_reused_as_acquisition(

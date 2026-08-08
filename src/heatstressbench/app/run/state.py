@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
 from heatstressbench.app.run.common import now
-from heatstressbench.errors import RecordError, RunError
-from heatstressbench.framework.records import atomic_write, canonical_json, read_object
+from heatstressbench.errors import RunError
+from heatstressbench.framework.records import atomic_write, canonical_json
 
 STATE_FILENAME = "state.json"
 _LOCKS: dict[Path, threading.RLock] = {}
@@ -23,10 +24,13 @@ def _lock(root: Path) -> threading.RLock:
 def read(root: Path) -> dict[str, object]:
     path = root / STATE_FILENAME
     try:
-        value = read_object(path)
-    except (OSError, RecordError, ValueError) as error:
+        content = path.read_bytes()
+        value = json.loads(content)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise RunError(f"run state is invalid: {path}") from error
-    if canonical_json(value) != path.read_bytes():
+    if not isinstance(value, dict):
+        raise RunError(f"run state is invalid: {path}")
+    if canonical_json(value) != content:
         raise RunError(f"run state is not canonical JSON: {path}")
     if (
         value.get("format_version") != 1
