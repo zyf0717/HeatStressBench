@@ -3,6 +3,7 @@ FROM ${BASE_IMAGE}
 
 ARG TARGET_PACKAGE
 ARG TARGET_VERSION
+ARG TARGET_SOURCE_SHA256
 LABEL org.opencontainers.image.title="HeatStressBench HeatStressR common-run target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
@@ -11,18 +12,30 @@ COPY adapter-common.R /opt/adapter.R
 RUN Rscript \
     -e "package <- '${TARGET_PACKAGE}'" \
     -e "target <- '${TARGET_VERSION}'" \
+    -e 'source_path <- "/tmp/target.tar.gz"' \
+    -e 'filename <- sprintf("%s_%s.tar.gz", package, target)' \
+    -e 'urls <- c(sprintf("https://cloud.r-project.org/src/contrib/%s", filename), sprintf("https://cloud.r-project.org/src/contrib/Archive/%s/%s", package, filename))' \
+    -e 'downloaded <- FALSE' \
+    -e 'for (url in urls) { if (downloaded) break; downloaded <- isTRUE(suppressWarnings(tryCatch(utils::download.file(url, source_path, mode="wb", quiet=TRUE) == 0L, error=function(error) FALSE))) }' \
+    -e 'if (!downloaded) stop(sprintf("%s %s is unavailable from CRAN current and archive sources", package, target))' \
+    && echo "${TARGET_SOURCE_SHA256}  /tmp/target.tar.gz" | sha256sum --check --strict - \
+    && Rscript \
+    -e "package <- '${TARGET_PACKAGE}'" \
+    -e "target <- '${TARGET_VERSION}'" \
     -e 'cran <- "https://cloud.r-project.org"' \
-    -e 'universe <- "https://zyf0717.r-universe.dev"' \
-    -e 'cran_index <- available.packages(repos=cran)' \
-    -e 'universe_index <- available.packages(repos=universe)' \
-    -e 'has_target <- function(index) package %in% rownames(index) && identical(index[package, "Version"], target)' \
-    -e 'repository <- if (has_target(cran_index)) cran else if (has_target(universe_index)) universe else stop(sprintf("%s %s is unavailable from CRAN and r-universe", package, target))' \
-    -e 'index <- if (identical(repository, cran)) cran_index else universe_index' \
-    -e 'dependencies <- tools::package_dependencies(package, db=index, recursive=FALSE)[[package]]' \
-    -e 'dependencies <- setdiff(dependencies, rownames(installed.packages()))' \
+    -e 'source_path <- "/tmp/target.tar.gz"' \
+    -e 'description_dir <- tempfile()' \
+    -e 'dir.create(description_dir)' \
+    -e 'utils::untar(source_path, files=sprintf("%s/DESCRIPTION", package), exdir=description_dir)' \
+    -e 'db <- read.dcf(file.path(description_dir, package, "DESCRIPTION"))' \
+    -e 'rownames(db) <- db[, "Package"]' \
+    -e 'fields <- intersect(c("Depends", "Imports", "LinkingTo"), colnames(db))' \
+    -e 'dependencies <- tools::package_dependencies(package, db=db, which=fields, recursive=FALSE)[[package]]' \
+    -e 'dependencies <- setdiff(dependencies, c("R", rownames(installed.packages())))' \
     -e 'if (length(dependencies)) install.packages(dependencies, repos=cran, dependencies=NA)' \
-    -e 'install.packages(package, repos=repository, dependencies=FALSE)' \
+    -e 'install.packages(source_path, repos=NULL, type="source", dependencies=FALSE)' \
     -e 'stopifnot(identical(as.character(utils::packageVersion(package)), target))' \
+    && rm /tmp/target.tar.gz \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library

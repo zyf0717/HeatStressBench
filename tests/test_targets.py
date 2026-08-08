@@ -162,6 +162,7 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
     recipe = targets.check("heatstress-r")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
     assert f"TARGET_VERSION={recipe['revision']['version']}" in build
+    assert f"TARGET_SOURCE_SHA256={recipe['acquisition']['source_sha256']}" in build
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_REPOSITORY=" in argument for argument in build)
 

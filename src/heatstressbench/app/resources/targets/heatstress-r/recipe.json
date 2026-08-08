@@ -1,18 +1,22 @@
 {
   "acquisition": {
-    "mode": "r-repositories-exact-version",
+    "mode": "r-cran-exact-version-verify-source",
     "package": "HeatStressR",
     "repositories": [
-      "https://cloud.r-project.org",
-      "https://zyf0717.r-universe.dev"
+      "https://cloud.r-project.org"
     ],
     "retention": "local-work-only",
-    "url": "https://zyf0717.r-universe.dev/HeatStressR"
+    "source_sha256": "a02f4cfe28f194a3a09dce45da43fd591661f0cd9719d42a4647a813003f34a5",
+    "source_urls": [
+      "https://cloud.r-project.org/src/contrib/HeatStressR_2.2.1.tar.gz",
+      "https://cloud.r-project.org/src/contrib/Archive/HeatStressR/HeatStressR_2.2.1.tar.gz"
+    ],
+    "url": "https://cran.r-project.org/package=HeatStressR"
   },
   "citations": [
     {
       "title": "HeatStressR",
-      "url": "https://zyf0717.r-universe.dev/HeatStressR"
+      "url": "https://cran.r-project.org/package=HeatStressR"
     },
     {
       "doi": "10.1080/15459620802310770",
@@ -35,7 +39,7 @@
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [
-      "https://zyf0717.r-universe.dev/HeatStressR/doc/manual.html#wbgt.Liljegren"
+      "https://cran.r-project.org/web/packages/HeatStressR/refman/HeatStressR.html#wbgt.Liljegren"
     ]
   },
   "repository": {

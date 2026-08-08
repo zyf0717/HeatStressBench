@@ -17,7 +17,7 @@ does not copy or snapshot the recipe.
 | ID | Upstream identity | Runtime | Acquisition |
 |---|---|---|---|
 | `heatstress` | HeatStress after v1.0.8.1, commit `f77a263` | R | `remotes::install_github` at exact commit |
-| `heatstress-r` | HeatStressR v2.2.1 | R | CRAN when exact version is present, otherwise zyf0717 r-universe |
+| `heatstress-r` | HeatStressR v2.2.1 | R | CRAN current/archive source, exact version and SHA-256 |
 | `heatstress-jl` | HeatStress.jl v0.3.2 | Julia ≥1.10 | Julia General registry, exact version |
 | `liljegren-c` | Mirrored Liljegren C 1.1 blob at commit `cd672a8` | GNU89 C | Exact source-file SHA-256 |
 | `pywbgt` | pywbgt 3.0.7 | CPython 3.10–3.12 | `pip install pywbgt==3.0.7` |
@@ -103,13 +103,13 @@ uv run hsb target build heatstress-jl hsb/heatstress-jl:0.3.2-generated \
 ```
 
 The R, Julia, and Python targets use their ecosystem package installers.
-HeatStressR, Julia General, and PyPI targets use package version as their sole
-upstream acceptance pin; repository commits in package-target capability or
-adapter metadata are descriptive and are not checked during preparation.
-HeatStressR resolves its exact version from CRAN first and then the zyf0717
-r-universe, with dependencies resolved from CRAN. Its build fails when neither
-current repository index exposes the pinned version. HeatStress still uses one
-exact GitHub commit through `remotes`. Liljegren C alone requires a local Git
+HeatStressR, Julia General, and PyPI targets use package version as their
+normalized upstream identity; repository commits in package-target capability
+or adapter metadata are descriptive and are not checked during preparation.
+HeatStressR downloads its exact source version from CRAN's current source path
+or package archive, verifies the recipe's source-tarball SHA-256, and resolves
+dependencies from CRAN. HeatStress still uses one exact GitHub commit through
+`remotes`. Liljegren C alone requires a local Git
 repository through `--source`. Preparation resolves the recipe's recorded
 `<commit>:<path>` to its expected Git blob, reads the blob directly from Git,
 and verifies its SHA-256 before staging it. The checked-out branch, working-tree

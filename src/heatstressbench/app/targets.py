@@ -114,6 +114,10 @@ def check(target_id: str) -> dict[str, object]:
     )
     if not immutable or not isinstance(acquisition.get("url"), str):
         raise TargetError(f"target upstream identity is not immutable: {target_id}")
+    if acquisition.get("mode") == "r-cran-exact-version-verify-source":
+        source_sha256 = acquisition.get("source_sha256")
+        if not isinstance(source_sha256, str) or SHA256.fullmatch(source_sha256) is None:
+            raise TargetError(f"target source digest is invalid: {target_id}")
     if runtime_path.is_file():
         runtime = read_object(runtime_path)
         if runtime.get("informational") is not True or not isinstance(runtime.get("tested"), dict):
@@ -346,6 +350,7 @@ def prepare(
             ("TARGET_VERSION", revision.get("version")),
             ("TARGET_PACKAGE", recipe["acquisition"].get("package")),  # type: ignore[union-attr]
             ("TARGET_REPOSITORY", recipe["acquisition"].get("repository")),  # type: ignore[union-attr]
+            ("TARGET_SOURCE_SHA256", recipe["acquisition"].get("source_sha256")),  # type: ignore[union-attr]
         ):
             if isinstance(value, str) and f"ARG {name}" in dockerfile_text:
                 command += ["--build-arg", f"{name}={value}"]
