@@ -483,6 +483,27 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     ]
 
 
+def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(template_yaml(), encoding="utf-8")
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    monkeypatch.setattr(run_service, "_run_timestamp", lambda: "20250102-030405")
+
+    first, first_reservation = run_service._new_run_output(config)
+    second, second_reservation = run_service._new_run_output(config)
+
+    assert first.name == "wbgt-comparison-20250102-030405"
+    assert second.name == "wbgt-comparison-20250102-030405-1"
+    first.mkdir()
+    first_reservation.unlink()
+    second_reservation.unlink()
+    third, third_reservation = run_service._new_run_output(config)
+    assert third.name == "wbgt-comparison-20250102-030405-1"
+    third_reservation.unlink()
+
+
 def test_era5_existing_nested_file_is_reused_as_acquisition(
     tmp_path: Path, monkeypatch
 ) -> None:

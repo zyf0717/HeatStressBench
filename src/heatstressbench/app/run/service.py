@@ -5,7 +5,8 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+from itertools import count
 from pathlib import Path
 
 from heatstressbench.app.analysis.pairwise import (
@@ -34,15 +35,27 @@ from heatstressbench.framework.execution import inspect_image, remove_tree
 from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
 
 
-def _new_run_output(config: ResolvedConfig) -> Path:
+def _run_timestamp() -> str:
+    return datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+
+
+def _new_run_output(config: ResolvedConfig) -> tuple[Path, Path]:
     config.output_root.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    prefix = f"{config.metric}-{config.mode}-{timestamp}"
-    for _ in range(10):
-        candidate = config.output_root / f"{prefix}-{uuid.uuid4().hex[:12]}"
-        if not candidate.exists() and not candidate.is_symlink():
-            return candidate
-    raise RunError(f"could not allocate a unique run below: {config.output_root}")
+    base = f"{config.metric}-{config.mode}-{_run_timestamp()}"
+    for ordinal in count():
+        name = base if ordinal == 0 else f"{base}-{ordinal}"
+        candidate = config.output_root / name
+        reservation = config.output_root / f".{name}.reserve"
+        try:
+            descriptor = reservation.open("x")
+        except FileExistsError:
+            continue
+        descriptor.close()
+        if candidate.exists() or candidate.is_symlink():
+            reservation.unlink()
+            continue
+        return candidate, reservation
+    raise AssertionError("unreachable")
 
 
 def _existing_source_root(path: Path) -> Path:
@@ -234,9 +247,10 @@ def execute_config(path: Path) -> dict[str, object]:
 
     loaded = load_yaml(path)
     config = resolve_config(loaded)
-    output = _new_run_output(config)
-    workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
+    output, reservation = _new_run_output(config)
+    workspace: Path | None = None
     try:
+        workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
         dataset, classification, dataset_metadata = _dataset(config, workspace)
         images = _images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
@@ -289,7 +303,9 @@ def execute_config(path: Path) -> dict[str, object]:
             raise
         return _finish(output, pairwise=config.pairwise)
     finally:
-        remove_tree(workspace)
+        if workspace is not None:
+            remove_tree(workspace)
+        reservation.unlink(missing_ok=True)
 
 
 def execute_manifest(path: Path) -> dict[str, object]:

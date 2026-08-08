@@ -25,15 +25,16 @@ dataset, all six pinned targets, WBGT, and pairwise analysis. Edit `dataset`,
 
 Relative input and output paths are resolved from the YAML file. The generated
 default is `output_root: .hsb/runs`. Each execution creates a unique immutable
-child below that root and prints its exact path; existing runs are never reused
-or overwritten.
+child below that root using local time (`wbgt-comparison-YYYYMMDD-HHMMSS`) and
+prints its exact path. A same-second collision receives `-1`, then `-2`; existing
+runs are never reused or overwritten.
 
 Inspect or continue a run with:
 
 ```sh
-uv run hsb status .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
-uv run hsb resume .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
-uv run hsb analyze .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
+uv run hsb status .hsb/runs/wbgt-comparison-20250809-120000
+uv run hsb resume .hsb/runs/wbgt-comparison-20250809-120000
+uv run hsb analyze .hsb/runs/wbgt-comparison-20250809-120000
 ```
 
 Use `--json` on primary commands for structured automation output.
