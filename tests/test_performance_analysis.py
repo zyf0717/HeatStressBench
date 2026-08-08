@@ -90,7 +90,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     generated = generated.replace("enabled: false", "enabled: true", 1)
     config.write_text(
         generated.replace("mode: comparison", "mode: performance")
-        .replace("output: .hsb/runs/wbgt-comparison", "output: performance-run")
+        .replace("output_root: .hsb/runs", "output_root: performance-run")
         .replace("  cycles: 1\n", "")
         .replace("pairwise: true", "pairwise: false")
         + "\nperformance:\n  rounds: 2\n  warmup_rounds: 1\n  cycles: 1\n  cpu: null\n",

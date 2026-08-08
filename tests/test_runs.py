@@ -4,12 +4,13 @@ import csv
 import hashlib
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heatstressbench.app import provenance
 from heatstressbench.app.audit import audit_run
-from heatstressbench.app.config import template_yaml
+from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
@@ -19,9 +20,11 @@ from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as run_engine
 from heatstressbench.app.run import engine as runs
+from heatstressbench.app.run import service as run_service
 from heatstressbench.app.run.manifests import load_run_manifest
 from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
 from heatstressbench.app.run.timeout import timeout_for_rows
+from heatstressbench.app.wbgt import realistic
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
 from heatstressbench.errors import BundleError, ExecutionError, RunError
 from heatstressbench.framework.execution import Measurement
@@ -342,6 +345,37 @@ def test_run_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatc
     assert run["execution"]["timeout_seconds"] == 240  # type: ignore[index]
 
 
+def test_execution_makes_projected_workloads_container_readable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    original_projector = realistic.project_canonical_workload
+
+    def restrictive_projector(
+        source: Path, output: Path, row_map: Path, target: str
+    ) -> object:
+        projected = original_projector(source, output, row_map, target)
+        output.chmod(0o600)
+        return projected
+
+    modes: list[int] = []
+    execute = _fake_process()
+
+    def inspect_mode(
+        command: list[str], timeout: int, name: str, **kwargs: object
+    ) -> Measurement:
+        modes.append(_mount(command, "/input/workload.csv").stat().st_mode & 0o777)
+        return execute(command, timeout, name, **kwargs)
+
+    monkeypatch.setattr(realistic, "project_canonical_workload", restrictive_projector)
+    monkeypatch.setattr(run_engine, "run_process", inspect_mode)
+
+    runs.start(dataset, tmp_path / "run", _images(), cycles=1, timeout=5)
+
+    assert modes == [0o444] * len(TARGETS)
+
+
 def test_run_success_resume_verify_and_closed_inventory(
     tmp_path: Path, monkeypatch, symlink_or_skip
 ) -> None:
@@ -398,7 +432,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     config = tmp_path / "run.yaml"
     original = (
         template_yaml()
-        .replace("  output: .hsb/runs/wbgt-comparison", "  output: result")
+        .replace("  output_root: .hsb/runs", "  output_root: result")
         .replace("  pairwise: true", "  pairwise: false")
     ).encode()
     config.write_bytes(original)
@@ -412,7 +446,9 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
 
     result = execute_config(config)
 
-    root = tmp_path / "result"
+    root = Path(result["run"])
+    assert root.parent == tmp_path / "result"
+    assert root.name.startswith("wbgt-comparison-")
     manifest = load_run_manifest(root)
     state = read_object(root / "state.json")
     bundle = read_object(root / "bundle-manifest.json")
@@ -429,6 +465,13 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     assert len(bundle["artifacts"]["targets"]) == len(TARGETS)
     assert not (root / "run.json").exists()
 
+    original_bundle = (root / "bundle-manifest.json").read_bytes()
+    second = execute_config(config)
+    second_root = Path(second["run"])
+    assert second_root.parent == root.parent
+    assert second_root != root
+    assert (root / "bundle-manifest.json").read_bytes() == original_bundle
+
     rerun = execute_manifest(root / "run-manifest.json")
     rerun_root = Path(rerun["run"])
     rerun_manifest = load_run_manifest(rerun_root)
@@ -440,12 +483,55 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     ]
 
 
+def test_era5_existing_nested_file_is_reused_as_acquisition(
+    tmp_path: Path, monkeypatch
+) -> None:
+    acquisition = tmp_path / "acquired"
+    nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
+    nested.parent.mkdir(parents=True)
+    nested.touch()
+    (acquisition / "acquisition.json").write_text("{}\n", encoding="ascii")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        template_yaml().replace(
+            "dataset:\n  preset: generator-n",
+            "dataset:\n"
+            "  preset: era5-global-2025\n"
+            "  path: acquired/raw/2025/01/instantaneous.nc\n"
+            "  date_from: 2025-01-01\n"
+            "  date_to: 2025-01-07",
+        ),
+        encoding="utf-8",
+    )
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    sources: list[Path | None] = []
+
+    def build(output: Path, inputs) -> None:
+        sources.append(inputs.source)
+        generate_bundle(output, row_count=1)
+
+    provider = SimpleNamespace(acquire=None, build=build)
+    monkeypatch.setattr(run_service, "data_provider", lambda provider_id: provider)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    bundle, classification, metadata = run_service._dataset(config, workspace)
+
+    assert bundle == workspace / "dataset"
+    assert classification == "reacquirable"
+    assert sources == [acquisition]
+    assert metadata["input_source"] == {
+        "kind": "acquisition",
+        "path": str(acquisition.resolve()),
+    }
+
+
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
     config = tmp_path / "run.yaml"
     content = template_yaml().replace("enabled: true", "enabled: false")
     content = (
         content.replace("enabled: false", "enabled: true", 1)
-        .replace("  output: .hsb/runs/wbgt-comparison", "  output: resumable")
+        .replace("  output_root: .hsb/runs", "  output_root: resumable")
         .replace("  pairwise: true", "  pairwise: false")
     )
     config.write_text(content, encoding="utf-8")
@@ -462,7 +548,9 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
     with pytest.raises(RunError, match="failed execution units"):
         execute_config(config)
 
-    root = tmp_path / "resumable"
+    roots = tuple((tmp_path / "resumable").iterdir())
+    assert len(roots) == 1
+    root = roots[0]
     failed_bundle = (root / "bundle-manifest.json").read_bytes()
     failures.clear()
     result = resume_run(root)

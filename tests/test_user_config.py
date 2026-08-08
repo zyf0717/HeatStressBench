@@ -57,7 +57,8 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
 
 
-def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys) -> None:
+def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
     first = tmp_path / "first.yaml"
     second = tmp_path / "second.yaml"
     assert main(["init", str(first)]) == 0
@@ -67,6 +68,15 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys) -> Non
     assert result["schema_version"] == 1
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
+
+
+def test_generated_output_root_is_config_relative(tmp_path: Path) -> None:
+    config = _write_config(tmp_path / "run.yaml")
+
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+
+    assert "  output_root: .hsb/runs\n" in config.read_text(encoding="utf-8")
+    assert resolved.output_root == tmp_path / ".hsb" / "runs"
 
 
 def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypatch) -> None:
@@ -206,15 +216,36 @@ def test_era5_credentials_are_checked_before_acquisition(tmp_path: Path, monkeyp
     assert any(item.code == "CREDENTIALS_MISSING" for item in caught.value.diagnostics)
 
 
-def test_missing_input_and_existing_output_are_rejected(tmp_path: Path) -> None:
-    output = tmp_path / ".hsb/runs/wbgt-comparison"
-    output.mkdir(parents=True)
+def test_missing_input_and_invalid_output_root_are_rejected(tmp_path: Path) -> None:
+    output = tmp_path / "not-a-directory"
+    output.write_text("owned", encoding="ascii")
     content = template_yaml().replace(
         "dataset:\n  preset: generator-n",
         "dataset:\n  provider: csv\n  path: missing.csv",
-    )
+    ).replace("output_root: .hsb/runs", "output_root: not-a-directory")
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
-    assert {item.code for item in diagnostics} >= {"DATASET_SOURCE_MISSING", "OUTPUT_EXISTS"}
+    assert {item.code for item in diagnostics} >= {"DATASET_SOURCE_MISSING", "CONFIG_SCHEMA"}
+
+
+def test_era5_preset_accepts_existing_source_and_date_window(tmp_path: Path) -> None:
+    source = tmp_path / "era5-acquisition"
+    source.mkdir()
+    content = template_yaml().replace(
+        "dataset:\n  preset: generator-n",
+        "dataset:\n"
+        "  preset: era5-global-2025\n"
+        "  path: era5-acquisition\n"
+        "  date_from: 2025-01-01\n"
+        "  date_to: 2025-01-07",
+    )
+
+    resolved = resolve_config(
+        load_yaml(_write_config(tmp_path / "run.yaml", content)), check_environment=False
+    )
+
+    assert resolved.dataset.path == source
+    assert resolved.dataset.date_from.isoformat() == "2025-01-01"  # type: ignore[union-attr]
+    assert resolved.dataset.date_to.isoformat() == "2025-01-07"  # type: ignore[union-attr]
 
 
 def test_csv_content_is_validated_and_resolved_before_execution(tmp_path: Path) -> None:

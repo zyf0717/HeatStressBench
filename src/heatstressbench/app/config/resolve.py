@@ -7,6 +7,7 @@ import importlib.util
 import os
 import subprocess
 from collections.abc import Mapping
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,11 @@ from heatstressbench.app.datasets.registry import provider_ids
 from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
 
 _TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
-_DATASET_FIELDS = {"preset", "provider", "path", "mapping"}
+_DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
 _TARGET_FIELDS = {"id", "version", "supports", "enabled"}
 _RUN_FIELDS = {
     "mode",
-    "output",
+    "output_root",
     "cycles",
     "workers",
     "materializers",
@@ -212,17 +213,30 @@ def _validate_source_files(
     mapping_path: Path | None,
     diagnostics: list[Diagnostic],
 ) -> CsvValidation | None:
-    for field, path in (("dataset.path", source_path), ("dataset.mapping", mapping_path)):
-        if path is not None and not path.is_file():
+    if source_path is not None:
+        valid_source = (
+            source_path.is_file() if provider in {"csv", "netcdf"} else source_path.exists()
+        )
+        if not valid_source:
             diagnostics.append(
                 _diagnostic(
                     loaded,
                     "DATASET_SOURCE_MISSING",
-                    f"Input file is unavailable: {path}",
-                    field=field,
+                    f"Dataset source is unavailable: {source_path}",
+                    field="dataset.path",
                     hint="Correct the path and rerun `hsb validate`.",
                 )
             )
+    if mapping_path is not None and not mapping_path.is_file():
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "DATASET_SOURCE_MISSING",
+                f"Mapping file is unavailable: {mapping_path}",
+                field="dataset.mapping",
+                hint="Correct the path and rerun `hsb validate`.",
+            )
+        )
     if provider == "csv" and source_path is None:
         diagnostics.append(
             _diagnostic(
@@ -257,19 +271,21 @@ def _validate_source_files(
     return None
 
 
-def _validate_output(loaded: LoadedYaml, output: Path, diagnostics: list[Diagnostic]) -> None:
-    if output.exists():
+def _validate_output_root(
+    loaded: LoadedYaml, output_root: Path, diagnostics: list[Diagnostic]
+) -> None:
+    if output_root.exists() and not output_root.is_dir():
         diagnostics.append(
             _diagnostic(
                 loaded,
-                "OUTPUT_EXISTS",
-                f"Run output already exists: {output}",
-                field="run.output",
-                hint="Choose a new output path, or use `hsb resume RUN` for an existing run.",
+                "CONFIG_SCHEMA",
+                f"Run output root is not a directory: {output_root}",
+                field="run.output_root",
+                hint="Choose a directory for generated run bundles.",
             )
         )
         return
-    parent = output.parent
+    parent = output_root
     while not parent.exists() and parent != parent.parent:
         parent = parent.parent
     if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
@@ -277,11 +293,49 @@ def _validate_output(loaded: LoadedYaml, output: Path, diagnostics: list[Diagnos
             _diagnostic(
                 loaded,
                 "CONFIG_SCHEMA",
-                f"Nearest output parent is not writable: {parent}",
-                field="run.output",
-                hint="Choose an output path below a writable directory.",
+                f"Nearest output-root parent is not writable: {parent}",
+                field="run.output_root",
+                hint="Choose an output root below a writable directory.",
             )
         )
+
+
+def _date_value(
+    loaded: LoadedYaml,
+    value: object,
+    field: str,
+    diagnostics: list[Diagnostic],
+) -> date | None:
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        diagnostics.append(
+            _diagnostic(loaded, "CONFIG_SCHEMA", f"{field} must be an ISO date", field=field)
+        )
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "CONFIG_SCHEMA",
+                f"{field} must use YYYY-MM-DD",
+                field=field,
+            )
+        )
+        return None
+    if value != parsed.isoformat():
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "CONFIG_SCHEMA",
+                f"{field} must use canonical YYYY-MM-DD",
+                field=field,
+            )
+        )
+        return None
+    return parsed
 
 
 def _missing_modules(modules: tuple[str, ...]) -> list[str]:
@@ -317,6 +371,7 @@ def _validate_environment(
     loaded: LoadedYaml,
     provider: str,
     pairwise: bool,
+    source_path: Path | None,
     diagnostics: list[Diagnostic],
 ) -> None:
     required_extras = (["era5"] if provider == "era5" else []) + (["analysis"] if pairwise else [])
@@ -332,7 +387,7 @@ def _validate_environment(
                     hint=f"Install them with `uv sync --extra {extra}`.",
                 )
             )
-    if provider == "era5" and not _era5_credentials_available():
+    if provider == "era5" and source_path is None and not _era5_credentials_available():
         diagnostics.append(
             _diagnostic(
                 loaded,
@@ -421,6 +476,8 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     preset: str | None = None
     source_path: Path | None = None
     mapping_path: Path | None = None
+    date_from: date | None = None
+    date_to: date | None = None
     csv_validation: CsvValidation | None = None
     if dataset_raw is not None:
         has_preset = "preset" in dataset_raw
@@ -455,15 +512,6 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             else:
                 preset = candidate
                 provider = presets[candidate]
-            if "path" in dataset_raw or "mapping" in dataset_raw:
-                diagnostics.append(
-                    _diagnostic(
-                        loaded,
-                        "CONFIG_INCOMPATIBLE_FIELDS",
-                        "dataset path/mapping cannot be combined with a preset",
-                        field="dataset",
-                    )
-                )
         elif has_provider:
             candidate = dataset_raw.get("provider")
             if not isinstance(candidate, str) or candidate not in _PROVIDERS:
@@ -478,24 +526,46 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                 )
             else:
                 provider = candidate
-            for key in ("path", "mapping"):
-                value = dataset_raw.get(key)
-                if value is not None:
-                    if not isinstance(value, str) or not value.strip():
-                        diagnostics.append(
-                            _diagnostic(
-                                loaded,
-                                "CONFIG_SCHEMA",
-                                f"dataset.{key} must be a non-empty path",
-                                field=f"dataset.{key}",
-                            )
+
+        for key in ("path", "mapping"):
+            value = dataset_raw.get(key)
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_SCHEMA",
+                            f"dataset.{key} must be a non-empty path",
+                            field=f"dataset.{key}",
                         )
+                    )
+                else:
+                    resolved = (loaded.path.parent / value).resolve()
+                    if key == "path":
+                        source_path = resolved
                     else:
-                        resolved = (loaded.path.parent / value).resolve()
-                        if key == "path":
-                            source_path = resolved
-                        else:
-                            mapping_path = resolved
+                        mapping_path = resolved
+
+        if has_preset:
+            if mapping_path is not None:
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_INCOMPATIBLE_FIELDS",
+                        "dataset.mapping cannot be combined with a preset",
+                        field="dataset.mapping",
+                    )
+                )
+            if source_path is not None and provider not in {"era5", "nasa-power"}:
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_INCOMPATIBLE_FIELDS",
+                        f"Preset {preset!r} does not accept an existing source path",
+                        field="dataset.path",
+                    )
+                )
+        elif has_provider:
             if provider != "csv" and mapping_path is not None:
                 diagnostics.append(
                     _diagnostic(
@@ -505,13 +575,14 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         field="dataset.mapping",
                     )
                 )
-            if provider not in {"csv", "netcdf"} and source_path is not None:
+            if provider not in {"csv", "netcdf"}:
                 diagnostics.append(
                     _diagnostic(
                         loaded,
                         "CONFIG_INCOMPATIBLE_FIELDS",
-                        f"dataset.path is not supported by provider: {provider}",
-                        field="dataset.path",
+                        f"Provider {provider!r} requires a packaged preset in schema version 1",
+                        field="dataset.provider",
+                        hint="Select the corresponding dataset.preset and optionally add dataset.path.",
                     )
                 )
             if provider == "netcdf":
@@ -521,6 +592,43 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         "NETCDF_UNSUPPORTED",
                         "NetCDF input is defined by schema version 1 but is not executable in this release.",
                         field="dataset.provider",
+                    )
+                )
+
+        has_date_from = "date_from" in dataset_raw
+        has_date_to = "date_to" in dataset_raw
+        if has_date_from != has_date_to:
+            diagnostics.append(
+                _diagnostic(
+                    loaded,
+                    "CONFIG_INCOMPATIBLE_FIELDS",
+                    "dataset.date_from and dataset.date_to must be specified together",
+                    field="dataset",
+                )
+            )
+        elif has_date_from:
+            date_from = _date_value(
+                loaded, dataset_raw.get("date_from"), "dataset.date_from", diagnostics
+            )
+            date_to = _date_value(
+                loaded, dataset_raw.get("date_to"), "dataset.date_to", diagnostics
+            )
+            if provider != "era5":
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_INCOMPATIBLE_FIELDS",
+                        "Dataset date selection is supported only for ERA5",
+                        field="dataset",
+                    )
+                )
+            elif date_from is not None and date_to is not None and date_from > date_to:
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_INCOMPATIBLE_FIELDS",
+                        "dataset.date_from must not be after dataset.date_to",
+                        field="dataset.date_from",
                     )
                 )
         csv_validation = _validate_source_files(
@@ -649,7 +757,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         loaded, _required(loaded, root, "run", "", diagnostics), "run", _RUN_FIELDS, diagnostics
     )
     mode = "comparison"
-    output = (loaded.path.parent / ".hsb/runs/wbgt-comparison").resolve()
+    output_root = (loaded.path.parent / ".hsb/runs").resolve()
     timeout: int | None = None
     cpu_count = max(1, os.cpu_count() or 1)
     automatic_workers = min(
@@ -673,19 +781,19 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             )
         else:
             mode = mode_value
-        output_value = _required(loaded, run_raw, "output", "run", diagnostics)
+        output_value = _required(loaded, run_raw, "output_root", "run", diagnostics)
         if not isinstance(output_value, str) or not output_value.strip():
             diagnostics.append(
                 _diagnostic(
                     loaded,
                     "CONFIG_SCHEMA",
-                    "run.output must be a non-empty path",
-                    field="run.output",
+                    "run.output_root must be a non-empty path",
+                    field="run.output_root",
                 )
             )
         else:
-            output = (loaded.path.parent / output_value).resolve()
-            _validate_output(loaded, output, diagnostics)
+            output_root = (loaded.path.parent / output_value).resolve()
+            _validate_output_root(loaded, output_root, diagnostics)
         workers = _auto_integer(
             loaded,
             run_raw.get("workers", "auto"),
@@ -799,7 +907,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             )
 
     if check_environment and not diagnostics:
-        _validate_environment(loaded, provider, pairwise, diagnostics)
+        _validate_environment(loaded, provider, pairwise, source_path, diagnostics)
     if diagnostics:
         raise DiagnosticError(diagnostics)
     return ResolvedConfig(
@@ -811,13 +919,15 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             preset,
             source_path,
             mapping_path,
+            date_from,
+            date_to,
             len(csv_validation.accepted_rows) if csv_validation else None,
             len({item.source_line for item in csv_validation.rejections}) if csv_validation else 0,
             csv_validation.ignored_headers if csv_validation else (),
         ),
         tuple(resolved_targets),
         mode,  # type: ignore[arg-type]
-        output,
+        output_root,
         run_cycles if performance is None else performance.cycles,
         timeout,
         SchedulerConfig(workers, materializers, verification_workers),
@@ -855,7 +965,7 @@ def template_yaml() -> str:
             "",
             "run:",
             "  mode: comparison",
-            "  output: .hsb/runs/wbgt-comparison",
+            "  output_root: .hsb/runs",
             "  cycles: 1",
             "  workers: auto",
             "  materializers: auto",

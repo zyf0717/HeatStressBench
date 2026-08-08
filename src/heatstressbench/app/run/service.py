@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import uuid
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from heatstressbench.app.analysis.pairwise import (
@@ -17,6 +18,7 @@ from heatstressbench.app.config import load_yaml, resolve_config
 from heatstressbench.app.config.model import ResolvedConfig
 from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
+from heatstressbench.app.data.sharded import adapter_for_manifest
 from heatstressbench.app.datasets.csv import build_csv_bundle
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.run import engine
@@ -29,7 +31,28 @@ from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
 from heatstressbench.errors import ExecutionError, RunError, TargetError
 from heatstressbench.framework.execution import inspect_image, remove_tree
-from heatstressbench.framework.records import atomic_write, canonical_json, sha256_file
+from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
+
+
+def _new_run_output(config: ResolvedConfig) -> Path:
+    config.output_root.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    prefix = f"{config.metric}-{config.mode}-{timestamp}"
+    for _ in range(10):
+        candidate = config.output_root / f"{prefix}-{uuid.uuid4().hex[:12]}"
+        if not candidate.exists() and not candidate.is_symlink():
+            return candidate
+    raise RunError(f"could not allocate a unique run below: {config.output_root}")
+
+
+def _existing_source_root(path: Path) -> Path:
+    candidate = path if path.is_dir() else path.parent
+    for root in (candidate, *candidate.parents):
+        if (root / "manifest.json").is_file() or (root / "acquisition.json").is_file():
+            return root.resolve()
+    raise RunError(
+        "existing dataset path is not inside a bundle or completed acquisition: " f"{path}"
+    )
 
 
 def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[str, object]]:
@@ -43,14 +66,46 @@ def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[s
     provider_id = manifest_provider(definition)
     implementation = data_provider(provider_id)
     source = None
-    if implementation.acquire is not None:
+    source_metadata: dict[str, object] = {}
+    if config.dataset.path is not None:
+        existing = _existing_source_root(config.dataset.path)
+        manifest_path = existing / "manifest.json"
+        adapter = adapter_for_manifest(manifest_path) if manifest_path.is_file() else None
+        expected_schema = definition.get("schema")
+        if provider_id == "era5" and expected_schema is None:
+            from heatstressbench.app.data.era5 import SCHEMA_ID as expected_schema
+
+        manifest = read_object(manifest_path) if adapter is not None else {}
+        actual_schema = manifest.get("schema_id")
+        if actual_schema is None:
+            schema = manifest.get("schema")
+            actual_schema = schema.get("id") if isinstance(schema, dict) else schema
+        if adapter is not None and actual_schema == expected_schema:
+            return (
+                existing,
+                "reacquirable",
+                {
+                    "input_source": {"kind": "bundle", "path": str(existing)},
+                    "preset": preset_id,
+                    "preset_sha256": preset_digest,
+                    "provider": provider_id,
+                },
+            )
+        source = existing
+        source_metadata = {"input_source": {"kind": "acquisition", "path": str(existing)}}
+    elif implementation.acquire is not None:
         source = workspace / "acquisition"
         implementation.acquire(preset_path, source)
     implementation.build(output, BuildInputs(preset_path, source=source))
     return (
         output,
         "self-contained" if provider_id == "generated" else "reacquirable",
-        {"preset": preset_id, "preset_sha256": preset_digest, "provider": provider_id},
+        {
+            **source_metadata,
+            "preset": preset_id,
+            "preset_sha256": preset_digest,
+            "provider": provider_id,
+        },
     )
 
 
@@ -88,6 +143,22 @@ def _target_source(target: str, workspace: Path) -> Path | None:
     except OSError as error:
         raise TargetError(f"target source acquisition failed: {target}") from error
     return source
+
+
+def _manifest_date_range(execution: dict[str, object]) -> tuple[date | None, date | None]:
+    value = execution.get("date_range")
+    if value is None:
+        return None, None
+    if not isinstance(value, dict) or set(value) != {"start", "end"}:
+        raise RunError("resolved run date range differs")
+    try:
+        start = date.fromisoformat(str(value["start"]))
+        end = date.fromisoformat(str(value["end"]))
+    except ValueError as error:
+        raise RunError("resolved run date range differs") from error
+    if value != {"start": start.isoformat(), "end": end.isoformat()} or start > end:
+        raise RunError("resolved run date range differs")
+    return start, end
 
 
 def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, object]]:
@@ -163,8 +234,8 @@ def execute_config(path: Path) -> dict[str, object]:
 
     loaded = load_yaml(path)
     config = resolve_config(loaded)
-    config.output.parent.mkdir(parents=True, exist_ok=True)
-    workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output.parent))
+    output = _new_run_output(config)
+    workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
     try:
         dataset, classification, dataset_metadata = _dataset(config, workspace)
         images = _images(config, workspace)
@@ -176,7 +247,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     raise RunError("performance configuration is unavailable")
                 manifest = performance_run.prepare(
                     dataset,
-                    config.output,
+                    output,
                     images,
                     target_order=target_order,
                     rounds=performance.rounds,
@@ -191,18 +262,22 @@ def execute_config(path: Path) -> dict[str, object]:
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                     verification_workers=config.scheduler.verification_workers,
+                    date_from=config.dataset.date_from,
+                    date_to=config.dataset.date_to,
                 )
-                performance_run.execute(config.output, manifest)
+                performance_run.execute(output, manifest)
             else:
                 engine.start(
                     dataset,
-                    config.output,
+                    output,
                     images,
                     cycles=config.cycles,
                     timeout=config.timeout,
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                     verification_workers=config.scheduler.verification_workers,
+                    date_from=config.dataset.date_from,
+                    date_to=config.dataset.date_to,
                     target_order=target_order,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
@@ -210,9 +285,9 @@ def execute_config(path: Path) -> dict[str, object]:
                     dataset_metadata=dataset_metadata,
                 )
         except Exception:
-            _failure_bundle(config.output)
+            _failure_bundle(output)
             raise
-        return _finish(config.output, pairwise=config.pairwise)
+        return _finish(output, pairwise=config.pairwise)
     finally:
         remove_tree(workspace)
 
@@ -261,6 +336,7 @@ def execute_manifest(path: Path) -> dict[str, object]:
         raise RunError("resolved rerun input YAML identity differs")
     output = source_root.with_name(f"{source_root.name}-rerun-{uuid.uuid4().hex[:8]}")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
+    date_from, date_to = _manifest_date_range(execution)
     if manifest.get("mode") == "performance":
         performance = execution.get("performance")
         workloads = execution.get("workloads")
@@ -295,6 +371,8 @@ def execute_manifest(path: Path) -> dict[str, object]:
             maximum_workers=int(scheduler.get("maximum_workers", 1)),
             maximum_materializers=int(scheduler.get("maximum_materializers", 1)),
             verification_workers=int(scheduler.get("verification_workers", 1)),
+            date_from=date_from,
+            date_to=date_to,
         )
         performance_run.execute(output, rerun_manifest)
         return _finish(output, pairwise=False)
@@ -308,6 +386,8 @@ def execute_manifest(path: Path) -> dict[str, object]:
         maximum_workers=int(scheduler["maximum_workers"]),
         maximum_materializers=int(scheduler["maximum_materializers"]),
         verification_workers=int(scheduler.get("verification_workers", 1)),
+        date_from=date_from,
+        date_to=date_to,
         target_order=tuple(target_order),
         input_bytes=input_bytes,
         pairwise=pairwise,

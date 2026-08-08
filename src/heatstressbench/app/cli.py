@@ -101,6 +101,8 @@ def _validate_config(args: argparse.Namespace) -> object:
             "preset": resolved.dataset.preset,
             "path": resolved.dataset.path,
             "mapping": resolved.dataset.mapping,
+            "date_from": resolved.dataset.date_from,
+            "date_to": resolved.dataset.date_to,
             "accepted_rows": resolved.dataset.accepted_rows,
             "rejected_rows": resolved.dataset.rejected_rows,
             "ignored_headers": resolved.dataset.ignored_headers,
@@ -115,7 +117,7 @@ def _validate_config(args: argparse.Namespace) -> object:
         ],
         "run": {
             "mode": resolved.mode,
-            "output": resolved.output,
+            "output_root": resolved.output_root,
             "cycles": resolved.cycles,
             "timeout": resolved.timeout,
             "workers": resolved.scheduler.workers,
@@ -134,7 +136,7 @@ def _validate_config(args: argparse.Namespace) -> object:
             f"Dataset: {resolved.dataset.preset or resolved.dataset.provider}\n"
             f"Mode: {resolved.mode}\n"
             f"Targets: {len(resolved.enabled_targets)}/{len(resolved.targets)} enabled\n"
-            f"Output: {resolved.output}"
+            f"Output root: {resolved.output_root}"
         )
     return result
 

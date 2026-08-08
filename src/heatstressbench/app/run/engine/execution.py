@@ -103,6 +103,7 @@ def _execute_unit(
     attempt["log_path"] = log_path.relative_to(root).as_posix()
     _write_state(root, state_key, state)
     try:
+        workload.chmod(0o444)
         measurement = runtime.run_process(
             container_command(
                 image=str(image["resolved_id"]),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -15,6 +16,8 @@ class DatasetConfig:
     preset: str | None
     path: Path | None
     mapping: Path | None
+    date_from: date | None = None
+    date_to: date | None = None
     accepted_rows: int | None = None
     rejected_rows: int = 0
     ignored_headers: tuple[str, ...] = ()
@@ -53,7 +56,7 @@ class ResolvedConfig:
     dataset: DatasetConfig
     targets: tuple[TargetConfig, ...]
     mode: RunMode
-    output: Path
+    output_root: Path
     cycles: int
     timeout: int | None
     scheduler: SchedulerConfig

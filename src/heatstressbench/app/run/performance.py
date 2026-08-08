@@ -6,6 +6,7 @@ import csv
 import shutil
 import tempfile
 import uuid
+from datetime import date
 from pathlib import Path
 
 from heatstressbench.app.analysis.performance import (
@@ -107,6 +108,8 @@ def prepare(
     maximum_workers: int = 1,
     maximum_materializers: int = 1,
     verification_workers: int = 1,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> dict[str, object]:
     """Resolve all performance identities and write the immutable manifest once."""
 
@@ -123,7 +126,10 @@ def prepare(
     adapter = adapter_for_manifest(dataset_path.resolve() / "manifest.json")
     if adapter is None:
         raise RunError("dataset does not declare a supported sharded schema")
-    verified = adapter.verify_dataset(dataset_path.resolve())
+    date_range = engine._date_range(date_from, date_to)
+    verified = engine._select_dataset(
+        adapter, adapter.verify_dataset(dataset_path.resolve()), date_range
+    )
     target_records, configurations = engine._configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
     )
@@ -162,6 +168,7 @@ def prepare(
                 "dataset": dataset_record,
                 "execution": {
                     "cycles": cycles,
+                    "date_range": date_range,
                     "performance": {
                         "calibration_timeout_seconds": CALIBRATION_TIMEOUT_SECONDS,
                         "cpu": cpu,
@@ -328,9 +335,13 @@ def _resolved_workloads(
     adapter = adapter_for_manifest(root / "dataset" / "manifest.json")
     if adapter is None:
         raise RunError("run dataset does not declare a supported schema")
-    dataset = adapter.verify_dataset(root / "dataset")
     execution = manifest["execution"]
     assert isinstance(execution, dict)
+    dataset = engine._select_dataset(
+        adapter,
+        adapter.verify_dataset(root / "dataset"),
+        execution.get("date_range"),
+    )
     expected = execution["workloads"]
     target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
     records, shard_order = _materialize_workloads(

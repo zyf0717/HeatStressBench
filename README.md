@@ -21,14 +21,19 @@ uv run hsb run run.yaml
 
 `hsb init` produces a concise comparison configuration using a small generated
 dataset, all six pinned targets, WBGT, and pairwise analysis. Edit `dataset`,
-`targets`, and `run.output` as needed.
+`targets`, and `run.output_root` as needed.
+
+Relative input and output paths are resolved from the YAML file. The generated
+default is `output_root: .hsb/runs`. Each execution creates a unique immutable
+child below that root and prints its exact path; existing runs are never reused
+or overwritten.
 
 Inspect or continue a run with:
 
 ```sh
-uv run hsb status .hsb/runs/wbgt-comparison
-uv run hsb resume .hsb/runs/wbgt-comparison
-uv run hsb analyze .hsb/runs/wbgt-comparison
+uv run hsb status .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
+uv run hsb resume .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
+uv run hsb analyze .hsb/runs/wbgt-comparison-20250809T120000Z-a1b2c3d4e5f6
 ```
 
 Use `--json` on primary commands for structured automation output.
@@ -79,6 +84,18 @@ ERA5 requires the `era5` extra and CDS credentials:
 ```sh
 uv sync --extra era5 --extra analysis
 uv run hsb doctor run.yaml
+```
+
+An existing ERA5 acquisition or built bundle can be reused without credentials.
+Point the preset at its directory (or at a file inside it) and optionally select
+an inclusive date window:
+
+```yaml
+dataset:
+  preset: era5-global-2025
+  path: .hsb/acquired/era5-global-2025
+  date_from: 2025-01-01
+  date_to: 2025-01-07
 ```
 
 ## Performance mode
