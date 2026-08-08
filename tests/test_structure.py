@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_resource_index_is_complete() -> None:
+    assert ids("metrics") == ["wbgt"]
     assert set(ids("targets")) == {
         "heatstress",
         "heatstress-jl",
@@ -19,42 +20,23 @@ def test_resource_index_is_complete() -> None:
         "pywbgt",
         "thermofeel",
     }
-    assert set(ids("profiles")) == {
+    assert set(ids("presets")) == {
         "decomposition-sweep",
         "era5-global-2025",
         "era5-land-2025-pilot",
         "generator-n",
-        "local-csv",
         "nasa-power-2025",
     }
-    assert len(ids("runs")) == 4
-    assert len(ids("configurations")) == 29
-    assert len(ids("wbgt")) == 2
     assert index()["format_version"] == 1
-    configurations = set(ids("configurations"))
+    assert set(index()) == {"format_version", "metrics", "presets", "targets"}
     for target in ids("targets"):
         recipe = index()["targets"][target]
         payload = json.loads((ROOT / "src/heatstressbench/app/resources" / recipe).read_text())
-        assert set(payload["configurations"].values()) <= configurations
-    assert all(
-        load("configurations", item)[0]["format_version"] in {1, 2} for item in configurations
-    )
-    for group in ("profiles", "runs"):
-        for item in ids(group):
-            definition = load(group, item)[0]
-            assert isinstance(definition.get("handler"), str)
-            assert "provider" not in definition and "workflow" not in definition
-    generated = {
-        "generated-common",
-        "generated-liljegren-c",
-        "generated-pywbgt",
-        "generated-thermofeel",
-        "generated-heatstress-jl",
-    }
-    assert all(
-        load("configurations", item)[0]["source"] == {"schema_id": "hsb-wbgt-input-v1"}
-        for item in generated
-    )
+        assert "configurations" not in payload
+    for item in ids("presets"):
+        definition = load("presets", item)[0]
+        assert isinstance(definition.get("provider"), str)
+        assert "handler" not in definition and "workflow" not in definition
 
 
 def test_framework_does_not_import_application() -> None:
@@ -62,6 +44,37 @@ def test_framework_does_not_import_application() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imports = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
         assert not any(name.startswith("heatstressbench.app") for name in imports), path
+
+
+def test_legacy_orchestration_architecture_is_absent() -> None:
+    removed = (
+        ROOT / "src/heatstressbench/app" / ("cam" + "paigns"),
+        ROOT / "src/heatstressbench/app/runs",
+        ROOT / "src/heatstressbench/app/runs.py",
+        ROOT / "src/heatstressbench/framework/runs.py",
+        ROOT / "src/heatstressbench/app/resources/runs",
+        ROOT / "src/heatstressbench/app/resources/configurations",
+        ROOT / "src/heatstressbench/app/resources/wbgt",
+    )
+    assert not any(path.exists() for path in removed)
+    assert "runs" not in index()
+
+
+def test_run_architecture_has_one_state_system_and_no_legacy_vocabulary() -> None:
+    source = ROOT / "src/heatstressbench"
+    python = [path for path in source.rglob("*.py") if "__pycache__" not in path.parts]
+    combined = "\n".join(path.read_text(encoding="utf-8").casefold() for path in python)
+    assert ("cam" + "paign") not in combined
+    assert ("work" + "flow") not in combined
+    assert "performance-progress.json" not in combined
+    assert sum("STATE_FILENAME =" in path.read_text(encoding="utf-8") for path in python) == 1
+
+
+def test_every_target_has_exactly_one_normal_dockerfile() -> None:
+    targets = ROOT / "src/heatstressbench/app/resources/targets"
+    for environment in targets.glob("*/environment"):
+        dockerfiles = sorted(path.name for path in environment.glob("Dockerfile*"))
+        assert dockerfiles == ["Dockerfile"]
 
 
 def test_no_instruction_files_or_obsolete_top_level_layers() -> None:

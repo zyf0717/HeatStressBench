@@ -1,98 +1,24 @@
-# Execution
+# Execution and diagnostics
 
-HeatStressBench keeps target software outside its Python environment. Image
-construction may fetch dependencies; evaluated execution is offline and
-receives only declared inputs.
+`hsb validate CONFIG` performs safe YAML parsing, strict schema validation,
+catalog and target-version resolution, generated target configuration checks,
+local input validation, optional dependency checks, credential checks, Docker
+availability, and output-path checks. It does not acquire remote data, build
+images, or execute targets.
 
-## Readiness preflight
+`hsb doctor [CONFIG]` provides a read-only environment report. With a config it
+checks only the provider and optional dependencies that config requires.
 
-`doctor` is a fast, read-only host check. Without a profile, unavailable Docker
-is advisory and unused optional dependencies are skipped. Selecting a profile
-makes Docker required and checks only dependencies needed by that profile; ERA5
-profiles therefore require the `era5` extra, while ordinary CSV workloads do
-not require PyArrow.
+`hsb run CONFIG` validates first, prepares the dataset, automatically reuses or
+builds each target image, writes immutable execution identity, executes bounded
+shards or performance rounds, verifies outputs, performs requested analysis, and
+writes the final bundle inventory.
 
-```sh
-uv run hsb doctor
-uv run --extra era5 hsb doctor --profile era5-global-2025
-```
+Every execution unit records attempts atomically in `state.json`. A crash leaves
+either the prior complete JSON value or the next complete value. Resume skips
+successful units. Comparison scheduling bounds materialization and target
+concurrency; performance scheduling uses deterministic cyclic target order.
 
-The command does not contact services, validate credentials, pull images,
-create the work root, or inspect datasets. Use `data verify` for dataset
-integrity, `campaign verify` for campaign artifacts, and `campaign audit` for
-advisory provenance and platform drift.
-
-## Target lifecycle
-
-`target inspect` returns a packaged recipe, digest, and advisory resource
-warnings. `target build` prepares an image.
-
-```sh
-uv run hsb target inspect thermofeel
-uv run hsb target build thermofeel hsb/thermofeel:generated \
-  --variant generated
-```
-
-Preparation supports `generated`, `nasa-power`, and `era5` variants. R, Julia,
-and Python targets install the recipe's single upstream identity through their
-ecosystem installer. Liljegren C verifies one source blob from a local checkout.
-Runtime and transitive dependency versions are informational. Preparation
-returns the resolved image ID.
-
-NASA POWER and ERA5 variants derive from a prepared base image supplied through
-`--build-arg BASE_IMAGE=...`; the derived image ID is its executable identity.
-
-## Isolated invocation
-
-```sh
-uv run hsb target run thermofeel hsb/thermofeel:generated \
-  .hsb/data/generator-n/workload.csv generated-thermofeel \
-  --cycles 1 \
-  --timeout 300
-```
-
-The workload must already match the target input schema. `target run` executes
-only that target. Use `campaign start` for manifest-backed projection or sharded
-materialization and execution across all six targets.
-
-Before execution, image tags are resolved to immutable IDs and input files are
-copied to mode-`0444` staging paths under `--work-root` (default `.hsb/work`).
-Target runs remove that staging directory after success or failure.
-Docker receives:
-
-- no network, a read-only root filesystem, dropped capabilities, and
-  `no-new-privileges`;
-- an isolated `noexec,nosuid,nodev` `/tmp`;
-- read-only workload and configuration mounts plus one writable output mount;
-- `HOME=/tmp`, `LANG=C.UTF-8`, `TZ=UTC`, and the resolved image ID;
-- no credentials, repository, Docker socket, acquisition, data, or campaign
-  root mount.
-
-Timeout cleanup force-removes the named container and records both execution and
-cleanup return codes.
-
-## Adapter contract
-
-Each image receives workload path, output directory, cycle count, and
-configuration path. It writes `results.csv` with
-`cycle_ordinal,row_id,row_ordinal,status,value_c` and a
-`result-manifest.json` declaring target, cycles, result rows, configuration
-digest, and results digest. Realistic adapters also declare the image ID.
-
-Successful values must be finite. Non-success rows carry explicit statuses and
-empty values. Rows remain ordered; duplicate, missing, or reordered identities
-fail transport validation. Target execution checks and performance runs require
-all expected rows to be `ok`. Campaigns preserve valid non-success statuses so
-later comparisons expose target coverage differences.
-
-## Resumable state
-
-Generic workflows checkpoint `state.json` under `.hsb/runs` or an explicit
-`--workspace` and write `artifacts/result.json` on success. These workspaces are
-durable because performance runs resume from them and reports consume them.
-Performance checkpoints completed calibration, warm-up, and measurement
-invocations.
-
-Campaigns use artifact-local `campaign.json` instead. They checkpoint every
-attempt, attempt all six targets despite individual failures, and retain a
-verifiable partial terminal manifest. See [Campaigns](campaigns.md).
+Known input and operational failures are rendered without Python tracebacks.
+Use `--debug` for unexpected failures. Target failures identify the unit,
+timeout or return code, and retained diagnostic location where available.

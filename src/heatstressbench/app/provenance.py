@@ -7,8 +7,10 @@ import re
 import subprocess
 from collections.abc import Callable
 from importlib import metadata
+from pathlib import Path
 
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
+from heatstressbench.framework.records import sha256_file
 
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SOURCE_STATES = {"clean", "dirty", "unknown"}
@@ -33,7 +35,7 @@ def _identity(commit: str, state: str, source: str) -> dict[str, str]:
         or state not in SOURCE_STATES
         or source not in SOURCES
     ):
-        raise CampaignError(_UNAVAILABLE)
+        raise RunError(_UNAVAILABLE)
     return {
         "version": version,
         "git_commit": commit,
@@ -62,7 +64,7 @@ def resolve_source_identity() -> dict[str, str]:
             timeout=5,
         )
         if revision.returncode or GIT_COMMIT.fullmatch(revision.stdout.strip()) is None:
-            raise CampaignError(_UNAVAILABLE)
+            raise RunError(_UNAVAILABLE)
         status = subprocess.run(
             ["git", "status", "--porcelain"],
             check=False,
@@ -71,9 +73,9 @@ def resolve_source_identity() -> dict[str, str]:
             timeout=5,
         )
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired) as error:
-        raise CampaignError(_UNAVAILABLE) from error
+        raise RunError(_UNAVAILABLE) from error
     if status.returncode:
-        raise CampaignError(_UNAVAILABLE)
+        raise RunError(_UNAVAILABLE)
     state = "dirty" if status.stdout else "clean"
     return _identity(revision.stdout.strip(), state, "git")
 
@@ -107,10 +109,66 @@ def capture_source_identity(
 
     try:
         return resolver()
-    except CampaignError:
+    except RunError:
         return {
             "git_commit": None,
             "source": "unavailable",
             "source_state": "unknown",
             "version": _version(),
         }
+
+
+def capture_dirty_patch(identity: dict[str, object], root: Path) -> dict[str, object]:
+    """Persist the exact working-tree patch when source provenance is dirty."""
+
+    if identity.get("source_state") != "dirty" or identity.get("source") != "git":
+        return identity
+    try:
+        result = subprocess.run(
+            ["git", "diff", "--binary", "--no-ext-diff", "HEAD"],
+            check=False,
+            capture_output=True,
+            timeout=30,
+        )
+    except (FileNotFoundError, OSError, subprocess.TimeoutExpired) as error:
+        raise RunError("dirty source patch could not be captured") from error
+    if result.returncode:
+        raise RunError("dirty source patch could not be captured")
+    patch = bytearray(result.stdout)
+    try:
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+            check=False,
+            capture_output=True,
+            timeout=10,
+        )
+        if untracked.returncode:
+            raise RunError("dirty source patch could not inventory untracked files")
+        for raw in untracked.stdout.split(b"\0"):
+            if not raw:
+                continue
+            relative = raw.decode("utf-8")
+            if not (relative.startswith("src/") or relative == "pyproject.toml"):
+                continue
+            addition = subprocess.run(
+                ["git", "diff", "--binary", "--no-index", "--", "/dev/null", relative],
+                check=False,
+                capture_output=True,
+                timeout=10,
+            )
+            if addition.returncode not in {0, 1}:
+                raise RunError(f"dirty source patch could not capture: {relative}")
+            patch.extend(addition.stdout)
+    except (UnicodeDecodeError, OSError, subprocess.TimeoutExpired) as error:
+        raise RunError("dirty source patch could not capture untracked files") from error
+    path = root / "diagnostics" / "source.patch"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(patch)
+    path.chmod(0o444)
+    return {
+        **identity,
+        "patch": {
+            "path": "diagnostics/source.patch",
+            "sha256": sha256_file(path),
+        },
+    }

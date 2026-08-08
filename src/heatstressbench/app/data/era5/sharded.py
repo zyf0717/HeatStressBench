@@ -1,4 +1,4 @@
-"""Verified daily-NetCDF views for memory-bounded global ERA5 campaigns."""
+"""Verified daily-NetCDF views for memory-bounded global ERA5 runs."""
 
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def _latitude_chunk_size(variables: tuple[object, ...], latitude_count: int) -> 
     return math.gcd(*sizes) if sizes else 1
 
 
-class Era5CampaignDataset(Protocol):
+class Era5RunDataset(Protocol):
     root: Path
     bundle_id: str
     manifest_sha256: str
@@ -232,7 +232,7 @@ def _open_netcdf(path: Path) -> object:
     try:
         import netCDF4
     except ImportError as error:
-        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
     try:
         return netCDF4.Dataset(path, "r")
     except OSError as error:
@@ -245,7 +245,7 @@ def _verify_mask(
     try:
         import numpy as np
     except ImportError as error:
-        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
     with _open_netcdf(path) as dataset:  # type: ignore[attr-defined]
         latitude, longitude = _coordinates(dataset)
         try:
@@ -283,7 +283,7 @@ def _verify_day(
         import netCDF4
         import numpy as np
     except ImportError as error:
-        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
     with _open_netcdf(path) as dataset:  # type: ignore[attr-defined]
         observed_latitude, observed_longitude = _coordinates(dataset)
         if observed_latitude != latitude or observed_longitude != longitude:
@@ -325,7 +325,7 @@ def _verify_day(
 
 
 def verify_sharded_era5_dataset(root: Path) -> Era5ShardedDataset:
-    """Verify one immutable daily-NetCDF ERA5 campaign source."""
+    """Verify one immutable daily-NetCDF ERA5 run source."""
 
     if root.is_symlink():
         raise BundleError(f"sharded ERA5 dataset cannot be a symlink: {root}")
@@ -412,9 +412,7 @@ def sharded_bundle_id(land_mask_sha256: str, days: tuple[tuple[str, str], ...]) 
     return f"sha256:{sha256_bytes(canonical_json(identity))}"
 
 
-def execution_shards(
-    dataset: Era5CampaignDataset, maximum_rows: int
-) -> tuple[Era5ExecutionShard, ...]:
+def execution_shards(dataset: Era5RunDataset, maximum_rows: int) -> tuple[Era5ExecutionShard, ...]:
     """Create deterministic day/cell shards within the configured row bound."""
 
     if not isinstance(maximum_rows, int) or isinstance(maximum_rows, bool) or maximum_rows < 24:
@@ -466,7 +464,7 @@ def _arrow_projections(columns: dict[str, object]) -> dict[str, object]:
 
 
 def _source_batches(
-    dataset: Era5CampaignDataset,
+    dataset: Era5RunDataset,
     shard: Era5ExecutionShard,
     valid_times: tuple[datetime, ...],
 ) -> list[tuple[tuple[tuple[int, int, float], ...], dict[str, object]]]:
@@ -493,7 +491,7 @@ def _format_fixed_array(
 
 
 def materialize_target_shards(
-    dataset: Era5CampaignDataset, shard: Era5ExecutionShard, output: Path
+    dataset: Era5RunDataset, shard: Era5ExecutionShard, output: Path
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -505,17 +503,17 @@ def materialize_target_shards(
 
 
 class Era5ShardedAdapter:
-    """Common ERA5 implementation of the generic sharded campaign contract."""
+    """Common ERA5 implementation of the generic sharded run contract."""
 
     configuration_variant = "era5"
     process_safe_materialization = True
     result_format = "parquet"
 
-    def __init__(self, schema_id: str, verifier: Callable[[Path], Era5CampaignDataset]) -> None:
+    def __init__(self, schema_id: str, verifier: Callable[[Path], Era5RunDataset]) -> None:
         self.schema_id = schema_id
         self._verifier = verifier
 
-    def verify_dataset(self, root: Path) -> Era5CampaignDataset:
+    def verify_dataset(self, root: Path) -> Era5RunDataset:
         dataset = self._verifier(root)
         return self._dataset(dataset)
 
@@ -528,7 +526,7 @@ class Era5ShardedAdapter:
             "source_path": str(value.root),
         }
 
-    def select_dataset(self, dataset: object, start: date, end: date) -> Era5CampaignDataset:
+    def select_dataset(self, dataset: object, start: date, end: date) -> Era5RunDataset:
         value = self._dataset(dataset)
         selected = tuple(
             day for day in value.days if start <= getattr(day, "date", date.min) <= end
@@ -539,7 +537,7 @@ class Era5ShardedAdapter:
             or getattr(selected[0], "date", None) != start
             or getattr(selected[-1], "date", None) != end
         ):
-            raise BundleError("ERA5 campaign date range is unavailable or incomplete")
+            raise BundleError("ERA5 run date range is unavailable or incomplete")
         return replace(value, days=selected)  # type: ignore[arg-type,return-value]
 
     def execution_shards(self, dataset: object, maximum_rows: int) -> tuple[object, ...]:
@@ -582,9 +580,9 @@ class Era5ShardedAdapter:
             raise BundleError("sharded ERA5 execution shard type differs")
         return shard
 
-    def _dataset(self, dataset: object) -> Era5CampaignDataset:
+    def _dataset(self, dataset: object) -> Era5RunDataset:
         if getattr(dataset, "schema_id", None) != self.schema_id:
-            raise BundleError("ERA5 campaign dataset type differs")
+            raise BundleError("ERA5 run dataset type differs")
         return dataset  # type: ignore[return-value]
 
 

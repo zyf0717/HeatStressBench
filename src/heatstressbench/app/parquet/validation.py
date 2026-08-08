@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
+from heatstressbench.app.analysis.results import STATUSES
 from heatstressbench.app.parquet import (
     CONVERTER_ID,
     IMAGE_ID,
@@ -17,8 +18,7 @@ from heatstressbench.app.parquet import (
     _expected_rows,
     _schema,
 )
-from heatstressbench.app.wbgt.comparison import STATUSES
-from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 
@@ -32,9 +32,9 @@ def _verify_parquet_rows(
     try:
         parquet = pq.ParquetFile(path)  # type: ignore[attr-defined]
     except Exception as error:
-        raise CampaignError("campaign Parquet result is unreadable") from error
+        raise RunError("run Parquet result is unreadable") from error
     if not parquet.schema_arrow.equals(expected_schema):
-        raise CampaignError("campaign Parquet result schema differs")
+        raise RunError("run Parquet result schema differs")
     row_groups = [
         parquet.metadata.row_group(index) for index in range(parquet.metadata.num_row_groups)
     ]
@@ -43,18 +43,18 @@ def _verify_parquet_rows(
         or any(group.num_rows != ROW_GROUP_SIZE for group in row_groups[:-1])
         or not 1 <= row_groups[-1].num_rows <= ROW_GROUP_SIZE
     ):
-        raise CampaignError("campaign Parquet row-group size differs")
+        raise RunError("run Parquet row-group size differs")
     if any(
         not {"RLE_DICTIONARY", "PLAIN_DICTIONARY"} & set(group.column(3).encodings)
         for group in row_groups
     ):
-        raise CampaignError("campaign Parquet status encoding differs")
+        raise RunError("run Parquet status encoding differs")
     if any(
         group.column(column).compression != "ZSTD"
         for group in row_groups
         for column in range(group.num_columns)
     ):
-        raise CampaignError("campaign Parquet compression differs")
+        raise RunError("run Parquet compression differs")
     rows = 0
     counts = Counter[str]()
     try:
@@ -70,16 +70,16 @@ def _verify_parquet_rows(
             )
             for cycle, row_id, ordinal, status, value in observed:
                 if status not in STATUSES or (status == "ok") != (value is not None):
-                    raise CampaignError("campaign Parquet result status/value differs")
+                    raise RunError("run Parquet result status/value differs")
                 if value is not None and not math.isfinite(float(value)):
-                    raise CampaignError("campaign Parquet result contains a non-finite value")
+                    raise RunError("run Parquet result contains a non-finite value")
                 if expected is not None:
                     try:
                         wanted = next(expected)
                     except StopIteration as error:
-                        raise CampaignError("campaign Parquet result has extra rows") from error
+                        raise RunError("run Parquet result has extra rows") from error
                     if (cycle, row_id, ordinal) != wanted:
-                        raise CampaignError("campaign Parquet result identities differ")
+                        raise RunError("run Parquet result identities differ")
                 counts[str(status)] += 1
                 rows += 1
         if expected is not None:
@@ -88,11 +88,11 @@ def _verify_parquet_rows(
             except StopIteration:
                 pass
             else:
-                raise CampaignError("campaign Parquet result is missing rows")
-    except CampaignError:
+                raise RunError("run Parquet result is missing rows")
+    except RunError:
         raise
     except Exception as error:
-        raise CampaignError("campaign Parquet result data is malformed") from error
+        raise RunError("run Parquet result data is malformed") from error
     return rows, dict(sorted(counts.items()))
 
 
@@ -102,13 +102,13 @@ def verify_parquet_result(
     """Verify one authoritative Parquet result bundle offline."""
 
     if (workload is None) != (cycles is None):
-        raise CampaignError("campaign Parquet coverage inputs are incomplete")
+        raise RunError("run Parquet coverage inputs are incomplete")
     try:
         manifest = read_object(root / "result-manifest.json")
     except (OSError, RecordError) as error:
-        raise CampaignError("campaign Parquet manifest is unavailable") from error
+        raise RunError("run Parquet manifest is unavailable") from error
     if canonical_json(manifest) != (root / "result-manifest.json").read_bytes():
-        raise CampaignError("campaign Parquet manifest is not canonical JSON")
+        raise RunError("run Parquet manifest is not canonical JSON")
     expected_files = {
         root / "adapter-result-manifest.json",
         root / "result-manifest.json",
@@ -119,7 +119,7 @@ def verify_parquet_result(
         expected_files.add(root / "diagnostics.parquet")
     actual_entries = set(root.iterdir())
     if actual_entries != expected_files or any(path.is_symlink() for path in actual_entries):
-        raise CampaignError("campaign Parquet result inventory differs")
+        raise RunError("run Parquet result inventory differs")
     if (
         not {
             "adapter_manifest_sha256",
@@ -162,11 +162,11 @@ def verify_parquet_result(
         != sha256_file(root / "adapter-result-manifest.json")
         or manifest.get("parquet_sha256") != sha256_file(root / "results.parquet")
     ):
-        raise CampaignError("campaign Parquet result identity differs")
+        raise RunError("run Parquet result identity differs")
     try:
         adapter_manifest = read_object(root / "adapter-result-manifest.json")
     except RecordError as error:
-        raise CampaignError("campaign adapter result manifest is malformed") from error
+        raise RunError("run adapter result manifest is malformed") from error
     if (
         adapter_manifest.get("target_id") != manifest.get("target_id")
         or adapter_manifest.get("cycles") != manifest.get("cycles")
@@ -175,13 +175,13 @@ def verify_parquet_result(
         or adapter_manifest.get("result_rows") != manifest.get("result_rows")
         or adapter_manifest.get("results_sha256") != manifest.get("adapter_results_sha256")
     ):
-        raise CampaignError("campaign adapter result manifest identity differs")
+        raise RunError("run adapter result manifest identity differs")
     expected = (
         _expected_rows(workload, cycles) if workload is not None and cycles is not None else None
     )
     rows, statuses = _verify_parquet_rows(root / "results.parquet", manifest, expected)
     if manifest.get("result_rows") != rows or manifest.get("statuses") != statuses:
-        raise CampaignError("campaign Parquet result coverage differs")
+        raise RunError("run Parquet result coverage differs")
     if diagnostics is not None and (
         not isinstance(diagnostics, dict)
         or not {"adapter_csv_sha256", "path", "sha256"} <= set(diagnostics)
@@ -192,17 +192,17 @@ def verify_parquet_result(
         or diagnostics.get("adapter_csv_sha256") != adapter_manifest.get("diagnostics_sha256")
         or adapter_manifest.get("diagnostics_rows") != rows
     ):
-        raise CampaignError("campaign Parquet diagnostics identity differs")
+        raise RunError("run Parquet diagnostics identity differs")
     if diagnostics is None and (
         "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest
     ):
-        raise CampaignError("campaign Parquet diagnostics are unavailable")
+        raise RunError("run Parquet diagnostics are unavailable")
     if diagnostics is not None:
         _, pq = _arrow()
         try:
             parquet = pq.ParquetFile(root / "diagnostics.parquet")  # type: ignore[attr-defined]
         except Exception as error:
-            raise CampaignError("campaign Parquet diagnostics are unreadable") from error
+            raise RunError("run Parquet diagnostics are unreadable") from error
         pa, _ = _arrow()
         diagnostic_groups = [
             parquet.metadata.row_group(index) for index in range(parquet.metadata.num_row_groups)
@@ -219,7 +219,7 @@ def verify_parquet_result(
                 for column in range(group.num_columns)
             )
         ):
-            raise CampaignError("campaign Parquet diagnostics schema differs")
+            raise RunError("run Parquet diagnostics schema differs")
     return manifest
 
 
@@ -245,15 +245,15 @@ def verify_parquet_coverage(root: Path, workload: Path, cycles: int) -> None:
                 try:
                     wanted = next(expected)
                 except StopIteration as error:
-                    raise CampaignError("campaign Parquet result has extra rows") from error
+                    raise RunError("run Parquet result has extra rows") from error
                 if tuple(row) != wanted:
-                    raise CampaignError("campaign Parquet result identities differ")
+                    raise RunError("run Parquet result identities differ")
         try:
             next(expected)
         except StopIteration:
             return
-        raise CampaignError("campaign Parquet result is missing rows")
-    except CampaignError:
+        raise RunError("run Parquet result is missing rows")
+    except RunError:
         raise
     except Exception as error:
-        raise CampaignError("campaign Parquet result coverage is malformed") from error
+        raise RunError("run Parquet result coverage is malformed") from error

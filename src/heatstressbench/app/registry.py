@@ -1,4 +1,4 @@
-"""Explicit handler registries selected by resource manifests."""
+"""Explicit registries selected by resource manifests."""
 
 from __future__ import annotations
 
@@ -8,24 +8,24 @@ from typing import Any, Generic, TypeVar
 
 from heatstressbench.errors import RecordError
 
-Handler = TypeVar("Handler")
+Item = TypeVar("Item")
 
 
 @dataclass(frozen=True, slots=True)
-class Registry(Generic[Handler]):
+class Registry(Generic[Item]):
     kind: str
-    handlers: Mapping[str, Handler]
+    items: Mapping[str, Item]
 
-    def resolve(self, handler_id: object) -> Handler:
-        if not isinstance(handler_id, str) or handler_id not in self.handlers:
-            raise RecordError(f"unknown {self.kind} handler: {handler_id}")
-        return self.handlers[handler_id]
+    def resolve(self, item_id: object) -> Item:
+        if not isinstance(item_id, str) or item_id not in self.items:
+            raise RecordError(f"unknown {self.kind}: {item_id}")
+        return self.items[item_id]
 
 
-def manifest_handler(value: dict[str, Any]) -> str:
-    """Read the explicit handler selected by a manifest."""
+def manifest_provider(value: dict[str, Any]) -> str:
+    """Read the explicit provider selected by a dataset preset."""
 
-    handler = value.get("handler")
-    if not isinstance(handler, str) or not handler:
-        raise RecordError("manifest handler is unavailable")
-    return handler
+    provider = value.get("provider")
+    if not isinstance(provider, str) or not provider:
+        raise RecordError("dataset preset provider is unavailable")
+    return provider

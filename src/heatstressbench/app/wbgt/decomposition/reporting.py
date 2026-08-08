@@ -13,7 +13,7 @@ from heatstressbench.app.wbgt.decomposition.components import (
     PRECOMPONENT_METRICS,
     derive_precomponents,
     extract_components,
-    load_decomposition_campaign,
+    load_decomposition_run,
     validate_components,
 )
 from heatstressbench.app.wbgt.decomposition.contributions import (
@@ -24,7 +24,7 @@ from heatstressbench.app.wbgt.decomposition.mechanisms import (
     MechanismAnalysis,
     analyze_mechanisms,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 from heatstressbench.framework.records import (
     canonical_json_bytes,
     sha256_file,
@@ -40,26 +40,26 @@ _STOPPING_RULE = (
 
 @dataclass(frozen=True, slots=True)
 class DecompositionAnalysis:
-    """Complete in-memory hierarchical analysis for one immutable campaign."""
+    """Complete in-memory hierarchical analysis for one immutable run."""
 
-    campaign: Path
-    campaign_record: dict[str, Any]
+    run: Path
+    run_record: dict[str, Any]
     component_validation: Any
     contributions: ComponentContributionAnalysis
     mechanisms: MechanismAnalysis
     component_probe_sha256: dict[str, str] = field(default_factory=dict)
 
 
-def default_decomposition_output(campaign: Path) -> Path:
-    """Return the standard derived-artifact path outside the campaign inventory."""
+def default_decomposition_output(run: Path) -> Path:
+    """Return the standard derived-artifact path outside the run inventory."""
 
-    campaign = campaign.resolve()
-    base = campaign.parent.parent if campaign.parent.name == "campaigns" else campaign.parent
-    return base / "analyses" / campaign.name / "decomposition-analysis"
+    run = run.resolve()
+    base = run.parent.parent if run.parent.name == "runs" else run.parent
+    return base / "analyses" / run.name / "decomposition-analysis"
 
 
 def analyze_decomposition(
-    campaign: Path,
+    run: Path,
     *,
     docker: Path | None = None,
 ) -> DecompositionAnalysis:
@@ -68,26 +68,26 @@ def analyze_decomposition(
     try:
         import pandas as pd
     except ImportError as error:
-        raise CampaignError(
+        raise RunError(
             "hierarchical decomposition requires the 'analysis' optional dependency"
         ) from error
-    campaign = campaign.resolve(strict=True)
-    campaign_record, _, _ = load_decomposition_campaign(campaign)
-    cases = pd.read_csv(campaign / "dataset" / "design-cases.csv", dtype=str).fillna("")
+    run = run.resolve(strict=True)
+    run_record, _, _ = load_decomposition_run(run)
+    cases = pd.read_csv(run / "dataset" / "design-cases.csv", dtype=str).fillna("")
     with tempfile.TemporaryDirectory(prefix="hsb-decomposition-") as temporary_text:
         temporary = Path(temporary_text)
         component_root = temporary / "component-results"
-        extract_components(campaign, component_root, docker=docker)
+        extract_components(run, component_root, docker=docker)
         component_probe_sha256 = {
             path.stem: sha256_file(path) for path in sorted(component_root.glob("*.csv"))
         }
-        component_frames, validation = validate_components(campaign, component_root)
-        derive_precomponents(campaign, component_frames)
+        component_frames, validation = validate_components(run, component_root)
+        derive_precomponents(run, component_frames)
         contributions = analyze_component_contributions(component_frames, cases)
-        mechanisms = analyze_mechanisms(campaign, component_frames, contributions)
+        mechanisms = analyze_mechanisms(run, component_frames, contributions)
     return DecompositionAnalysis(
-        campaign,
-        campaign_record,
+        run,
+        run_record,
         validation,
         contributions,
         mechanisms,
@@ -113,7 +113,7 @@ def _report(analysis: DecompositionAnalysis) -> str:
     component_summary = analysis.contributions.summary.to_markdown(index=False, floatfmt=".6g")
     validation = analysis.component_validation.to_markdown(index=False, floatfmt=".6g")
     target_rows = []
-    targets = analysis.campaign_record.get("targets", {})
+    targets = analysis.run_record.get("targets", {})
     if isinstance(targets, dict):
         for target, record in targets.items():
             image = record.get("image", {}) if isinstance(record, dict) else {}
@@ -154,7 +154,7 @@ def _report(analysis: DecompositionAnalysis) -> str:
     pressure_pole_table = pressure_poles.to_markdown(index=False)
     return (
         "# WBGT decomposition analysis\n\n"
-        f"Campaign: `{analysis.campaign_record['id']}`. Actual campaign target WBGT values "
+        f"Run: `{analysis.run_record['id']}`. Actual run target WBGT values "
         "remain the authoritative Level-0 outputs. Signed differences are Target A minus "
         "Target B.\n\n"
         "## 1. Target identities and component validation\n\n"
@@ -198,8 +198,8 @@ def _report(analysis: DecompositionAnalysis) -> str:
 
 
 def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
-    dataset = analysis.campaign_record.get("dataset", {})
-    targets = analysis.campaign_record.get("targets", {})
+    dataset = analysis.run_record.get("dataset", {})
+    targets = analysis.run_record.get("targets", {})
     output_hashes = {
         path.relative_to(root).as_posix(): sha256_file(path)
         for path in sorted(root.rglob("*"))
@@ -238,11 +238,11 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
             for artifact in artifacts:
                 if isinstance(artifact, dict) and artifact.get("path"):
                     dataset_input_hashes[str(artifact["path"])] = artifact.get("sha256")
-    campaign_record = analysis.campaign / "campaign.json"
+    run_record = analysis.run / "run.json"
     return {
-        "campaign_id": analysis.campaign_record.get("id"),
-        "campaign_path": str(analysis.campaign),
-        "campaign_sha256": (sha256_file(campaign_record) if campaign_record.is_file() else None),
+        "run_id": analysis.run_record.get("id"),
+        "run_path": str(analysis.run),
+        "run_sha256": (sha256_file(run_record) if run_record.is_file() else None),
         "component_probe_sha256": analysis.component_probe_sha256,
         "dataset_input_sha256": dataset_input_hashes,
         "component_composition_tolerance_c": "0.001",
@@ -266,16 +266,16 @@ def write_decomposition_analysis(
     """Atomically persist one hierarchical decomposition directory."""
 
     output = output.absolute()
-    campaign = analysis.campaign.resolve()
+    run = analysis.run.resolve()
     if output.is_symlink():
-        raise CampaignError(f"decomposition analysis output is unsafe: {output}")
+        raise RunError(f"decomposition analysis output is unsafe: {output}")
     output = output.resolve()
-    if output == campaign or output.is_relative_to(campaign) or campaign.is_relative_to(output):
-        raise CampaignError("decomposition analysis output must be outside the campaign")
+    if output == run or output.is_relative_to(run) or run.is_relative_to(output):
+        raise RunError("decomposition analysis output must be outside the run")
     if output.exists() and not output.is_dir():
-        raise CampaignError(f"decomposition analysis output is unsafe: {output}")
+        raise RunError(f"decomposition analysis output is unsafe: {output}")
     if output.exists() and not overwrite:
-        raise CampaignError(f"decomposition analysis output already exists: {output}")
+        raise RunError(f"decomposition analysis output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent))
     backup: Path | None = None
@@ -318,7 +318,7 @@ def write_decomposition_analysis(
         if backup is not None:
             shutil.rmtree(backup, ignore_errors=True)
         return {
-            "campaign": str(campaign),
+            "run": str(run),
             "output": str(output),
             "pairs": len(
                 analysis.contributions.summary[["target_a", "target_b"]].drop_duplicates()

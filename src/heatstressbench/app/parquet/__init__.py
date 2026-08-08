@@ -1,4 +1,4 @@
-"""Canonical Parquet transport for multi-shard campaign results."""
+"""Canonical Parquet transport for multi-shard run results."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
-from heatstressbench.app.wbgt.comparison import RESULT_HEADER, STATUSES
-from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.app.analysis.results import RESULT_HEADER, STATUSES
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 PYARROW_VERSION = "25.0.0"
@@ -68,10 +68,10 @@ def _arrow() -> tuple[object, object]:
         import pyarrow as pa
         import pyarrow.parquet as pq
     except ImportError as error:
-        raise CampaignError("Parquet campaign results require PyArrow") from error
+        raise RunError("Parquet run results require PyArrow") from error
     version = importlib.metadata.version("pyarrow")
     if version != PYARROW_VERSION:
-        raise CampaignError(f"sharded campaign results require pyarrow=={PYARROW_VERSION}")
+        raise RunError(f"sharded run results require pyarrow=={PYARROW_VERSION}")
     return pa, pq
 
 
@@ -114,14 +114,14 @@ def _expected_rows(workload: Path, cycles: int) -> Iterator[tuple[int, str, int]
             with workload.open(encoding="ascii", newline="") as stream:
                 reader = csv.DictReader(stream)
                 if not reader.fieldnames or "row_id" not in reader.fieldnames:
-                    raise CampaignError("campaign shard workload header differs")
+                    raise RunError("run shard workload header differs")
                 for ordinal, row in enumerate(reader, 1):
                     row_id = row.get("row_id", "")
                     if not row_id:
-                        raise CampaignError("campaign shard workload identity differs")
+                        raise RunError("run shard workload identity differs")
                     yield cycle, row_id, ordinal
         except (OSError, UnicodeDecodeError, csv.Error) as error:
-            raise CampaignError("campaign shard workload is malformed") from error
+            raise RunError("run shard workload is malformed") from error
 
 
 def _require_canonical_csv(path: Path, label: str) -> None:
@@ -131,13 +131,13 @@ def _require_canonical_csv(path: Path, label: str) -> None:
         with path.open("rb") as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
                 if b"\r" in block:
-                    raise CampaignError(f"{label} CSV must use LF line endings")
+                    raise RunError(f"{label} CSV must use LF line endings")
                 seen = True
                 ended = block.endswith(b"\n")
     except OSError as error:
-        raise CampaignError(f"{label} CSV is unavailable") from error
+        raise RunError(f"{label} CSV is unavailable") from error
     if not seen or not ended:
-        raise CampaignError(f"{label} CSV must end with LF")
+        raise RunError(f"{label} CSV must end with LF")
 
 
 def _write_batch(
@@ -180,16 +180,16 @@ def _convert_results(
         ):
             reader = csv.reader(stream)
             if tuple(next(reader, ())) != RESULT_HEADER:
-                raise CampaignError("adapter result CSV header differs")
+                raise RunError("adapter result CSV header differs")
             for fields in reader:
                 if len(fields) != len(RESULT_HEADER):
-                    raise CampaignError("adapter result CSV row width differs")
+                    raise RunError("adapter result CSV row width differs")
                 try:
                     cycle, row_id, ordinal = next(expected)
                     observed_cycle = int(fields[0])
                     observed_ordinal = int(fields[2])
                 except (StopIteration, ValueError) as error:
-                    raise CampaignError("adapter result CSV coverage differs") from error
+                    raise RunError("adapter result CSV coverage differs") from error
                 status = fields[3]
                 if (
                     observed_cycle != cycle
@@ -197,17 +197,17 @@ def _convert_results(
                     or observed_ordinal != ordinal
                     or status not in STATUSES
                 ):
-                    raise CampaignError("adapter result CSV identity differs")
+                    raise RunError("adapter result CSV identity differs")
                 value: float | None = None
                 if status == "ok":
                     try:
                         value = float(fields[4])
                     except ValueError as error:
-                        raise CampaignError("adapter successful result is malformed") from error
+                        raise RunError("adapter successful result is malformed") from error
                     if not math.isfinite(value):
-                        raise CampaignError("adapter successful result is non-finite")
+                        raise RunError("adapter successful result is non-finite")
                 elif fields[4]:
-                    raise CampaignError("adapter failed result carries a value")
+                    raise RunError("adapter failed result carries a value")
                 columns["cycle_ordinal"].append(cycle)
                 columns["row_id"].append(row_id)
                 columns["row_ordinal"].append(ordinal)
@@ -222,7 +222,7 @@ def _convert_results(
             except StopIteration:
                 pass
             else:
-                raise CampaignError("adapter result CSV coverage differs")
+                raise RunError("adapter result CSV coverage differs")
             _write_batch(writer, schema, columns, pa)
     except BaseException:
         parquet_path.unlink(missing_ok=True)
@@ -262,21 +262,21 @@ def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cyc
         ):
             reader = csv.reader(stream)
             if tuple(next(reader, ())) != DIAGNOSTIC_HEADER:
-                raise CampaignError("adapter diagnostics CSV header differs")
+                raise RunError("adapter diagnostics CSV header differs")
             for fields in reader:
                 if len(fields) != len(DIAGNOSTIC_HEADER):
-                    raise CampaignError("adapter diagnostics CSV row width differs")
+                    raise RunError("adapter diagnostics CSV row width differs")
                 try:
                     wanted = next(expected)
                     observed = (int(fields[0]), fields[1], int(fields[2]))
                     if observed != wanted:
-                        raise CampaignError("adapter diagnostics CSV identity differs")
+                        raise RunError("adapter diagnostics CSV identity differs")
                     for name, value in zip(DIAGNOSTIC_HEADER, fields, strict=True):
                         columns[name].append(_diagnostic_value(name, value))
                 except StopIteration as error:
-                    raise CampaignError("adapter diagnostics CSV has extra rows") from error
+                    raise RunError("adapter diagnostics CSV has extra rows") from error
                 except ValueError as error:
-                    raise CampaignError("adapter diagnostics CSV value differs") from error
+                    raise RunError("adapter diagnostics CSV value differs") from error
                 rows += 1
                 if len(columns["row_id"]) == ROW_GROUP_SIZE:
                     _write_batch(writer, schema, columns, pa)
@@ -286,7 +286,7 @@ def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cyc
             except StopIteration:
                 pass
             else:
-                raise CampaignError("adapter diagnostics CSV is missing rows")
+                raise RunError("adapter diagnostics CSV is missing rows")
     except BaseException:
         parquet_path.unlink(missing_ok=True)
         raise
@@ -313,7 +313,7 @@ def convert_adapter_result(
         _require_canonical_csv(csv_path, "adapter result")
         csv_sha256 = sha256_file(csv_path)
     except (OSError, RecordError) as error:
-        raise CampaignError("adapter result bundle is incomplete") from error
+        raise RunError("adapter result bundle is incomplete") from error
     if (
         adapter_manifest.get("target_id") != target
         or adapter_manifest.get("cycles") != cycles
@@ -321,7 +321,7 @@ def convert_adapter_result(
         or adapter_manifest.get("image_id") not in {None, image_id}
         or adapter_manifest.get("results_sha256") != csv_sha256
     ):
-        raise CampaignError("adapter result manifest identity differs")
+        raise RunError("adapter result manifest identity differs")
     destination.mkdir(parents=True)
     try:
         shutil.copyfile(adapter_manifest_path, destination / "adapter-result-manifest.json")
@@ -329,7 +329,7 @@ def convert_adapter_result(
             csv_path, destination / "results.parquet", workload, cycles
         )
         if adapter_manifest.get("result_rows") != rows:
-            raise CampaignError("adapter result manifest row count differs")
+            raise RunError("adapter result manifest row count differs")
         diagnostics_record: dict[str, object] | None = None
         diagnostics_path = adapter_output / "diagnostics.csv"
         if diagnostics_path.exists():
@@ -339,7 +339,7 @@ def convert_adapter_result(
                 adapter_manifest.get("diagnostics_sha256") != diagnostics_sha256
                 or adapter_manifest.get("diagnostics_rows") != rows
             ):
-                raise CampaignError("adapter diagnostics manifest identity differs")
+                raise RunError("adapter diagnostics manifest identity differs")
             _convert_diagnostics(
                 diagnostics_path,
                 destination / "diagnostics.parquet",
@@ -352,7 +352,7 @@ def convert_adapter_result(
                 "sha256": sha256_file(destination / "diagnostics.parquet"),
             }
         elif "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest:
-            raise CampaignError("adapter diagnostics artifact is unavailable")
+            raise RunError("adapter diagnostics artifact is unavailable")
         manifest: dict[str, object] = {
             "adapter_manifest_sha256": sha256_file(destination / "adapter-result-manifest.json"),
             "adapter_results_sha256": csv_sha256,

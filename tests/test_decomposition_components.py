@@ -12,7 +12,7 @@ from heatstressbench.app.wbgt.decomposition.contributions import (
     analyze_component_contributions,
     design_row_metadata,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
 
@@ -72,7 +72,7 @@ def test_exact_component_contributions_and_signed_summary() -> None:
 def test_component_contribution_identity_violation_fails() -> None:
     broken = _frame(2.0, -1.0)
     broken.loc[0, "wbgt_value_c"] += 0.01
-    with pytest.raises(CampaignError, match="component identity differs"):
+    with pytest.raises(RunError, match="component identity differs"):
         analyze_component_contributions({"target-a": _frame(), "target-b": broken}, _design())
 
 
@@ -160,5 +160,5 @@ def test_component_reader_rejects_identity_and_status_value_defects(
         frame.loc[0, "globe_value_c"] = None
     path = tmp_path / "components.csv"
     frame.to_csv(path, index=False, lineterminator="\n", na_rep="")
-    with pytest.raises(CampaignError):
+    with pytest.raises(RunError):
         read_component_frame(path)

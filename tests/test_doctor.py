@@ -40,7 +40,7 @@ def test_global_diagnosis_is_read_only_and_advisory(tmp_path: Path, monkeypatch)
     assert not work_root.exists()
 
 
-def test_era5_profile_requires_docker_and_era5_extra(tmp_path: Path, monkeypatch) -> None:
+def test_era5_preset_requires_docker_and_era5_extra(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(doctor, "_missing_modules", lambda modules: list(modules))
     monkeypatch.setattr(
         doctor, "_docker", lambda required: doctor.Check("docker", "error", "unavailable")
@@ -50,13 +50,13 @@ def test_era5_profile_requires_docker_and_era5_extra(tmp_path: Path, monkeypatch
 
     assert report["ready"] is False
     assert report["summary"]["error"] == 2  # type: ignore[index]
-    assert _check(report, "profile")["status"] == "ok"
+    assert _check(report, "preset")["status"] == "ok"
     era5 = _check(report, "extra:era5")
     assert era5["status"] == "error"
     assert era5["remediation"] == "Run `uv sync --extra era5`."
 
 
-def test_non_era5_profile_does_not_require_pyarrow(tmp_path: Path, monkeypatch) -> None:
+def test_non_era5_preset_does_not_require_pyarrow(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(doctor, "_missing_modules", lambda modules: list(modules))
     monkeypatch.setattr(doctor, "_docker", lambda required: doctor.Check("docker", "ok", "ready"))
 
@@ -85,11 +85,11 @@ def test_docker_check_reports_linux_daemon(monkeypatch) -> None:
 def test_doctor_cli_emits_report_and_uses_readiness_exit_code(capsys, monkeypatch) -> None:
     report = {
         "checks": [{"id": "test", "status": "error", "summary": "not ready"}],
-        "context": {"profile": "generator-n"},
+        "context": {"preset": "generator-n"},
         "ready": False,
         "summary": {"ok": 0, "warning": 0, "error": 1, "skipped": 0},
     }
-    monkeypatch.setattr(doctor, "diagnose", lambda work_root, profile: report)
+    monkeypatch.setattr(doctor, "diagnose", lambda work_root, preset, **kwargs: report)
 
-    assert main(["doctor", "--profile", "generator-n"]) == 2
-    assert json.loads(capsys.readouterr().out) == {"exploratory": True, "result": report}
+    assert main(["doctor", "--json"]) == 2
+    assert json.loads(capsys.readouterr().out) == report

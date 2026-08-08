@@ -52,11 +52,5 @@
   "runtime": {
     "compatibility": "r >=3.4.0",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-heatstress-r",
-    "era5": "era5-heatstress-r",
-    "generated": "generated-common",
-    "nasa-power": "nasa-power-heatstress-r"
   }
 }

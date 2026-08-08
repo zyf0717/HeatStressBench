@@ -39,11 +39,5 @@
   "runtime": {
     "compatibility": "julia >=1.10",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-heatstress-jl",
-    "era5": "era5-heatstress-jl",
-    "generated": "generated-heatstress-jl",
-    "nasa-power": "nasa-power-heatstress-jl"
   }
 }

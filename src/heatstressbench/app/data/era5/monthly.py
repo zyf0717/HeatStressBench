@@ -129,7 +129,7 @@ def _land_grid(
     try:
         import numpy as np
     except ImportError as error:
-        raise BundleError("monthly ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("monthly ERA5 runs require the 'era5' extra") from error
     with _open_netcdf(path) as source:  # type: ignore[attr-defined]
         try:
             latitude_values = np.asarray(source.variables["latitude"][:], dtype=np.float64)  # type: ignore[attr-defined]
@@ -280,7 +280,7 @@ def _summary(dataset: Era5MonthlyDataset) -> Era5MonthlyBundleSummary:
 
 
 def build_monthly_era5_bundle(source: Path, output: Path) -> Era5MonthlyBundleSummary:
-    """Create a manifest-only campaign dataset over one completed acquisition."""
+    """Create a manifest-only run dataset over one completed acquisition."""
 
     if output.exists() or output.is_symlink():
         raise BundleError(f"monthly ERA5 output already exists: {output}")
@@ -324,7 +324,7 @@ def build_monthly_era5_bundle(source: Path, output: Path) -> Era5MonthlyBundleSu
 
 
 def verify_monthly_era5_bundle(root: Path) -> Era5MonthlyBundleSummary:
-    """Verify and summarize one manifest-only monthly campaign dataset."""
+    """Verify and summarize one manifest-only monthly run dataset."""
 
     return _summary(verify_monthly_era5_dataset(root))
 

@@ -1,0 +1,65 @@
+"""Immutable user-intent and resolved configuration models."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+RunMode = Literal["comparison", "performance"]
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetConfig:
+    provider: str
+    preset: str | None
+    path: Path | None
+    mapping: Path | None
+    accepted_rows: int | None = None
+    rejected_rows: int = 0
+    ignored_headers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TargetConfig:
+    id: str
+    display_name: str
+    requested_version: str
+    resolved_version: str
+    supports: tuple[str, ...]
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SchedulerConfig:
+    workers: int
+    materializers: int
+    verification_workers: int
+
+
+@dataclass(frozen=True, slots=True)
+class PerformanceConfig:
+    rounds: int
+    warmup_rounds: int
+    cycles: int
+    cpu: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedConfig:
+    schema_version: int
+    metric: str
+    operation: str
+    dataset: DatasetConfig
+    targets: tuple[TargetConfig, ...]
+    mode: RunMode
+    output: Path
+    cycles: int
+    timeout: int | None
+    scheduler: SchedulerConfig
+    pairwise: bool
+    performance: PerformanceConfig | None
+
+    @property
+    def enabled_targets(self) -> tuple[TargetConfig, ...]:
+        return tuple(target for target in self.targets if target.enabled)

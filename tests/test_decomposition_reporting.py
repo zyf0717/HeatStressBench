@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.campaigns.analysis.decomposition import (
+from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
 )
 from heatstressbench.app.wbgt.decomposition.components import PRECOMPONENT_METRICS
@@ -17,7 +17,7 @@ from heatstressbench.app.wbgt.decomposition.reporting import (
     DecompositionAnalysis,
     write_decomposition_analysis,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
 
@@ -28,8 +28,8 @@ def _contrast(metric: str) -> MetricContrastAnalysis:
 
 
 def _analysis(tmp_path: Path) -> DecompositionAnalysis:
-    campaign = tmp_path / "campaign"
-    campaign.mkdir()
+    run = tmp_path / "run"
+    run.mkdir()
     contribution_rows = pd.DataFrame(
         [
             {
@@ -123,11 +123,11 @@ def _analysis(tmp_path: Path) -> DecompositionAnalysis:
         ]
     )
     record = {
-        "id": "campaign-test",
+        "id": "run-test",
         "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "targets": {"a": {"image": {"reference": "target:a", "resolved_id": "sha256:a"}}},
     }
-    return DecompositionAnalysis(campaign, record, validation, contributions, mechanisms)
+    return DecompositionAnalysis(run, record, validation, contributions, mechanisms)
 
 
 def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path) -> None:
@@ -162,13 +162,13 @@ def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path
     assert (output / "tg" / "mechanism-findings.csv").is_file()
     assert (output / "tnwb" / "mechanism-findings.csv").is_file()
     report = (output / "report.md").read_text()
-    assert "Actual campaign target WBGT values remain the authoritative" in report
+    assert "Actual run target WBGT values remain the authoritative" in report
     assert "not frequency-weighted or global factor importance" in report
     assert "Decomposition stops once a material discrepancy" in report
     assert "solar-geometry" in report
     assert "wet-bulb-pressure-pole" in report
     assert "engineering-design aggregate, not a climatic expectation" in report
     assert "matched-state" not in report
-    with pytest.raises(CampaignError, match="already exists"):
+    with pytest.raises(RunError, match="already exists"):
         write_decomposition_analysis(analysis, output)
     write_decomposition_analysis(analysis, output, overwrite=True)

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 
 COMPOSITION_TOLERANCE_C = 1e-3
 DESIGN_TIERS = (
@@ -32,7 +32,7 @@ def _dependencies() -> tuple[Any, Any]:
         import numpy as np
         import pandas as pd
     except ImportError as error:
-        raise CampaignError(
+        raise RunError(
             "component contribution analysis requires the 'analysis' optional dependency"
         ) from error
     return np, pd
@@ -41,7 +41,7 @@ def _dependencies() -> tuple[Any, Any]:
 def design_row_metadata(design_cases: Any, pd: Any) -> Any:
     required = {"case_id", "row_id", "kind", "tier_a", "tier_b"}
     if not required.issubset(design_cases.columns):
-        raise CampaignError("component contribution design metadata is malformed")
+        raise RunError("component contribution design metadata is malformed")
     records: dict[str, dict[str, set[str]]] = {}
     for case in design_cases.fillna("").itertuples(index=False):
         mechanism = str(getattr(case, "mechanism", "unclassified"))
@@ -84,7 +84,7 @@ def analyze_component_contributions(
 
     np, pd = _dependencies()
     if tolerance_c < 0:
-        raise CampaignError("component composition tolerance must be non-negative")
+        raise RunError("component composition tolerance must be non-negative")
     metadata = design_row_metadata(design_cases, pd)
     required = {
         "cycle_ordinal",
@@ -100,9 +100,9 @@ def analyze_component_contributions(
     identity = None
     for target, source in component_frames.items():
         if not required.issubset(source.columns):
-            raise CampaignError(f"component frame columns differ for {target}")
+            raise RunError(f"component frame columns differ for {target}")
         if source.duplicated(["cycle_ordinal", "row_id"]).any():
-            raise CampaignError(f"component identity is duplicated: {target}")
+            raise RunError(f"component identity is duplicated: {target}")
         frame = source.sort_values(["cycle_ordinal", "row_id"], kind="stable").reset_index(
             drop=True
         )
@@ -110,10 +110,10 @@ def analyze_component_contributions(
         if identity is None:
             identity = current_identity
         elif not current_identity.equals(identity):
-            raise CampaignError("component frames are not aligned")
+            raise RunError("component frames are not aligned")
         indexed[target] = frame.set_index(["cycle_ordinal", "row_id"])
     if identity is None or not set(identity["row_id"]).issubset(metadata.index):
-        raise CampaignError("component contribution design coverage differs")
+        raise RunError("component contribution design coverage differs")
 
     rows: list[dict[str, object]] = []
     for left, right in combinations(indexed, 2):
@@ -140,7 +140,7 @@ def analyze_component_contributions(
             recomposed = tg_contribution + tnwb_contribution
             residual = delta_wbgt - recomposed
             if abs(residual) > tolerance_c:
-                raise CampaignError(
+                raise RunError(
                     "pairwise WBGT component identity differs: "
                     f"{left}/{right}/{cycle}/{row_id} residual={residual:.9g} C"
                 )

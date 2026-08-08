@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from heatstressbench.app.campaigns.analysis.decomposition import (
+from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
     analyze_metric_contrasts,
 )
@@ -11,7 +11,7 @@ from heatstressbench.app.wbgt.decomposition.mechanisms import (
     _ranked_findings,
     _status_pathologies,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
 
@@ -218,7 +218,7 @@ def test_contrast_status_failure_is_retained() -> None:
 def test_generic_contrast_rejects_duplicate_metric_identity() -> None:
     frames = _frames()
     frames["a"] = pd.concat([frames["a"], frames["a"].iloc[[0]]], ignore_index=True)
-    with pytest.raises(CampaignError, match="duplicated"):
+    with pytest.raises(RunError, match="duplicated"):
         analyze_metric_contrasts(frames, _cases(), _policies(), metric="tg")
 
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from heatstressbench.app.campaigns.analysis.decomposition import (
+from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
     analyze_metric_contrasts,
 )
@@ -20,7 +20,7 @@ from heatstressbench.app.wbgt.decomposition.contributions import (
     ComponentContributionAnalysis,
     design_row_metadata,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 from heatstressbench.framework.records import read_object
 
 TG_SCOPES = frozenset({"tg", "shared"})
@@ -96,7 +96,7 @@ def _dependencies() -> Any:
     try:
         import pandas as pd
     except ImportError as error:
-        raise CampaignError(
+        raise RunError(
             "mechanism decomposition requires the 'analysis' optional dependency"
         ) from error
     return pd
@@ -420,21 +420,21 @@ def _status_pathologies(
 
 
 def analyze_mechanisms(
-    campaign_path: Path,
+    run_path: Path,
     component_frames: Mapping[str, Any],
     contributions: ComponentContributionAnalysis,
 ) -> MechanismAnalysis:
-    """Analyze Tg, Tnwb, and classified precursor metrics for one campaign."""
+    """Analyze Tg, Tnwb, and classified precursor metrics for one run."""
 
     pd = _dependencies()
     try:
-        design = read_object(campaign_path / "dataset" / "design.json")
-        cases = pd.read_csv(campaign_path / "dataset" / "design-cases.csv", dtype=str).fillna("")
+        design = read_object(run_path / "dataset" / "design.json")
+        cases = pd.read_csv(run_path / "dataset" / "design-cases.csv", dtype=str).fillna("")
     except Exception as error:
-        raise CampaignError("decomposition design metadata is unavailable") from error
+        raise RunError("decomposition design metadata is unavailable") from error
     policies = design.get("target_policies")
     if not isinstance(policies, dict):
-        raise CampaignError("decomposition target policies are malformed")
+        raise RunError("decomposition target policies are malformed")
     tg_metric, tnwb_metric = COMPONENT_METRICS
     tg = analyze_metric_contrasts(
         _result_frames(component_frames, tg_metric, pd),

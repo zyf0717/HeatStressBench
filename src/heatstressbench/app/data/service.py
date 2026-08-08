@@ -13,12 +13,12 @@ from heatstressbench.app.data.decomposition import (
 )
 from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
 from heatstressbench.app.data.generator_n import generate_bundle, verify_bundle
-from heatstressbench.app.data.local_csv import build_local_csv_bundle
 from heatstressbench.app.data.nasa_power import (
     acquire_nasa_power,
     build_nasa_power_bundle,
     verify_nasa_power_bundle,
 )
+from heatstressbench.app.datasets.csv import build_csv_bundle
 from heatstressbench.app.registry import Registry
 from heatstressbench.errors import RecordError
 from heatstressbench.framework.records import read_object
@@ -26,7 +26,7 @@ from heatstressbench.framework.records import read_object
 
 @dataclass(frozen=True, slots=True)
 class BuildInputs:
-    profile: Path
+    preset: Path
     source: Path | None = None
     mapping: Path | None = None
     source_notes: Path | None = None
@@ -34,9 +34,9 @@ class BuildInputs:
 
 
 @dataclass(frozen=True, slots=True)
-class DataHandler:
+class DataProvider:
     build: Callable[[Path, BuildInputs], object]
-    verify: Callable[[Path], object]
+    verify: Callable[[Path, Path], object]
     acquire: Callable[[Path, Path], object] | None = None
 
 
@@ -47,13 +47,22 @@ def _source(inputs: BuildInputs, provider: str) -> Path:
 
 
 def _generated(output: Path, inputs: BuildInputs) -> object:
+    preset = read_object(inputs.preset)
+    if preset.get("id") == "decomposition-sweep":
+        if inputs.rows is not None:
+            raise RecordError("decomposition preset does not accept --rows")
+        return generate_decomposition_bundle(output)
     return generate_bundle(output) if inputs.rows is None else generate_bundle(output, inputs.rows)
 
 
+def _verify_generated(bundle: Path, preset: Path) -> object:
+    if read_object(preset).get("id") == "decomposition-sweep":
+        return verify_decomposition_bundle(bundle)
+    return verify_bundle(bundle)
+
+
 def _local(output: Path, inputs: BuildInputs) -> object:
-    if inputs.mapping is None:
-        raise RecordError("local-csv build requires --mapping")
-    return build_local_csv_bundle(_source(inputs, "local-csv"), inputs.mapping, output)
+    return build_csv_bundle(_source(inputs, "CSV"), inputs.mapping, output)
 
 
 def _nasa(output: Path, inputs: BuildInputs) -> object:
@@ -61,51 +70,45 @@ def _nasa(output: Path, inputs: BuildInputs) -> object:
 
 
 def _era5(output: Path, inputs: BuildInputs) -> object:
-    return build_era5_bundle(_source(inputs, "ERA5"), inputs.profile, output)
+    if read_object(inputs.preset).get("id") == "era5-global-2025":
+        from heatstressbench.app.data.era5.monthly import build_monthly_era5_bundle
+
+        return build_monthly_era5_bundle(_source(inputs, "global ERA5"), output)
+    return build_era5_bundle(_source(inputs, "ERA5"), inputs.preset, output)
 
 
-def _global(output: Path, inputs: BuildInputs) -> object:
-    from heatstressbench.app.data.era5.monthly import build_monthly_era5_bundle
+def _acquire_era5(preset: Path, output: Path) -> object:
+    definition = read_object(preset)
+    if definition.get("id") == "era5-global-2025":
+        from heatstressbench.app.data.era5.global_source import acquire_global_era5
 
-    return build_monthly_era5_bundle(_source(inputs, "global ERA5"), output)
-
-
-def _acquire_global(profile: Path, output: Path) -> object:
-    from heatstressbench.app.data.era5.global_source import acquire_global_era5
-
-    year = read_object(profile).get("year")
-    if not isinstance(year, int) or isinstance(year, bool):
-        raise RecordError("global ERA5 profile year is invalid")
-    return acquire_global_era5(year, output)
+        year = definition.get("year")
+        if not isinstance(year, int) or isinstance(year, bool):
+            raise RecordError("global ERA5 preset year is invalid")
+        return acquire_global_era5(year, output)
+    return acquire_era5(preset, output)
 
 
-def _verify_global(bundle: Path) -> object:
-    from heatstressbench.app.data.era5.monthly import verify_monthly_era5_bundle
+def _verify_era5(bundle: Path, preset: Path) -> object:
+    if read_object(preset).get("id") == "era5-global-2025":
+        from heatstressbench.app.data.era5.monthly import verify_monthly_era5_bundle
 
-    return verify_monthly_era5_bundle(bundle)
+        return verify_monthly_era5_bundle(bundle)
+    return verify_era5_bundle(bundle)
 
 
-HANDLERS: Mapping[str, DataHandler] = {
-    "decomposition": DataHandler(
-        lambda output, _inputs: generate_decomposition_bundle(output),
-        verify_decomposition_bundle,
-    ),
-    "era5": DataHandler(
-        _era5,
-        verify_era5_bundle,
-        lambda profile, output: acquire_era5(profile, output),
-    ),
-    "era5-global": DataHandler(_global, _verify_global, _acquire_global),
-    "generated": DataHandler(_generated, verify_bundle),
-    "local-csv": DataHandler(_local, verify_dataset_bundle),
-    "nasa-power": DataHandler(
+PROVIDERS: Mapping[str, DataProvider] = {
+    "csv": DataProvider(_local, lambda bundle, _preset: verify_dataset_bundle(bundle)),
+    "era5": DataProvider(_era5, _verify_era5, _acquire_era5),
+    "generated": DataProvider(_generated, _verify_generated),
+    "nasa-power": DataProvider(
         _nasa,
-        verify_nasa_power_bundle,
+        lambda bundle, _preset: verify_nasa_power_bundle(bundle),
         lambda _profile, output: acquire_nasa_power(output),
     ),
 }
-_REGISTRY = Registry("data", HANDLERS)
+_REGISTRY = Registry("data provider", PROVIDERS)
 
 
-def handler(handler_id: str) -> DataHandler:
-    return _REGISTRY.resolve(handler_id)
+def provider(provider_id: str) -> DataProvider:
+    return _REGISTRY.resolve(provider_id)

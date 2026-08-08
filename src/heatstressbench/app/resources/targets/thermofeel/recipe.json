@@ -45,11 +45,5 @@
   "runtime": {
     "abi": "python>=3.10",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-thermofeel",
-    "era5": "era5-thermofeel",
-    "generated": "generated-thermofeel",
-    "nasa-power": "nasa-power-thermofeel"
   }
 }

@@ -123,7 +123,7 @@ def test_decomposition_projection_applies_target_capabilities(tmp_path: Path) ->
         )
 
 
-def test_decomposition_uses_single_shard_csv_campaign(tmp_path: Path) -> None:
+def test_decomposition_uses_single_shard_csv_run(tmp_path: Path) -> None:
     root = tmp_path / "bundle"
     generate_decomposition_bundle(root)
     profile, variant, bundle = wbgt_bundle(root)

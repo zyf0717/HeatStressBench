@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from heatstressbench.app.campaigns.common import audit_source
 from heatstressbench.app.provenance import resolve_source_identity
-from heatstressbench.app.targets import check as check_target
+from heatstressbench.app.run.common import audit_source
+from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.errors import HeatStressBenchError
 from heatstressbench.framework.execution import inspect_image
 from heatstressbench.framework.records import read_object
@@ -20,7 +20,7 @@ def _finding(code: str, *, subject: str, detail: str | None = None) -> dict[str,
     return value
 
 
-def audit_campaign(
+def audit_run(
     root: Path,
     *,
     source_resolver: Callable[[], dict[str, str]] = resolve_source_identity,
@@ -30,9 +30,9 @@ def audit_campaign(
     """Compare reproducibility metadata without making it executable policy."""
 
     root = root.resolve()
-    campaign = read_object(root / "campaign.json")
-    findings = audit_source(campaign, source_resolver)
-    targets = campaign.get("targets")
+    manifest = read_object(root / "run-manifest.json")
+    findings = audit_source(manifest, source_resolver)
+    targets = manifest.get("targets")
     if isinstance(targets, dict):
         for target, recorded in targets.items():
             if not isinstance(target, str) or not isinstance(recorded, dict):
@@ -62,8 +62,7 @@ def audit_campaign(
             if available.get("platform") != image.get("platform"):
                 findings.append(_finding("image-platform-differs", subject=target))
     return {
-        "audit": "campaign",
-        "exploratory": True,
+        "audit": "run",
         "findings": findings,
         "path": str(root),
     }

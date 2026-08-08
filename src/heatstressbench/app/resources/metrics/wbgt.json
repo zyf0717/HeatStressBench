@@ -1,0 +1,8 @@
+{
+  "display_name": "Wet Bulb Globe Temperature",
+  "format_version": 1,
+  "id": "wbgt",
+  "operations": [
+    "liljegren-outdoor-wbgt-v1"
+  ]
+}

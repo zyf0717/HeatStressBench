@@ -1,0 +1,420 @@
+"""Single application service for the resolved run engine."""
+
+from __future__ import annotations
+
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+
+from heatstressbench.app.analysis.pairwise import (
+    analyze_run,
+    default_analysis_output,
+    write_pairwise_analysis,
+)
+from heatstressbench.app.catalog import load
+from heatstressbench.app.config import load_yaml, resolve_config
+from heatstressbench.app.config.model import ResolvedConfig
+from heatstressbench.app.data.service import BuildInputs
+from heatstressbench.app.data.service import provider as data_provider
+from heatstressbench.app.datasets.csv import build_csv_bundle
+from heatstressbench.app.registry import manifest_provider
+from heatstressbench.app.run import engine
+from heatstressbench.app.run import performance as performance_run
+from heatstressbench.app.run.common import valid_image
+from heatstressbench.app.run.manifests import load_run_manifest, write_bundle_manifest
+from heatstressbench.app.run.state import read as read_state
+from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.targets.service import check as check_target
+from heatstressbench.app.targets.service import prepare as prepare_target
+from heatstressbench.errors import ExecutionError, RunError, TargetError
+from heatstressbench.framework.execution import inspect_image, remove_tree
+from heatstressbench.framework.records import atomic_write, canonical_json, sha256_file
+
+
+def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[str, object]]:
+    output = workspace / "dataset"
+    if config.dataset.provider == "csv":
+        assert config.dataset.path is not None
+        build_csv_bundle(config.dataset.path, config.dataset.mapping, output)
+        return output, "self-contained", {"preset": None, "provider": "csv"}
+    preset_id = config.dataset.preset or "generator-n"
+    definition, preset_path, preset_digest = load("presets", preset_id)
+    provider_id = manifest_provider(definition)
+    implementation = data_provider(provider_id)
+    source = None
+    if implementation.acquire is not None:
+        source = workspace / "acquisition"
+        implementation.acquire(preset_path, source)
+    implementation.build(output, BuildInputs(preset_path, source=source))
+    return (
+        output,
+        "self-contained" if provider_id == "generated" else "reacquirable",
+        {"preset": preset_id, "preset_sha256": preset_digest, "provider": provider_id},
+    )
+
+
+def _target_source(target: str, workspace: Path) -> Path | None:
+    checked = check_target(target)
+    recipe = checked["recipe"]
+    assert isinstance(recipe, dict)
+    acquisition = recipe.get("acquisition")
+    revision = recipe.get("revision")
+    if (
+        not isinstance(acquisition, dict)
+        or acquisition.get("mode") != "git-fetch-exact-commit-verify-single-blob"
+    ):
+        return None
+    if not isinstance(revision, dict):
+        raise TargetError(f"target source identity is incomplete: {target}")
+    url = acquisition.get("url")
+    commit = revision.get("commit")
+    if not isinstance(url, str) or not isinstance(commit, str):
+        raise TargetError(f"target source identity is incomplete: {target}")
+    source = workspace / f"source-{target}"
+    source.mkdir()
+    commands = (
+        ["git", "-C", str(source), "init", "--quiet"],
+        ["git", "-C", str(source), "fetch", "--quiet", "--depth=1", url, commit],
+    )
+    try:
+        for command in commands:
+            result = subprocess.run(command, check=False, capture_output=True, text=True)
+            if result.returncode:
+                raise TargetError(
+                    f"target source acquisition failed: {target}: "
+                    f"{result.stderr.strip() or result.stdout.strip()}"
+                )
+    except OSError as error:
+        raise TargetError(f"target source acquisition failed: {target}") from error
+    return source
+
+
+def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, object]]:
+    images = {}
+    for target in config.enabled_targets:
+        checked = check_target(target.id)
+        reference = f"heatstressbench/{target.id}:{str(checked['recipe_sha256'])[:12]}"
+        try:
+            image = inspect_image(reference)
+        except ExecutionError:
+            prepare_target(
+                target.id,
+                source=_target_source(target.id, workspace),
+                image=reference,
+                build_args=[],
+            )
+            image = inspect_image(reference)
+        images[target.id] = image
+    return images
+
+
+def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
+    if pairwise:
+        set_phase(root, "analyzing", section="analysis", status="running")
+        try:
+            write_pairwise_analysis(analyze_run(root), default_analysis_output(root))
+        except Exception as error:
+            set_phase(
+                root,
+                "failed",
+                section="analysis",
+                status="failed",
+                failure=str(error),
+                terminal=True,
+            )
+            write_bundle_manifest(root, verification="succeeded")
+            raise
+        set_phase(root, "succeeded", section="analysis", status="succeeded", terminal=True)
+    else:
+        set_phase(root, "succeeded", section="analysis", status="skipped", terminal=True)
+    bundle = write_bundle_manifest(root, verification="succeeded")
+    return {
+        "bundle": bundle,
+        "manifest": load_run_manifest(root),
+        "run": str(root.resolve()),
+        "state": read_state(root),
+    }
+
+
+def _failure_bundle(root: Path) -> None:
+    if not (root / "run-manifest.json").is_file() or (root / "bundle-manifest.json").exists():
+        return
+    state = read_state(root)
+    verification = state.get("verification")
+    status = verification.get("status") if isinstance(verification, dict) else "pending"
+    write_bundle_manifest(root, verification=str(status))
+
+
+def _archive_failure_bundle(root: Path) -> None:
+    source = root / "bundle-manifest.json"
+    if not source.is_file():
+        return
+    diagnostics = root / "diagnostics"
+    diagnostics.mkdir(exist_ok=True)
+    ordinal = 1
+    while (destination := diagnostics / f"failed-bundle-{ordinal:03d}.json").exists():
+        ordinal += 1
+    source.rename(destination)
+
+
+def execute_config(path: Path) -> dict[str, object]:
+    """Validate user YAML, resolve all mutable inputs, and execute one run."""
+
+    loaded = load_yaml(path)
+    config = resolve_config(loaded)
+    config.output.parent.mkdir(parents=True, exist_ok=True)
+    workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output.parent))
+    try:
+        dataset, classification, dataset_metadata = _dataset(config, workspace)
+        images = _images(config, workspace)
+        target_order = tuple(target.id for target in config.enabled_targets)
+        try:
+            if config.mode == "performance":
+                performance = config.performance
+                if performance is None:
+                    raise RunError("performance configuration is unavailable")
+                manifest = performance_run.prepare(
+                    dataset,
+                    config.output,
+                    images,
+                    target_order=target_order,
+                    rounds=performance.rounds,
+                    warmup_rounds=performance.warmup_rounds,
+                    cycles=performance.cycles,
+                    cpu=performance.cpu,
+                    timeout=config.timeout,
+                    maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+                    input_bytes=loaded.raw,
+                    reproduction_classification=classification,
+                    dataset_metadata=dataset_metadata,
+                    maximum_workers=config.scheduler.workers,
+                    maximum_materializers=config.scheduler.materializers,
+                    verification_workers=config.scheduler.verification_workers,
+                )
+                performance_run.execute(config.output, manifest)
+            else:
+                engine.start(
+                    dataset,
+                    config.output,
+                    images,
+                    cycles=config.cycles,
+                    timeout=config.timeout,
+                    maximum_workers=config.scheduler.workers,
+                    maximum_materializers=config.scheduler.materializers,
+                    verification_workers=config.scheduler.verification_workers,
+                    target_order=target_order,
+                    input_bytes=loaded.raw,
+                    pairwise=config.pairwise,
+                    reproduction_classification=classification,
+                    dataset_metadata=dataset_metadata,
+                )
+        except Exception:
+            _failure_bundle(config.output)
+            raise
+        return _finish(config.output, pairwise=config.pairwise)
+    finally:
+        remove_tree(workspace)
+
+
+def execute_manifest(path: Path) -> dict[str, object]:
+    """Execute an exact rerun from immutable resolved identities."""
+
+    path = path.expanduser().resolve()
+    source_root = path.parent
+    manifest = load_run_manifest(source_root)
+    execution = manifest.get("execution")
+    scheduler = manifest.get("scheduler")
+    targets = manifest.get("targets")
+    dataset_record = manifest.get("dataset")
+    reproduction = manifest.get("reproduction")
+    analysis = manifest.get("analysis")
+    if not all(
+        isinstance(value, dict)
+        for value in (dataset_record, execution, scheduler, targets, reproduction)
+    ):
+        raise RunError("resolved rerun manifest is incomplete")
+    assert (
+        isinstance(dataset_record, dict)
+        and isinstance(execution, dict)
+        and isinstance(scheduler, dict)
+        and isinstance(targets, dict)
+    )
+    target_order = execution.get("target_order")
+    if not isinstance(target_order, list) or not all(
+        isinstance(item, str) for item in target_order
+    ):
+        raise RunError("resolved rerun target order differs")
+    images = {}
+    for target in target_order:
+        record = targets.get(target)
+        image = record.get("image") if isinstance(record, dict) else None
+        if not isinstance(image, dict) or not valid_image(image):
+            raise RunError(f"resolved rerun image identity differs: {target}")
+        images[target] = image
+    input_path = source_root / "input.yaml"
+    input_bytes = input_path.read_bytes() if input_path.is_file() else None
+    input_record = manifest.get("input")
+    if isinstance(input_record, dict) and (
+        input_bytes is None or sha256_file(input_path) != input_record.get("sha256")
+    ):
+        raise RunError("resolved rerun input YAML identity differs")
+    output = source_root.with_name(f"{source_root.name}-rerun-{uuid.uuid4().hex[:8]}")
+    pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
+    if manifest.get("mode") == "performance":
+        performance = execution.get("performance")
+        workloads = execution.get("workloads")
+        if not isinstance(performance, dict) or not isinstance(workloads, dict):
+            raise RunError("resolved performance rerun manifest is incomplete")
+        policy = performance.get("timeout_policy")
+        timeout = (
+            int(policy["seconds"])
+            if isinstance(policy, dict) and policy.get("kind") == "explicit"
+            else None
+        )
+        rerun_manifest = performance_run.prepare(
+            source_root / "dataset",
+            output,
+            images,
+            target_order=tuple(target_order),
+            rounds=int(performance["rounds"]),
+            warmup_rounds=int(performance["warmup_rounds"]),
+            cycles=int(execution["cycles"]),
+            cpu=performance.get("cpu") if isinstance(performance.get("cpu"), int) else None,
+            timeout=timeout,
+            maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+            input_bytes=input_bytes,
+            reproduction_classification=str(reproduction["classification"]),
+            expected_targets=targets,
+            expected_workloads=workloads,
+            dataset_metadata={
+                key: dataset_record.get(key)
+                for key in ("preset", "preset_sha256", "provider")
+                if key in dataset_record
+            },
+            maximum_workers=int(scheduler.get("maximum_workers", 1)),
+            maximum_materializers=int(scheduler.get("maximum_materializers", 1)),
+            verification_workers=int(scheduler.get("verification_workers", 1)),
+        )
+        performance_run.execute(output, rerun_manifest)
+        return _finish(output, pairwise=False)
+    engine.start(
+        source_root / "dataset",
+        output,
+        images,
+        cycles=int(execution["cycles"]),
+        timeout=int(execution["timeout_seconds"]),
+        maximum_rows_per_shard=int(execution["maximum_rows_per_shard"]),
+        maximum_workers=int(scheduler["maximum_workers"]),
+        maximum_materializers=int(scheduler["maximum_materializers"]),
+        verification_workers=int(scheduler.get("verification_workers", 1)),
+        target_order=tuple(target_order),
+        input_bytes=input_bytes,
+        pairwise=pairwise,
+        reproduction_classification=str(reproduction["classification"]),
+        expected_targets=targets,
+        dataset_metadata={
+            key: dataset_record.get(key)
+            for key in ("preset", "preset_sha256", "provider")
+            if key in dataset_record
+        },
+    )
+    return _finish(output, pairwise=pairwise)
+
+
+def execute(path: Path) -> dict[str, object]:
+    return execute_manifest(path) if path.name == "run-manifest.json" else execute_config(path)
+
+
+def resume_run(root: Path) -> dict[str, object]:
+    manifest = load_run_manifest(root)
+    existing_state = read_state(root)
+    if (root / "bundle-manifest.json").exists() and existing_state.get("phase") == "succeeded":
+        raise RunError("run is already terminal; use `hsb analyze RUN` for new analysis")
+    _archive_failure_bundle(root)
+    try:
+        if manifest.get("mode") == "performance":
+            performance_run.execute(root, manifest)
+        else:
+            engine.resume(root)
+    except Exception:
+        _failure_bundle(root)
+        raise
+    analysis = manifest.get("analysis")
+    pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
+    return _finish(root, pairwise=pairwise)
+
+
+def status(root: Path) -> dict[str, object]:
+    manifest = load_run_manifest(root)
+    state = read_state(root)
+    units = state["units"]
+    assert isinstance(units, dict)
+    counts = {
+        status_id: sum(
+            isinstance(unit, dict) and unit.get("status") == status_id for unit in units.values()
+        )
+        for status_id in ("failed", "running", "succeeded")
+    }
+    return {
+        "analysis": state["analysis"],
+        "execution": state["execution"],
+        "manifest": str(root.resolve() / "run-manifest.json"),
+        "phase": state["phase"],
+        "reproduction": manifest["reproduction"],
+        "run": str(root.resolve()),
+        "units": counts,
+        "verification": state["verification"],
+    }
+
+
+def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
+    """Add or retry pairwise analysis without executing targets."""
+
+    root = root.expanduser().resolve()
+    manifest = load_run_manifest(root)
+    if manifest.get("mode") != "comparison":
+        raise RunError("pairwise analysis requires a comparison run")
+    state = read_state(root)
+    verification = state.get("verification")
+    if not isinstance(verification, dict) or verification.get("status") != "succeeded":
+        raise RunError("pairwise analysis requires successfully verified results")
+    destination = default_analysis_output(root)
+    extension_path = root / "analysis" / "manifest.json"
+    if extension_path.exists() and not overwrite:
+        raise RunError(f"analysis manifest already exists: {extension_path}")
+    set_phase(root, "analyzing", section="analysis", status="running")
+    try:
+        result = write_pairwise_analysis(analyze_run(root), destination, overwrite=overwrite)
+        artifacts = [
+            {
+                "path": path.relative_to(root).as_posix(),
+                "sha256": sha256_file(path),
+                "size": path.stat().st_size,
+            }
+            for path in sorted(destination.rglob("*"))
+            if path.is_file() and not path.is_symlink()
+        ]
+        extension = {
+            "artifacts": artifacts,
+            "created_at_utc": engine._now(),
+            "format_version": 1,
+            "manifest_type": "run-analysis",
+            "root_bundle_sha256": (
+                sha256_file(root / "bundle-manifest.json")
+                if (root / "bundle-manifest.json").is_file()
+                else None
+            ),
+            "run_manifest_sha256": sha256_file(root / "run-manifest.json"),
+        }
+        if extension_path.exists():
+            extension_path.chmod(0o644)
+        atomic_write(extension_path, canonical_json(extension))
+        extension_path.chmod(0o444)
+    except Exception as error:
+        set_phase(
+            root, "failed", section="analysis", status="failed", failure=str(error), terminal=True
+        )
+        raise
+    set_phase(root, "succeeded", section="analysis", status="succeeded", terminal=True)
+    return {"analysis": result, "manifest": str(extension_path), "run": str(root)}

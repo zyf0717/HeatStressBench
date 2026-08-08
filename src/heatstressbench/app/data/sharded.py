@@ -1,4 +1,4 @@
-"""Provider-neutral contracts for bounded campaign datasets."""
+"""Provider-neutral contracts for bounded run datasets."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Protocol
 
-from heatstressbench.errors import CampaignError, RecordError
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_bytes
 
 
@@ -30,7 +30,7 @@ class MaterializedShard:
 
 
 class ShardedDatasetAdapter(Protocol):
-    """Dataset operations required by the generic sharded campaign engine."""
+    """Dataset operations required by the generic sharded run engine."""
 
     schema_id: str
     configuration_variant: str
@@ -66,31 +66,31 @@ class SingleShard:
 
 @dataclass(frozen=True, slots=True)
 class SingleShardDataset:
-    profile: str
+    preset: str
     variant: str
     bundle: object
 
 
 class SingleShardAdapter:
-    """Expose an ordinary WBGT bundle through the common campaign contract."""
+    """Expose an ordinary WBGT bundle through the common run contract."""
 
     process_safe_materialization = False
     result_format = "csv"
     enforce_maximum_rows = False
 
-    def __init__(self, schema_id: str, profile: str, variant: str) -> None:
+    def __init__(self, schema_id: str, preset: str, variant: str) -> None:
         self.schema_id = schema_id
         self.configuration_variant = variant
-        self.profile = profile
+        self.preset = preset
         self.variant = variant
 
     def verify_dataset(self, root: Path) -> SingleShardDataset:
         from heatstressbench.app.data.adapters import wbgt_bundle
 
-        profile, variant, bundle = wbgt_bundle(root)
-        if profile != self.profile or variant != self.variant or bundle.schema_id != self.schema_id:
-            raise CampaignError("dataset campaign handler differs from its manifest")
-        return SingleShardDataset(profile, variant, bundle)
+        preset, variant, bundle = wbgt_bundle(root)
+        if preset != self.preset or variant != self.variant or bundle.schema_id != self.schema_id:
+            raise RunError("dataset run handler differs from its manifest")
+        return SingleShardDataset(preset, variant, bundle)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:
         value = self._dataset(dataset)
@@ -99,20 +99,20 @@ class SingleShardAdapter:
             "accepted_rows": bundle.accepted_rows,  # type: ignore[attr-defined]
             "bundle_id": bundle.bundle_id,  # type: ignore[attr-defined]
             "classification": bundle.classification,  # type: ignore[attr-defined]
-            "profile": value.profile,
+            "preset": value.preset,
             "result_format": self.result_format,
             "schema_id": self.schema_id,
             "source_path": str(bundle.root),  # type: ignore[attr-defined]
         }
 
     def select_dataset(self, dataset: object, start: date, end: date) -> SingleShardDataset:
-        raise CampaignError("dataset does not support date selection")
+        raise RunError("dataset does not support date selection")
 
     def execution_shards(self, dataset: object, maximum_rows: int) -> tuple[object, ...]:
         value = self._dataset(dataset)
         bundle = value.bundle
         rows = bundle.accepted_rows + bundle.rejected_rows  # type: ignore[attr-defined]
-        return (SingleShard(f"{value.profile}-all", rows),)
+        return (SingleShard(f"{value.preset}-all", rows),)
 
     def shard_id(self, shard: object) -> str:
         return self._shard(shard).id
@@ -151,7 +151,7 @@ class SingleShardAdapter:
         value = self._dataset(dataset)
         source = value.bundle.artifacts.get("data")  # type: ignore[attr-defined]
         if not isinstance(source, Path) or not source.is_file():
-            raise CampaignError("dataset has no executable data artifact")
+            raise RunError("dataset has no executable data artifact")
         self._shard(shard)
         output.mkdir(parents=True)
         maps = output / "maps"
@@ -193,7 +193,7 @@ class SingleShardAdapter:
             targets,
         )
 
-    def campaign_artifacts(self, dataset: object) -> dict[str, Path]:
+    def run_artifacts(self, dataset: object) -> dict[str, Path]:
         bundle = self._dataset(dataset).bundle
         return {
             role: path
@@ -204,12 +204,12 @@ class SingleShardAdapter:
     @staticmethod
     def _shard(shard: object) -> SingleShard:
         if not isinstance(shard, SingleShard):
-            raise CampaignError("single-shard execution identity differs")
+            raise RunError("single-shard execution identity differs")
         return shard
 
     def _dataset(self, dataset: object) -> SingleShardDataset:
         if not isinstance(dataset, SingleShardDataset):
-            raise CampaignError("single-shard dataset identity differs")
+            raise RunError("single-shard dataset identity differs")
         return dataset
 
 
@@ -236,7 +236,7 @@ def adapter_for_schema(schema_id: str) -> ShardedDatasetAdapter:
     single = _SINGLE_SHARD_SCHEMAS.get(schema_id)
     if single is not None:
         return SingleShardAdapter(schema_id, *single)
-    raise CampaignError(f"sharded dataset schema is unsupported: {schema_id}")
+    raise RunError(f"sharded dataset schema is unsupported: {schema_id}")
 
 
 def adapter_for_manifest(path: Path) -> ShardedDatasetAdapter | None:
@@ -257,5 +257,5 @@ def adapter_for_manifest(path: Path) -> ShardedDatasetAdapter | None:
         return None
     try:
         return adapter_for_schema(schema_id)
-    except CampaignError:
+    except RunError:
         return None

@@ -1,0 +1,343 @@
+"""Generated WBGT target configuration from dataset and target semantics."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from heatstressbench.app.catalog import load
+from heatstressbench.errors import TargetError
+from heatstressbench.framework.records import canonical_json, read_object, sha256_file
+
+_OPERATION = "liljegren-outdoor-wbgt-v1"
+_REALISTIC_CONTROLS = {
+    "heatstress": {
+        "air_temperature_c",
+        "dew_point_c",
+        "solar_radiation_w_m2",
+        "wind_speed_10m_m_s",
+    },
+    "heatstress-r": {
+        "air_temperature_c",
+        "dew_point_c",
+        "direct_radiation",
+        "globe_diameter_m",
+        "minimum_wind_speed_m_s",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "solver_tolerances",
+        "surface_albedo",
+        "wind_speed_10m_m_s",
+    },
+    "heatstress-jl": {
+        "air_temperature_c",
+        "dew_point_c",
+        "direct_radiation",
+        "globe_diameter_m",
+        "minimum_wind_speed_m_s",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "solver_tolerances",
+        "surface_albedo",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
+    "liljegren-c": {
+        "air_temperature_c",
+        "dew_point_c",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
+    "pywbgt": {
+        "air_temperature_c",
+        "dew_point_c",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
+    "thermofeel": {
+        "air_temperature_c",
+        "dew_point_c",
+        "direct_radiation",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "wind_speed_10m_m_s",
+    },
+}
+_SCALARS = {
+    "globe_diameter_m": ("black-globe diameter", "m", "0.0508"),
+    "minimum_wind_speed_m_s": ("minimum solver wind speed", "m s-1", "0.13"),
+    "solver_tolerances": (
+        "root, residual, and dew-point tolerances",
+        "K",
+        "0.000001,0.0001,0.0001",
+    ),
+    "surface_albedo": ("surface shortwave albedo", "1", "0.45"),
+    "wind_measurement_height_m": ("wind measurement height above surface", "m", "10"),
+}
+_NATIVE_CONTROLS: dict[str, dict[str, object]] = {
+    "heatstress": {
+        "direct_fraction": "0.8-fixed",
+        "pressure_hpa": "1010-fixed",
+        "timestamp_policy": "interval-start-utc-hour",
+        "workers": "1",
+    },
+    "heatstress-r": {"workers": "1"},
+    "heatstress-jl": {
+        "diagnostics": "component-and-wind-height-aware",
+        "terrain": "rural",
+        "vertical_temperature_difference_c": "-1",
+        "wind_height_policy": "liljegren-stability-power-law",
+        "workers": "1",
+    },
+    "liljegren-c": {
+        "averaging_period_minutes": "0",
+        "radiation_partition": "target-derived",
+        "workers": "1",
+    },
+    "pywbgt": {
+        "radiation_partition": "target-derived",
+        "timestamp": {
+            "averaging_period_minutes": "60",
+            "effective_geometry_time": "interval-midpoint",
+            "source_timestamp": "interval-start",
+            "supplied_target_timestamp": "interval-end",
+        },
+        "workers": "1",
+    },
+    "thermofeel": {
+        "wind_measurement_height_m": "10-fixed",
+        "wind_scaling": "liljegren",
+        "workers": "1",
+    },
+}
+_MAPPING_REVISIONS = {
+    "nasa-power": {
+        "heatstress": "heatstress-nasa-power-native-v2",
+        "heatstress-r": "heatstress-r-nasa-power-native-v2",
+        "heatstress-jl": "heatstress-jl-v0.3.2-nasa-power-wind-height-v1",
+        "liljegren-c": "liljegren-c-nasa-power-native-v2",
+        "pywbgt": "pywbgt-nasa-power-native-v2",
+        "thermofeel": "thermofeel-nasa-power-native-v2",
+    },
+    "era5": {
+        "heatstress": "heatstress-era5-land-native-v1",
+        "heatstress-r": "heatstress-r-era5-land-native-v1",
+        "heatstress-jl": "heatstress-jl-v0.3.2-era5-land-wind-height-v1",
+        "liljegren-c": "liljegren-c-era5-land-native-v1",
+        "pywbgt": "pywbgt-era5-land-native-v1",
+        "thermofeel": "thermofeel-era5-land-native-v1",
+    },
+}
+_DECOMPOSITION_DIRECT = {
+    "heatstress": {"kind": "fixed", "value": "0.8"},
+    "heatstress-r": {"kind": "row-varying"},
+    "heatstress-jl": {"kind": "derived", "policy": "liljegren-clearness"},
+    "liljegren-c": {"kind": "derived", "policy": "calc_solar_parameters"},
+    "pywbgt": {"kind": "derived", "policy": "pywbgt-clearness"},
+    "thermofeel": {
+        "kind": "row-varying-transformed",
+        "policy": "clamp-0-0.9-and-low-solar-zero",
+    },
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedTargetConfiguration:
+    id: str
+    target: str
+    variant: str
+    value: dict[str, object]
+    content: bytes
+    sha256: str
+    capability_sha256: str
+
+
+def _row_effective(variant: str, control: str) -> dict[str, object]:
+    transformation = {
+        "air_temperature_c": "identity-v1",
+        "dew_point_c": "identity-v1",
+        "wind_speed_10m_m_s": "identity-v1",
+        "solar_radiation_w_m2": (
+            "hourly-mean-flux-identity-v1"
+            if variant == "nasa-power"
+            else "era5-hourly-mean-identity-v1"
+        ),
+        "pressure_hpa": "pressure-kpa-to-hpa-v1" if variant == "nasa-power" else "identity-v1",
+        "solar_geometry_midpoint": (
+            "interval-start-plus-30m-v1" if variant == "nasa-power" else "identity-v1"
+        ),
+        "direct_radiation": (
+            "normalized-radiation-partition-v1"
+            if variant == "nasa-power"
+            else "era5-closure-normalized-partition-v1"
+        ),
+    }[control]
+    fields: str | list[str] = {
+        "air_temperature_c": "air_temperature_c",
+        "dew_point_c": "dew_point_c",
+        "wind_speed_10m_m_s": "wind_speed_10m_m_s",
+        "solar_radiation_w_m2": "ghi_w_m2",
+        "pressure_hpa": "pressure_hpa",
+        "solar_geometry_midpoint": (
+            "interval_start_utc" if variant == "nasa-power" else "solar_geometry_time_utc"
+        ),
+        "direct_radiation": ["ghi_w_m2", "normalized_dhi_w_m2"],
+    }[control]
+    interpretation, unit = {
+        "air_temperature_c": ("2 m air temperature", "degC"),
+        "dew_point_c": ("2 m dew or frost point", "degC"),
+        "wind_speed_10m_m_s": ("10 m wind speed", "m s-1"),
+        "solar_radiation_w_m2": ("hourly mean global horizontal irradiance", "W m-2"),
+        "pressure_hpa": ("surface pressure", "hPa"),
+        "solar_geometry_midpoint": ("solar geometry at hourly interval midpoint", "UTC instant"),
+        "direct_radiation": (
+            "closure-normalized horizontal direct and diffuse partition",
+            "dimensionless fraction and W m-2",
+        ),
+    }[control]
+    return {
+        "interpretation": interpretation,
+        "kind": "row-varying",
+        "source_field": fields,
+        "transformation": transformation,
+        "unit": unit,
+    }
+
+
+def _realistic_control(variant: str, target: str, control: str) -> dict[str, object]:
+    if control in _SCALARS:
+        interpretation, unit, value = _SCALARS[control]
+        if control == "minimum_wind_speed_m_s" and target == "heatstress-jl":
+            interpretation = "minimum solver wind speed after height adjustment"
+        effective: dict[str, object] = {
+            "interpretation": interpretation,
+            "kind": "scalar",
+            "transformation": (
+                "ordered-root-residual-dew-v1" if control == "solver_tolerances" else "identity-v1"
+            ),
+            "unit": unit,
+            "value": value,
+        }
+    else:
+        effective = _row_effective(variant, control)
+    record: dict[str, object] = {
+        "capability_status": "passed",
+        "effective": effective,
+        "semantic_id": control,
+    }
+    if control == "direct_radiation":
+        record["transport"] = (
+            "GHI plus normalized DHI" if target == "heatstress-jl" else "canonical direct fraction"
+        )
+    elif control == "solar_geometry_midpoint":
+        record["transport"] = (
+            "interval-end timestamp minus half of 60-minute average"
+            if target == "pywbgt"
+            else "midpoint timestamp"
+        )
+    return record
+
+
+def _realistic(variant: str, target: str) -> dict[str, object]:
+    source = (
+        {"snapshot_id": "hsb-wbgt-nasa-power-2025-v1"}
+        if variant == "nasa-power"
+        else {
+            "preset_id": "era5-land-2025-pilot",
+            "schema_id": "hsb-wbgt-era5-land-hourly-v1",
+        }
+    )
+    return {
+        "configuration_id": f"hsb-resolved-wbgt-{variant}-{target}-v1",
+        "controls": {
+            control: _realistic_control(variant, target, control)
+            for control in sorted(_REALISTIC_CONTROLS[target])
+        },
+        "format_version": 2,
+        "mapping_revision": _MAPPING_REVISIONS[variant][target],
+        "mode": "native-use",
+        "native_controls": _NATIVE_CONTROLS[target],
+        "operation_id": _OPERATION,
+        "source": source,
+        "target_id": target,
+    }
+
+
+def _generated(
+    target: str, capability: dict[str, Any], capability_digest: str
+) -> dict[str, object]:
+    return {
+        "capability": {
+            "mapping_revision": capability["mapping_revision"],
+            "sha256": capability_digest,
+        },
+        "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v1",
+        "controls": capability["controls"],
+        "format_version": 1,
+        "operation_id": _OPERATION,
+        "source": {"schema_id": "hsb-wbgt-input-v1"},
+        "target_id": target,
+    }
+
+
+def _decomposition(target: str) -> dict[str, object]:
+    return {
+        "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v1",
+        "controls": {
+            "direct_fraction": _DECOMPOSITION_DIRECT[target],
+            "pressure_hpa": (
+                {"kind": "fixed", "value": "1010"}
+                if target == "heatstress"
+                else {"kind": "row-varying"}
+            ),
+            "timestamp_policy": "utc-hour",
+        },
+        "format_version": 1,
+        "operation_id": _OPERATION,
+        "source": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
+        "target_id": target,
+    }
+
+
+def resolve_target_configuration(target: str, variant: str) -> ResolvedTargetConfiguration:
+    """Generate one immutable target-effective configuration without a static matrix."""
+
+    _, recipe_path, _ = load("targets", target)
+    capability_path = Path(recipe_path).parent / "capabilities.json"
+    capability = read_object(capability_path)
+    capability_digest = sha256_file(capability_path)
+    if (
+        capability.get("target_id") != target
+        or capability.get("operation_id") != _OPERATION
+        or not isinstance(capability.get("controls"), dict)
+    ):
+        raise TargetError(f"target capability is invalid: {target}")
+    if variant == "generated":
+        value = _generated(target, capability, capability_digest)
+    elif variant == "decomposition":
+        value = _decomposition(target)
+    elif variant in {"nasa-power", "era5"}:
+        value = _realistic(variant, target)
+    else:
+        raise TargetError(f"target configuration is unavailable: {target}/{variant}")
+    content = canonical_json(value)
+    return ResolvedTargetConfiguration(
+        str(value["configuration_id"]),
+        target,
+        variant,
+        value,
+        content,
+        hashlib.sha256(content).hexdigest(),
+        capability_digest,
+    )

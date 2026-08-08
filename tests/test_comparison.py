@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.wbgt.comparison import (
+from heatstressbench.app.analysis.results import (
     ResultRow,
     compare_results,
     matched_success_coverage,

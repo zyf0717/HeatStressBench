@@ -13,11 +13,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from heatstressbench import __version__
-from heatstressbench.app import catalog, runs
-from heatstressbench.app.data.service import handler as data_handler
+from heatstressbench.app import catalog
+from heatstressbench.app.data.service import provider as data_provider
 from heatstressbench.app.provenance import capture_source_identity
-from heatstressbench.app.registry import manifest_handler
-from heatstressbench.app.targets import check as check_target
+from heatstressbench.app.registry import manifest_provider
+from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.errors import HeatStressBenchError
 
 _EXTRAS = {
@@ -25,7 +25,7 @@ _EXTRAS = {
     "era5": ("ecmwf.datastores", "netCDF4", "numpy", "pyarrow"),
     "parquet": ("pyarrow",),
 }
-_ERA5_HANDLERS = {"era5", "era5-global"}
+_ERA5_PROVIDERS = {"era5"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,13 +55,11 @@ def _resources() -> Check:
     warnings: list[str] = []
     try:
         catalog.index()
-        for group in ("configurations", "profiles", "runs", "targets", "wbgt"):
+        for group in ("metrics", "presets", "targets"):
             for resource_id in catalog.ids(group):
                 definition, _, _ = catalog.load(group, resource_id)
-                if group == "profiles":
-                    data_handler(manifest_handler(definition))
-                elif group == "runs":
-                    runs.validate_definition(definition)
+                if group == "presets":
+                    data_provider(manifest_provider(definition))
                 elif group == "targets":
                     result = check_target(resource_id)
                     warnings.extend(
@@ -87,32 +85,32 @@ def _resources() -> Check:
     return Check("resources", "ok", "Packaged resources and handlers are usable")
 
 
-def _profile(reference: str | None) -> tuple[Check | None, str | None]:
+def _preset(reference: str | None) -> tuple[Check | None, str | None]:
     if reference is None:
         return None, None
     try:
-        definition, path, _ = catalog.load("profiles", reference)
-        handler_id = manifest_handler(definition)
-        data_handler(handler_id)
+        definition, path, _ = catalog.load("presets", reference)
+        provider_id = manifest_provider(definition)
+        data_provider(provider_id)
     except (HeatStressBenchError, OSError, ValueError) as error:
         return (
             Check(
-                "profile",
+                "preset",
                 "error",
-                f"Profile is unavailable: {reference}",
+                f"Preset is unavailable: {reference}",
                 str(error),
-                "Use `hsb catalog list profiles` or pass `path:<manifest.json>`.",
+                "Use `hsb catalog list presets` or pass `path:<manifest.json>`.",
             ),
             None,
         )
     return (
         Check(
-            "profile",
+            "preset",
             "ok",
-            f"Profile selects the {handler_id} data handler",
+            f"Preset selects the {provider_id} data provider",
             {"path": str(path), "reference": reference},
         ),
-        handler_id,
+        provider_id,
     )
 
 
@@ -155,7 +153,7 @@ def _source() -> Check:
             "warning",
             "Source provenance is dirty or unavailable",
             identity,
-            "Commit changes for reproducible campaign provenance, if needed.",
+            "Commit changes for reproducible run provenance, if needed.",
         )
     return Check("source", "ok", "Source provenance is clean", identity)
 
@@ -244,15 +242,28 @@ def _extras(required: str | None) -> list[Check]:
     return checks
 
 
-def diagnose(work_root: Path, profile: str | None = None) -> dict[str, object]:
+def diagnose(
+    work_root: Path,
+    preset: str | None = None,
+    *,
+    provider: str | None = None,
+    require_docker: bool | None = None,
+) -> dict[str, object]:
     """Return deterministic environment readiness results without changing state."""
 
-    profile_check, handler_id = _profile(profile)
+    preset_check, provider_id = _preset(preset)
     checks = [_runtime(), _resources()]
-    if profile_check is not None:
-        checks.append(profile_check)
-    checks.extend((_work_root(work_root), _source(), _docker(profile is not None)))
-    checks.extend(_extras("era5" if handler_id in _ERA5_HANDLERS else None))
+    if preset_check is not None:
+        checks.append(preset_check)
+    selected_provider = provider or provider_id
+    checks.extend(
+        (
+            _work_root(work_root),
+            _source(),
+            _docker(preset is not None if require_docker is None else require_docker),
+        )
+    )
+    checks.extend(_extras("era5" if selected_provider in _ERA5_PROVIDERS else None))
     counts = {
         status: sum(check.status == status for check in checks)
         for status in (
@@ -264,7 +275,7 @@ def diagnose(work_root: Path, profile: str | None = None) -> dict[str, object]:
     }
     return {
         "checks": [check.result() for check in checks],
-        "context": {"profile": profile},
+        "context": {"preset": preset, "provider": selected_provider},
         "ready": counts["error"] == 0,
         "summary": counts,
     }

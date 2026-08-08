@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from heatstressbench.app.wbgt.comparison import STATUSES, read_results
-from heatstressbench.errors import CampaignError
+from heatstressbench.app.analysis.results import STATUSES, read_results
+from heatstressbench.errors import RunError
 from heatstressbench.framework.records import read_object
 
 COMPONENT_HEADER = (
@@ -211,29 +211,29 @@ def _dependencies() -> tuple[Any, Any]:
         import numpy as np
         import pandas as pd
     except ImportError as error:
-        raise CampaignError(
+        raise RunError(
             "component decomposition requires the 'analysis' optional dependency"
         ) from error
     return np, pd
 
 
-def load_decomposition_campaign(campaign_path: Path) -> tuple[dict[str, Any], list[str], int]:
-    """Read the immutable identity and dimensions of one decomposition campaign."""
+def load_decomposition_run(run_path: Path) -> tuple[dict[str, Any], list[str], int]:
+    """Read the immutable identity and dimensions of one decomposition run."""
 
     try:
-        campaign = read_object(campaign_path / "campaign.json")
+        run = read_object(run_path / "run.json")
     except Exception as error:
-        raise CampaignError("decomposition campaign record is unavailable") from error
-    if campaign.get("dataset", {}).get("profile") != "decomposition-sweep":
-        raise CampaignError("campaign is not a decomposition sweep")
-    if campaign.get("status") != "succeeded":
-        raise CampaignError("decomposition analysis requires a successful campaign")
-    execution = campaign.get("execution", {})
+        raise RunError("decomposition run record is unavailable") from error
+    if run.get("dataset", {}).get("profile") != "decomposition-sweep":
+        raise RunError("run is not a decomposition sweep")
+    if run.get("status") != "succeeded":
+        raise RunError("decomposition analysis requires a successful run")
+    execution = run.get("execution", {})
     targets = execution.get("target_order")
     cycles = execution.get("cycles")
     if not isinstance(targets, list) or not isinstance(cycles, int) or cycles < 1:
-        raise CampaignError("campaign execution dimensions are malformed")
-    return campaign, [str(target) for target in targets], cycles
+        raise RunError("run execution dimensions are malformed")
+    return run, [str(target) for target in targets], cycles
 
 
 def _docker_path(explicit: Path | None) -> Path:
@@ -245,7 +245,7 @@ def _docker_path(explicit: Path | None) -> Path:
     desktop = Path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")
     if desktop.is_file():
         return desktop
-    raise CampaignError("Docker CLI is unavailable for component extraction")
+    raise RunError("Docker CLI is unavailable for component extraction")
 
 
 def _run(command: list[str], *, root: Path, environment: dict[str, str] | None = None) -> None:
@@ -293,17 +293,17 @@ def _docker_run(
 
 
 def _verify_images(
-    docker: Path, campaign: dict[str, Any], targets: list[str], *, root: Path
+    docker: Path, run: dict[str, Any], targets: list[str], *, root: Path
 ) -> dict[str, str]:
     images: dict[str, str] = {}
-    records = campaign.get("targets", {})
+    records = run.get("targets", {})
     for target in targets:
         record = records.get(target, {})
         image = record.get("image", {})
         reference = image.get("reference")
         expected = image.get("resolved_id")
         if not isinstance(reference, str) or not isinstance(expected, str):
-            raise CampaignError(f"campaign image record is malformed for {target}")
+            raise RunError(f"run image record is malformed for {target}")
         actual = subprocess.run(
             [str(docker), "image", "inspect", reference, "--format", "{{.Id}}"],
             cwd=root,
@@ -312,22 +312,22 @@ def _verify_images(
             text=True,
         ).stdout.strip()
         if actual != expected:
-            raise CampaignError(f"campaign image identity differs for {target}")
+            raise RunError(f"run image identity differs for {target}")
         images[target] = reference
     return images
 
 
 def extract_components(
-    campaign_path: Path,
+    run_path: Path,
     output: Path,
     *,
     docker: Path | None = None,
     repository_root: Path | None = None,
 ) -> None:
-    """Invoke mounted target-native probes using the campaign's exact images."""
+    """Invoke mounted target-native probes using the run's exact images."""
 
-    campaign_path = campaign_path.resolve(strict=True)
-    campaign, targets, cycles = load_decomposition_campaign(campaign_path)
+    run_path = run_path.resolve(strict=True)
+    run, targets, cycles = load_decomposition_run(run_path)
     root = (
         repository_root.resolve(strict=True)
         if repository_root is not None
@@ -335,13 +335,13 @@ def extract_components(
     )
     probes = root / "scripts" / "component_probes"
     docker_path = _docker_path(docker)
-    images = _verify_images(docker_path, campaign, targets, root=root)
+    images = _verify_images(docker_path, run, targets, root=root)
     output.mkdir(parents=True)
     r_probe = _stage_probe(probes / "r_components.R", output)
     julia_probe = _stage_probe(probes / "julia_components.jl", output)
     python_probe = _stage_probe(probes / "python_components.py", output)
     for target in targets:
-        workload = campaign_path / "workloads" / f"{target}.csv"
+        workload = run_path / "workloads" / f"{target}.csv"
         result = _stage_probe_output(output / f"{target}.csv")
         common_mounts = [(workload, "/input.csv", True), (result, "/output.csv", False)]
         if target in {"heatstress", "heatstress-r"}:
@@ -408,7 +408,7 @@ def extract_components(
                 root=root,
             )
         else:
-            raise CampaignError(f"no component probe for target {target}")
+            raise RunError(f"no component probe for target {target}")
         result.chmod(0o444)
 
 
@@ -418,35 +418,35 @@ def read_component_frame(path: Path) -> Any:
     np, pd = _dependencies()
     frame = pd.read_csv(path, dtype={"row_id": str}, keep_default_na=False)
     if tuple(frame.columns) != COMPONENT_HEADER:
-        raise CampaignError(f"component header differs: {path}")
+        raise RunError(f"component header differs: {path}")
     if frame.duplicated(["cycle_ordinal", "row_id"]).any():
-        raise CampaignError(f"component identity is duplicated: {path}")
+        raise RunError(f"component identity is duplicated: {path}")
     for status_column, value_column in (
         ("globe_status", "globe_value_c"),
         ("natural_wet_bulb_status", "natural_wet_bulb_value_c"),
         ("wbgt_status", "wbgt_value_c"),
     ):
         if not set(frame[status_column]).issubset(STATUSES):
-            raise CampaignError(f"unknown component status: {path}")
+            raise RunError(f"unknown component status: {path}")
         values = pd.to_numeric(frame[value_column], errors="coerce")
         ok = frame[status_column].eq("ok")
         if values[ok].isna().any() or frame.loc[~ok, value_column].ne("").any():
-            raise CampaignError(f"component status/value semantics differ: {path}")
+            raise RunError(f"component status/value semantics differ: {path}")
         frame[value_column] = values
     wet_ok = frame["natural_wet_bulb_status"].eq("ok")
     for column in RAW_PRECOMPONENTS:
         values = pd.to_numeric(frame[column], errors="coerce")
         if column == "wet_bulb_saturation_vapour_pressure_hpa":
             if values[wet_ok].isna().any() or frame.loc[~wet_ok, column].ne("").any():
-                raise CampaignError(f"wet-bulb diagnostic semantics differ: {path}")
+                raise RunError(f"wet-bulb diagnostic semantics differ: {path}")
         elif np.isinf(values.to_numpy(dtype=float)).any():
-            raise CampaignError(f"precomponent is infinite: {path}/{column}")
+            raise RunError(f"precomponent is infinite: {path}/{column}")
         frame[column] = values
     return frame
 
 
-def _recorded_frame(campaign_path: Path, target: str, pd: Any) -> Any:
-    rows = list(read_results(campaign_path / "results" / target))
+def _recorded_frame(run_path: Path, target: str, pd: Any) -> Any:
+    rows = list(read_results(run_path / "results" / target))
     return pd.DataFrame(
         {
             "cycle_ordinal": [row.cycle_ordinal for row in rows],
@@ -459,24 +459,24 @@ def _recorded_frame(campaign_path: Path, target: str, pd: Any) -> Any:
 
 
 def validate_components(
-    campaign_path: Path,
+    run_path: Path,
     component_root: Path,
 ) -> tuple[dict[str, Any], Any]:
-    """Validate component probes against authoritative campaign WBGT."""
+    """Validate component probes against authoritative run WBGT."""
 
     np, pd = _dependencies()
-    _, targets, _ = load_decomposition_campaign(campaign_path)
+    _, targets, _ = load_decomposition_run(run_path)
     frames: dict[str, Any] = {}
     validation_rows: list[dict[str, object]] = []
     reference_air = None
     for target in targets:
         component = read_component_frame(component_root / f"{target}.csv")
-        recorded = _recorded_frame(campaign_path, target, pd)
+        recorded = _recorded_frame(run_path, target, pd)
         identities = ["cycle_ordinal", "row_id", "row_ordinal"]
         if not component[identities].equals(recorded[identities]):
-            raise CampaignError(f"component identity/order differs for {target}")
+            raise RunError(f"component identity/order differs for {target}")
         if not component["wbgt_status"].eq(recorded["status"]).all():
-            raise CampaignError(f"component probe WBGT statuses differ for {target}")
+            raise RunError(f"component probe WBGT statuses differ for {target}")
         mutually_ok = component["wbgt_status"].eq("ok")
         recorded_values = pd.to_numeric(recorded["value_c"], errors="coerce")
         probe_delta = np.abs(
@@ -485,9 +485,9 @@ def validate_components(
         )
         probe_max = float(probe_delta.max(initial=0.0))
         if probe_max > PROBE_REPRODUCTION_TOLERANCE_C:
-            raise CampaignError(f"component probe does not reproduce recorded WBGT for {target}")
+            raise RunError(f"component probe does not reproduce recorded WBGT for {target}")
         workload = pd.read_csv(
-            campaign_path / "workloads" / f"{target}.csv",
+            run_path / "workloads" / f"{target}.csv",
             usecols=["row_id", "air_temperature_c"],
             dtype={"row_id": str},
         )
@@ -499,7 +499,7 @@ def validate_components(
         if reference_air is None:
             reference_air = air
         elif not np.array_equal(reference_air, air):
-            raise CampaignError("cross-target air temperature differs")
+            raise RunError("cross-target air temperature differs")
         components_ok = component["globe_status"].eq("ok") & component[
             "natural_wet_bulb_status"
         ].eq("ok")
@@ -513,7 +513,7 @@ def validate_components(
         )
         recomposition_max = float(recomposition_delta.max(initial=0.0))
         if recomposition_max > COMPONENT_RECOMPOSITION_TOLERANCE_C:
-            raise CampaignError(f"component recomposition differs for {target}")
+            raise RunError(f"component recomposition differs for {target}")
         validation_rows.append(
             {
                 "target": target,
@@ -529,19 +529,19 @@ def validate_components(
     return frames, pd.DataFrame(validation_rows)
 
 
-def derive_precomponents(campaign_path: Path, frames: dict[str, Any]) -> None:
+def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
     """Add only explicitly classified cross-target-comparable diagnostics."""
 
     np, pd = _dependencies()
     for target, frame in frames.items():
         workload = pd.read_csv(
-            campaign_path / "workloads" / f"{target}.csv",
+            run_path / "workloads" / f"{target}.csv",
             usecols=["row_id", "air_temperature_c"],
             dtype={"row_id": str},
         ).set_index("row_id")
         air_c = frame["row_id"].map(workload["air_temperature_c"]).to_numpy(dtype=float)
         if not np.isfinite(air_c).all():
-            raise CampaignError(f"precomponent air-temperature coverage differs for {target}")
+            raise RunError(f"precomponent air-temperature coverage differs for {target}")
         for column in RAW_PRECOMPONENTS:
             if column != "wet_bulb_saturation_vapour_pressure_hpa":
                 frame[f"{column}__status"] = np.where(
@@ -598,6 +598,6 @@ def derive_precomponents(campaign_path: Path, frames: dict[str, Any]) -> None:
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = (wet_saturation - air_vapour) / margin
         if not np.isfinite(margin[wet_ok]).all() or not np.isfinite(ratio[wet_ok]).all():
-            raise CampaignError(f"wet-bulb pole diagnostics are non-finite for {target}")
+            raise RunError(f"wet-bulb pole diagnostics are non-finite for {target}")
         frame["wet_bulb_pressure_margin_hpa"] = margin
         frame["wet_bulb_vapour_pressure_ratio"] = ratio

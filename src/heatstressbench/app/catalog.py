@@ -24,7 +24,7 @@ def index() -> dict[str, object]:
         required={"format_version": int},
         label="resource index",
     )
-    for group in ("configurations", "profiles", "runs", "targets", "wbgt"):
+    for group in ("metrics", "presets", "targets"):
         entries = value[group]
         if not isinstance(entries, dict) or not entries:
             raise RecordError(f"packaged {group} index is invalid")

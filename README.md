@@ -1,96 +1,110 @@
 # HeatStressBench
 
-HeatStressBench is an exploratory command-line application for executing and
-comparing six outdoor Wet Bulb Globe Temperature (WBGT) implementations. It
-provides manifest-defined data profiles, pinned target recipes, isolated
-container adapters, resumable campaigns, and analysis workflows.
+HeatStressBench is a local application for executing and comparing six outdoor
+Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
+versions, target-effective scientific controls, images, execution, verification,
+and optional pairwise analysis from one strict YAML file.
 
-It does not certify implementations, define a normative equation, validate
-against observations, or imply that agreement establishes correctness.
-
-## Design
-
-The application is deliberately small at its control boundaries:
-
-- packaged or `path:` JSON manifests select explicit built-in handlers;
-- handlers validate only fields they consume, so manifests can be extended;
-- artifact paths, digests, schemas, and result coverage are integrity checks;
-- source, target-recipe, upstream, and image-platform drift are advisory audit
-  findings and do not block verification or execution;
-- every dataset uses the same shard-aware campaign engine;
-- single-shard workloads persist adapter-native CSV results;
-- datasets planned as multiple shards, currently global ERA5, persist Parquet;
-- PyArrow is imported only by Parquet transport, multi-shard ERA5
-  materialization, or analysis code.
-
-The application has no mandatory runtime dependencies beyond Python. Docker is
-needed only to build or execute targets. Install `parquet` for Parquet transport,
-`era5` for ERA5 acquisition/materialization, and `analysis` for reports.
-
-## Repository contents
-
-| Path | Responsibility |
-|---|---|
-| `src/heatstressbench/framework` | Atomic records, safe paths, resumable state, process execution |
-| `src/heatstressbench/app/data` | Manifest-selected acquisition, build, verification, and dataset adapters |
-| `src/heatstressbench/app/campaigns` | Unified preparation, execution, resume, verification, audit, and analysis |
-| `src/heatstressbench/app/results.py` | Lazy CSV and Parquet result-store selection |
-| `src/heatstressbench/app/resources` | Profiles, targets, configurations, capabilities, and workflows |
-| `tests` | Offline unit, contract, campaign, resource, and CLI tests |
+It does not certify implementations, define a normative WBGT equation, or imply
+that agreement establishes correctness.
 
 ## Quick start
 
-Python 3.11 or newer is supported. Python 3.12 is the recommended development
-version.
+Python 3.11 or newer and a running Docker daemon are required for execution.
 
 ```sh
-uv sync --locked
-uv run hsb info
-uv run hsb doctor
-uv run hsb catalog list profiles
-uv run hsb catalog list targets
-uv run hsb catalog list runs
-
-uv run hsb data build generator-n .hsb/data/generator-n
-uv run hsb data verify generator-n .hsb/data/generator-n
+uv sync --locked --extra analysis
+uv run hsb init run.yaml
+uv run hsb validate run.yaml
+uv run hsb run run.yaml
 ```
 
-Commands emit compact JSON to standard output. Dataset `manifest.json`, workflow
-`state.json`, adapter result manifests, and campaign `campaign.json` live beside
-the artifacts they describe.
+`hsb init` produces a concise comparison configuration using a small generated
+dataset, all six pinned targets, WBGT, and pairwise analysis. Edit `dataset`,
+`targets`, and `run.output` as needed.
 
-## Command surface
+Inspect or continue a run with:
+
+```sh
+uv run hsb status .hsb/runs/wbgt-comparison
+uv run hsb resume .hsb/runs/wbgt-comparison
+uv run hsb analyze .hsb/runs/wbgt-comparison
+```
+
+Use `--json` on primary commands for structured automation output.
+
+## User model
 
 ```text
-hsb [--work-root PATH] info
-hsb [--work-root PATH] doctor [--profile PROFILE]
-hsb catalog list KIND
-hsb catalog show KIND ID_OR_PATH_REFERENCE
-
-hsb data acquire PROFILE OUTPUT
-hsb data build PROFILE OUTPUT [--source PATH] [--mapping PATH] [--source-notes PATH] [--rows N]
-hsb data verify PROFILE BUNDLE
-
-hsb target inspect TARGET
-hsb target build TARGET IMAGE [--source PATH] [--variant VARIANT] [--build-arg NAME=VALUE]...
-hsb target run TARGET IMAGE WORKLOAD CONFIGURATION [--cycles N] [--timeout SECONDS]
-
-hsb workflow start DEFINITION --input NAME=PATH... [--workspace PATH]
-hsb workflow resume WORKSPACE
-hsb workflow report WORKSPACE OUTPUT
-
-hsb campaign start DATASET OUTPUT --image TARGET=IMAGE... [--target TARGET]... [options]
-hsb campaign resume OUTPUT [--dataset PATH] [--verification-workers N]
-hsb campaign verify OUTPUT [--dataset PATH] [--verification-workers N]
-hsb campaign audit OUTPUT
-hsb campaign analyze OUTPUT [--output PATH] [--overwrite]
+choose data → choose targets → validate → run → inspect results
 ```
 
-`KIND` is one of `configurations`, `profiles`, `runs`, `targets`, or `wbgt`.
-Definitions accept a packaged ID or `path:/absolute/or/relative/file.json`.
-Handlers are explicit Python registrations; manifests do not load arbitrary
-modules or entry points.
+The editable YAML records intent. `run-manifest.json` is the immutable resolved
+execution authority. `state.json` is the only mutable checkpoint record.
+`bundle-manifest.json` is the immutable terminal artifact inventory. The exact
+input YAML bytes are retained as `input.yaml`.
 
-See [Architecture](docs/architecture.md), [Data profiles](docs/data.md),
-[Targets](docs/targets.md), [Campaigns](docs/campaigns.md),
-[Execution](docs/execution.md), and [WBGT workflows](docs/wbgt.md).
+## Configuration
+
+The generated schema-v1 file selects:
+
+- one dataset preset, or strict local CSV input;
+- WBGT and an ordered subset of the packaged targets;
+- `comparison` or `performance` mode;
+- resolved resource limits and optional timeout;
+- optional pairwise analysis for comparison mode.
+
+Unknown fields, unsupported target versions, incompatible mode fields, invalid
+CSV structure, unavailable credentials, Docker failures, and unwritable outputs
+are reported before expensive work where possible.
+
+List packaged choices with:
+
+```sh
+uv run hsb datasets
+uv run hsb targets
+uv run hsb metrics
+```
+
+## Data
+
+Packaged presets are `generator-n`, `nasa-power-2025`,
+`era5-land-2025-pilot`, `era5-global-2025`, and the advanced
+`decomposition-sweep` design. Local CSV can use exact canonical headers or an
+explicit mapping JSON. NetCDF has a schema boundary but is intentionally not
+executable in this release.
+
+ERA5 requires the `era5` extra and CDS credentials:
+
+```sh
+uv sync --extra era5 --extra analysis
+uv run hsb doctor run.yaml
+```
+
+## Performance mode
+
+Set `run.mode: performance`, set `analysis.pairwise: false`, and add:
+
+```yaml
+performance:
+  rounds: 5
+  warmup_rounds: 1
+  cycles: 1
+  cpu: null
+```
+
+Calibration, warmups, measured cyclic ordering, retries, output validation, and
+summaries use the same run manifest, target images, dataset resolver, and
+`state.json` as comparison mode. Results are written below
+`results/performance/`.
+
+## Advanced commands
+
+Low-level `hsb data ...`, `hsb target ...`, and `hsb catalog ...` commands are
+available for acquisition, image, adapter, and packaged-resource diagnosis.
+Normal execution does not require manual dataset preparation, image building,
+or explicit image mappings.
+
+See [Architecture](docs/architecture.md), [Data](docs/data.md),
+[Runs and reproducibility](docs/runs.md), [Execution](docs/execution.md), and
+[Targets](docs/targets.md).

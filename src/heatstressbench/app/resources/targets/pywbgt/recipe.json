@@ -46,11 +46,5 @@
   "runtime": {
     "compatibility": "cpython >=3.10,<3.13",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-pywbgt",
-    "era5": "era5-pywbgt",
-    "generated": "generated-pywbgt",
-    "nasa-power": "nasa-power-pywbgt"
   }
 }

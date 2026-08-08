@@ -11,7 +11,7 @@ from heatstressbench.app.data import era5
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json_bytes
 
-PROFILE = packaged_path("profiles", "era5-land-2025-pilot")
+PROFILE = packaged_path("presets", "era5-land-2025-pilot")
 
 
 def test_profile_and_requests_are_closed_and_ordered(tmp_path: Path) -> None:
