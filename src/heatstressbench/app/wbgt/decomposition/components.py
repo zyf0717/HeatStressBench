@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.analysis.results import STATUSES, read_results
+from heatstressbench.app.targets.registry import profile as target_profile
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import read_object
 
@@ -344,7 +345,8 @@ def extract_components(
         workload = run_path / "workloads" / f"{target}.csv"
         result = _stage_probe_output(output / f"{target}.csv")
         common_mounts = [(workload, "/input.csv", True), (result, "/output.csv", False)]
-        if target in {"heatstress", "heatstress-r"}:
+        probe = target_profile(target).component_probe
+        if probe == "r":
             _docker_run(
                 docker_path,
                 images[target],
@@ -353,7 +355,7 @@ def extract_components(
                 ["--vanilla", "/probe.R", "/input.csv", "/output.csv", str(cycles), target],
                 root=root,
             )
-        elif target == "heatstress-jl":
+        elif probe == "julia":
             _docker_run(
                 docker_path,
                 images[target],
@@ -369,7 +371,7 @@ def extract_components(
                 ],
                 root=root,
             )
-        elif target in {"thermofeel", "pywbgt"}:
+        elif probe == "python":
             _docker_run(
                 docker_path,
                 images[target],
@@ -379,7 +381,7 @@ def extract_components(
                 root=root,
                 environment=PYTHON_THREAD_ENVIRONMENT,
             )
-        elif target == "liljegren-c":
+        elif probe == "c":
             probe_image = "hsb/liljegren-c:component-probe"
             _run(
                 [
@@ -550,7 +552,9 @@ def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
         solar = frame["effective_solar_radiation_w_m2"].to_numpy(dtype=float)
         direct = frame["effective_direct_fraction"].to_numpy(dtype=float)
         cosine = frame["cosine_solar_zenith"].to_numpy(dtype=float)
-        surface_albedo = 0.4 if target in {"heatstress", "heatstress-r", "heatstress-jl"} else 0.45
+        surface_albedo = (
+            0.4 if target in {"heatstress", "heatstress-r", "heatstress-jl", "meteor"} else 0.45
+        )
         globe_projection = np.zeros(len(frame), dtype=float)
         wick_projection = np.zeros(len(frame), dtype=float)
         usable = cosine >= np.sin(np.pi / 180.0) if target == "heatstress-jl" else direct > 0.0

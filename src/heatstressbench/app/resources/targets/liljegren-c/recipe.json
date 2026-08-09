@@ -23,6 +23,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
+  "order": 4,
   "provenance": {
     "canonical_source_available": false,
     "mirror": true,
@@ -43,14 +44,6 @@
     "canonical": false,
     "owner": "mdljts",
     "url": "https://github.com/mdljts/wbgt"
-  },
-  "revision": {
-    "commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
-    "file_sha256": "1bd6bd3a8365225dc9f872e8674c5f76b6fcd62a6edda08df087010e44617d90",
-    "git_blob": "7bc6e6ddd76a538d6454b27e9b252667846e6c9b",
-    "path": "src/wbgt.c.original",
-    "source_tree": "3f4bcd0a7f2b9e458b3fa4b299d9909644fdb599",
-    "version": "1.1"
   },
   "runtime": {
     "abi": "gnu89-c",

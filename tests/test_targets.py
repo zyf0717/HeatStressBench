@@ -3,11 +3,15 @@ from __future__ import annotations
 import subprocess
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from heatstressbench.app import cli
+from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.targets import service as targets
 from heatstressbench.errors import TargetError
+from heatstressbench.framework.execution import Measurement
 
 
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
@@ -165,7 +169,7 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit"}
-    for target in ("heatstress-r", "heatstress-jl", "pywbgt", "thermofeel"):
+    for target in ("heatstress-r", "heatstress-jl", "meteor", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
 
 
@@ -175,6 +179,7 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
         "liljegren-c": "source-file-sha256",
+        "meteor": "package-version",
         "pywbgt": "package-version",
         "thermofeel": "package-version",
     }
@@ -188,6 +193,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress-r",
         "heatstress-jl",
         "liljegren-c",
+        "meteor",
         "pywbgt",
         "thermofeel",
     ):
@@ -197,3 +203,39 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-dispatch.sh" in dockerfile
         assert "adapter-realistic" in dockerfile
         assert "adapter-era5" in dockerfile
+
+
+def test_low_level_target_run_stages_config_for_non_root_container(
+    monkeypatch, tmp_path: Path
+) -> None:
+    bundle = tmp_path / "dataset"
+    generate_bundle(bundle, row_count=1)
+    observed: list[int] = []
+
+    def execute(command: list[str], *args: object, **kwargs: object) -> Measurement:
+        mount = next(item for item in command if ",dst=/input/run-config.json" in item)
+        source = Path(mount.split(",src=", 1)[1].split(",dst=", 1)[0])
+        observed.append(source.stat().st_mode & 0o777)
+        return Measurement(1, 0, False, None)
+
+    monkeypatch.setattr(cli, "resolve_image_identity", lambda image: "sha256:" + "a" * 64)
+    monkeypatch.setattr(cli, "run_process", execute)
+    monkeypatch.setattr(cli, "validate_wbgt_performance_output", lambda *args: {})
+
+    cli._target(
+        SimpleNamespace(
+            action="run",
+            build_arg=[],
+            cycles=1,
+            image="hsb/meteor:test",
+            source=None,
+            target="meteor",
+            timeout=5,
+            variant="generated",
+            version="0.4-5",
+            workload=str(bundle / "workload.csv"),
+            work_root=str(tmp_path / "work"),
+        )
+    )
+
+    assert observed == [0o444]

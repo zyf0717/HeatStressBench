@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 import uuid
 from datetime import date, datetime
+from hashlib import sha256
 from itertools import count
 from pathlib import Path
 
@@ -28,11 +31,18 @@ from heatstressbench.app.run.common import valid_image
 from heatstressbench.app.run.manifests import load_run_manifest, write_bundle_manifest
 from heatstressbench.app.run.state import read as read_state
 from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.targets.contribution import write_candidates
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
 from heatstressbench.errors import ExecutionError, RunError, TargetError
 from heatstressbench.framework.execution import inspect_image, remove_tree
-from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
+from heatstressbench.framework.records import (
+    atomic_write,
+    canonical_json,
+    read_object,
+    sha256_bytes,
+    sha256_file,
+)
 
 
 def _run_timestamp() -> str:
@@ -63,9 +73,7 @@ def _existing_source_root(path: Path) -> Path:
     for root in (candidate, *candidate.parents):
         if (root / "manifest.json").is_file() or (root / "acquisition.json").is_file():
             return root.resolve()
-    raise RunError(
-        "existing dataset path is not inside a bundle or completed acquisition: " f"{path}"
-    )
+    raise RunError(f"existing dataset path is not inside a bundle or completed acquisition: {path}")
 
 
 def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[str, object]]:
@@ -122,8 +130,8 @@ def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[s
     )
 
 
-def _target_source(target: str, workspace: Path) -> Path | None:
-    checked = check_target(target)
+def _target_source(target: str, version: str, workspace: Path) -> Path | None:
+    checked = check_target(target, version)
     recipe = checked["recipe"]
     assert isinstance(recipe, dict)
     acquisition = recipe.get("acquisition")
@@ -177,20 +185,68 @@ def _manifest_date_range(execution: dict[str, object]) -> tuple[date | None, dat
 def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, object]]:
     images = {}
     for target in config.enabled_targets:
-        checked = check_target(target.id)
-        reference = f"heatstressbench/{target.id}:{str(checked['recipe_sha256'])[:12]}"
+        checked = check_target(target.id, target.requested_version)
+        recipe = checked["recipe"]
+        assert isinstance(recipe, dict)
+        acquisition = recipe.get("acquisition")
+        artifact: dict[str, str] | None = None
+        if isinstance(acquisition, dict) and isinstance(acquisition.get("source_sha256"), str):
+            artifact = {"sha256": str(acquisition["source_sha256"])}
+        elif (
+            target.version_support == "untested-version"
+            and isinstance(acquisition, dict)
+            and acquisition.get("mode") == "r-cran-exact-version-verify-source"
+        ):
+            artifact = _cran_source_identity(
+                str(acquisition.get("package")), target.requested_version
+            )
+        identity = sha256_bytes(canonical_json({"recipe": recipe, "source_artifact": artifact}))
+        reference = f"heatstressbench/{target.id}:{identity[:12]}"
         try:
             image = inspect_image(reference)
         except ExecutionError:
             prepare_target(
                 target.id,
-                source=_target_source(target.id, workspace),
+                version=target.requested_version,
+                source=_target_source(target.id, target.requested_version, workspace),
                 image=reference,
-                build_args=[],
+                build_args=(
+                    [f"TARGET_SOURCE_SHA256={artifact['sha256']}"]
+                    if artifact is not None
+                    and isinstance(acquisition, dict)
+                    and "source_sha256" not in acquisition
+                    else []
+                ),
             )
             image = inspect_image(reference)
+        version_resolution = dict(checked["version"])
+        version_resolution["support"] = target.version_support
+        if artifact is not None:
+            version_resolution["source_artifact"] = artifact
+        image["target_version"] = target.requested_version
+        image["version_resolution"] = version_resolution
         images[target.id] = image
     return images
+
+
+def _cran_source_identity(package: str, version: str) -> dict[str, str]:
+    if not package or not version:
+        raise TargetError("CRAN target package identity is incomplete")
+    filename = f"{package}_{version}.tar.gz"
+    urls = (
+        f"https://cloud.r-project.org/src/contrib/{filename}",
+        f"https://cloud.r-project.org/src/contrib/Archive/{package}/{filename}",
+    )
+    for url in urls:
+        digest = sha256()
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                while chunk := response.read(1024 * 1024):
+                    digest.update(chunk)
+        except (OSError, urllib.error.URLError):
+            continue
+        return {"filename": filename, "sha256": digest.hexdigest(), "url": url}
+    raise TargetError(f"target version is unavailable from CRAN: {package} {version}")
 
 
 def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
@@ -212,9 +268,11 @@ def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
         set_phase(root, "succeeded", section="analysis", status="succeeded", terminal=True)
     else:
         set_phase(root, "succeeded", section="analysis", status="skipped", terminal=True)
+    contributions = write_candidates(root)
     bundle = write_bundle_manifest(root, verification="succeeded")
     return {
         "bundle": bundle,
+        "contributions": contributions,
         "manifest": load_run_manifest(root),
         "run": str(root.resolve()),
         "state": read_state(root),
@@ -452,8 +510,15 @@ def status(root: Path) -> dict[str, object]:
         )
         for status_id in ("failed", "running", "succeeded")
     }
+    contribution_root = root / "contribution" / "targets"
+    contributions = (
+        [str(path.resolve()) for path in sorted(contribution_root.iterdir()) if path.is_dir()]
+        if contribution_root.is_dir()
+        else []
+    )
     return {
         "analysis": state["analysis"],
+        "contributions": contributions,
         "execution": state["execution"],
         "manifest": str(root.resolve() / "run-manifest.json"),
         "phase": state["phase"],

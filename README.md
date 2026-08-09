@@ -1,6 +1,6 @@
 # HeatStressBench
 
-HeatStressBench is a local application for executing and comparing six outdoor
+HeatStressBench is a local application for executing and comparing seven outdoor
 Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
 versions, target-effective scientific controls, images, execution, verification,
 and optional pairwise analysis from one strict YAML file.
@@ -20,7 +20,7 @@ uv run hsb run run.yaml
 ```
 
 `hsb init` produces a concise comparison configuration using a small generated
-dataset, all six pinned targets, WBGT, and pairwise analysis. Edit `dataset`,
+dataset, all seven default target versions, WBGT, and pairwise analysis. Edit `dataset`,
 `targets`, and `run.output_root` as needed.
 
 Relative input and output paths are resolved from the YAML file. The generated
@@ -60,9 +60,10 @@ The generated schema-v1 file selects:
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
 
-Unknown fields, unsupported target versions, incompatible mode fields, invalid
-CSV structure, unavailable credentials, Docker failures, and unwritable outputs
-are reported before expensive work where possible.
+Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
+structure, unavailable credentials, Docker failures, and unwritable outputs are
+reported before expensive work where possible. Valid ecosystem package versions
+that are absent from the tested catalogue produce a warning and are attempted.
 
 List packaged choices with:
 
@@ -71,6 +72,14 @@ uv run hsb datasets
 uv run hsb targets
 uv run hsb metrics
 ```
+
+Each target has a small `versions.yaml` catalogue. Listed entries record tested
+dataset/mode coverage; the YAML may select any exact, syntactically valid package
+version. After an unlisted version runs and verifies successfully, the run bundle
+contains a complete replacement catalogue plus evidence under
+`contribution/targets/<target>/`. The success output links either to a prefilled
+GitHub issue or to the catalogue editor for a pull request. Packaged files are
+never modified automatically.
 
 ## Data
 

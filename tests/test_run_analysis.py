@@ -37,6 +37,7 @@ OFFSETS = {
     "liljegren-c": 1.0,
     "thermofeel": -0.5,
     "pywbgt": 1.5,
+    "meteor": 2.0,
 }
 
 
@@ -172,7 +173,7 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     root = _run(tmp_path)
     analysis = analyze_run(root)
 
-    assert len(analysis.frames["pairwise_summary"]) == 15
+    assert len(analysis.frames["pairwise_summary"]) == 21
     target = analysis.frames["target_summary"].set_index("target")
     assert target.loc["heatstress", "total_rows"] == 12
     assert target.loc["heatstress", "mean_value_c"] == pytest.approx(5.5)
@@ -230,7 +231,7 @@ def test_analysis_writes_stable_csv_markdown_and_cli_output(tmp_path: Path, caps
     assert output == root / "analysis" / "pairwise"
 
     result = write_pairwise_analysis(analysis, output)
-    assert result["pairs"] == 15
+    assert result["pairs"] == 21
     assert sorted(path.name for path in output.iterdir()) == [
         "pairwise-outliers.csv",
         "pairwise-status-counts.csv",

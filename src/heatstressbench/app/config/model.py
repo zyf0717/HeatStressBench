@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from heatstressbench.app.diagnostics import Diagnostic
+
 RunMode = Literal["comparison", "performance"]
 
 
@@ -31,6 +33,9 @@ class TargetConfig:
     resolved_version: str
     supports: tuple[str, ...]
     enabled: bool
+    version_support: str = "tested"
+    catalogue_sha256: str = ""
+    catalogue_entry_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +67,7 @@ class ResolvedConfig:
     scheduler: SchedulerConfig
     pairwise: bool
     performance: PerformanceConfig | None
+    warnings: tuple[Diagnostic, ...] = ()
 
     @property
     def enabled_targets(self) -> tuple[TargetConfig, ...]:

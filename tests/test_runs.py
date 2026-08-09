@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from heatstressbench.app import provenance
 from heatstressbench.app.audit import audit_run
@@ -25,6 +27,7 @@ from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.manifests import load_run_manifest
 from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
 from heatstressbench.app.run.timeout import timeout_for_rows
+from heatstressbench.app.targets.versions import resolve_version
 from heatstressbench.app.wbgt import realistic
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
 from heatstressbench.errors import BundleError, ExecutionError, RunError
@@ -353,9 +356,7 @@ def test_execution_makes_projected_workloads_container_readable(
     generate_bundle(dataset)
     original_projector = realistic.project_canonical_workload
 
-    def restrictive_projector(
-        source: Path, output: Path, row_map: Path, target: str
-    ) -> object:
+    def restrictive_projector(source: Path, output: Path, row_map: Path, target: str) -> object:
         projected = original_projector(source, output, row_map, target)
         output.chmod(0o600)
         return projected
@@ -363,9 +364,7 @@ def test_execution_makes_projected_workloads_container_readable(
     modes: list[int] = []
     execute = _fake_process()
 
-    def inspect_mode(
-        command: list[str], timeout: int, name: str, **kwargs: object
-    ) -> Measurement:
+    def inspect_mode(command: list[str], timeout: int, name: str, **kwargs: object) -> Measurement:
         modes.append(_mount(command, "/input/workload.csv").stat().st_mode & 0o777)
         return execute(command, timeout, name, **kwargs)
 
@@ -484,6 +483,143 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     ]
 
 
+def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    content = (
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        )
+        .replace("  output_root: .hsb/runs", "  output_root: result")
+        .replace("  pairwise: true", "  pairwise: false")
+    )
+    config.write_text(content, encoding="utf-8")
+    checked = run_engine.check_target("meteor", "0.4-6")
+    version = dict(checked["version"])
+    version["source_artifact"] = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "b" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    image = {
+        **_images()["meteor"],
+        "target_version": "0.4-6",
+        "version_resolution": version,
+    }
+    catalogue_path = resolve_version("meteor").catalogue_path
+    packaged_catalogue = catalogue_path.read_bytes()
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = execute_config(config)
+
+    assert catalogue_path.read_bytes() == packaged_catalogue
+    assert len(result["contributions"]) == 1
+    contribution = result["contributions"][0]
+    root = Path(result["run"])
+    replacement = root / "contribution/targets/meteor/versions.yaml"
+    candidate = yaml.safe_load(replacement.read_bytes())
+    assert candidate["versions"]["0.4-6"] == {
+        "revision": {"version": "0.4-6"},
+        "adapter_profile": "meteor-wbgt-v1",
+        "tested": {
+            "providers": ["generated"],
+            "modes": ["comparison"],
+            "presets": ["generator-n"],
+        },
+        "acquisition": {"source_sha256": "b" * 64},
+    }
+    assert contribution["issue_url"].startswith("https://github.com/")
+    assert contribution["pr_url"].endswith("/meteor/versions.yaml")
+    assert "contribution/targets/meteor/versions.yaml" in {
+        item["path"]
+        for item in read_object(root / "bundle-manifest.json")["artifacts"]["contribution"]
+    }
+
+
+def test_unlisted_cran_image_records_downloaded_source_identity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_path = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    config_path.write_text(
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        ),
+        encoding="utf-8",
+    )
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    artifact = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "c" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    builds: list[dict[str, object]] = []
+    inspections = 0
+
+    def inspect(reference: str) -> dict[str, object]:
+        nonlocal inspections
+        inspections += 1
+        if inspections == 1:
+            raise ExecutionError("not built")
+        return {"reference": reference, "resolved_id": "sha256:" + "d" * 64, "platform": PLATFORM}
+
+    monkeypatch.setattr(run_service, "_cran_source_identity", lambda *args: artifact)
+    monkeypatch.setattr(run_service, "inspect_image", inspect)
+    monkeypatch.setattr(
+        run_service, "prepare_target", lambda *args, **kwargs: builds.append(kwargs)
+    )
+    monkeypatch.setattr(run_service, "_target_source", lambda *args: None)
+
+    images = run_service._images(config, tmp_path)
+
+    assert builds == [
+        {
+            "version": "0.4-6",
+            "source": None,
+            "image": images["meteor"]["reference"],
+            "build_args": ["TARGET_SOURCE_SHA256=" + "c" * 64],
+        }
+    ]
+    assert images["meteor"]["target_version"] == "0.4-6"
+    assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
+
+
+def test_cran_source_identity_falls_back_to_archive_and_hashes_bytes(monkeypatch) -> None:
+    content = b"source archive bytes"
+    calls: list[str] = []
+
+    def open_url(url: str, timeout: int):
+        calls.append(url)
+        if "/src/contrib/meteor_0.4-4" in url:
+            raise OSError("not current")
+        assert timeout == 30
+        return io.BytesIO(content)
+
+    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+
+    result = run_service._cran_source_identity("meteor", "0.4-4")
+
+    assert calls == [
+        "https://cloud.r-project.org/src/contrib/meteor_0.4-4.tar.gz",
+        "https://cloud.r-project.org/src/contrib/Archive/meteor/meteor_0.4-4.tar.gz",
+    ]
+    assert result == {
+        "filename": "meteor_0.4-4.tar.gz",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "url": calls[-1],
+    }
+
+
 def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -523,9 +659,7 @@ def test_state_read_validates_one_atomic_snapshot(tmp_path: Path, monkeypatch) -
     assert run_state.read(root) == expected
 
 
-def test_era5_existing_nested_file_is_reused_as_acquisition(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
     acquisition = tmp_path / "acquired"
     nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
     nested.parent.mkdir(parents=True)

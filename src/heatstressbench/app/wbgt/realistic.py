@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from heatstressbench.app.targets.registry import target_ids
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json_bytes
 
@@ -27,14 +28,7 @@ BASE_HEADER = (
 )
 JULIA_HEADER = (*BASE_HEADER, "diffuse_horizontal_w_m2")
 PYWBGT_HEADER = (*BASE_HEADER, "source_interval_start_utc")
-TARGETS = (
-    "heatstress",
-    "heatstress-r",
-    "heatstress-jl",
-    "liljegren-c",
-    "thermofeel",
-    "pywbgt",
-)
+TARGETS = target_ids()
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,7 +327,7 @@ def validate_canonical_projection_maps(
 
 
 def validate_gridded_projection_maps(paths: dict[str, Path]) -> VerifiedGriddedProjectionMaps:
-    """Require all six gridded projections to preserve one ordered source identity."""
+    """Require gridded projections to preserve one ordered source identity."""
 
     if not paths or not set(paths) <= set(TARGETS):
         raise RunError("gridded projection map target set is invalid")

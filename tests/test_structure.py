@@ -17,6 +17,7 @@ def test_resource_index_is_complete() -> None:
         "heatstress-jl",
         "heatstress-r",
         "liljegren-c",
+        "meteor",
         "pywbgt",
         "thermofeel",
     }
@@ -124,6 +125,15 @@ def test_target_recipes_contain_no_lifecycle_fields() -> None:
             elif isinstance(value, list):
                 stack.extend(value)
         assert not keys.intersection(forbidden), path
+
+
+def test_target_versions_are_separate_from_stable_recipes() -> None:
+    targets = ROOT / "src/heatstressbench/app/resources/targets"
+    for target in ids("targets"):
+        root = targets / target
+        recipe = json.loads((root / "recipe.json").read_text())
+        assert "revision" not in recipe
+        assert (root / "versions.yaml").is_file()
 
 
 def test_target_environments_have_informational_runtime_records_without_locks() -> None:

@@ -6,11 +6,6 @@
       "https://cloud.r-project.org"
     ],
     "retention": "local-work-only",
-    "source_sha256": "a02f4cfe28f194a3a09dce45da43fd591661f0cd9719d42a4647a813003f34a5",
-    "source_urls": [
-      "https://cloud.r-project.org/src/contrib/HeatStressR_2.2.1.tar.gz",
-      "https://cloud.r-project.org/src/contrib/Archive/HeatStressR/HeatStressR_2.2.1.tar.gz"
-    ],
     "url": "https://cran.r-project.org/package=HeatStressR"
   },
   "citations": [
@@ -31,6 +26,7 @@
     "declared": "GPL-3",
     "redistribute_image": false
   },
+  "order": 2,
   "provenance": {
     "fork": true,
     "parent": "https://github.com/anacv/HeatStress",
@@ -45,9 +41,6 @@
   "repository": {
     "canonical": "https://github.com/zyf0717/HeatStressR",
     "owner": "Yifei Zheng"
-  },
-  "revision": {
-    "version": "2.2.1"
   },
   "runtime": {
     "compatibility": "r >=3.4.0",

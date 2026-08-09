@@ -25,6 +25,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
+  "order": 6,
   "provenance": {
     "canonical_repository": "https://github.com/kwodzicki/pywbgt",
     "publisher": "Kyle R. Wodzicki",
@@ -39,9 +40,6 @@
     "canonical": true,
     "owner": "kwodzicki",
     "url": "https://github.com/kwodzicki/pywbgt"
-  },
-  "revision": {
-    "version": "3.0.7"
   },
   "runtime": {
     "compatibility": "cpython >=3.10,<3.13",

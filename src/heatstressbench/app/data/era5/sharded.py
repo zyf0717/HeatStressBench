@@ -16,6 +16,7 @@ from heatstressbench.app.data.era5 import (
     EXPECTED_UNITS,
 )
 from heatstressbench.app.data.sharded import MaterializedShard
+from heatstressbench.app.targets.registry import profiles as target_profiles
 from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
@@ -32,12 +33,8 @@ VARIABLES = ("t2m", "d2m", "u10", "v10", "sp", "ssrd", "fdir")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _NETCDF_READ_LOCK = threading.Lock()
 _PROJECTION_TARGETS = {
-    "heatstress": "legacy",
-    "heatstress-r": "modern",
-    "heatstress-jl": "julia",
-    "liljegren-c": "modern",
-    "thermofeel": "modern",
-    "pywbgt": "pywbgt",
+    profile.id: "modern" if profile.projection == "base" else profile.projection
+    for profile in target_profiles()
 }
 _PROJECTION_HEADERS = {
     "legacy": BASE_HEADER,

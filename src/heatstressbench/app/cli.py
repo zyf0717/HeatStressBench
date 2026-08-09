@@ -22,6 +22,7 @@ from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
+from heatstressbench.app.targets.versions import default_version, listed_versions, resolve_version
 from heatstressbench.errors import HeatStressBenchError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
@@ -110,7 +111,9 @@ def _validate_config(args: argparse.Namespace) -> object:
         "targets": [
             {
                 "id": target.id,
-                "version": target.resolved_version,
+                "requested_version": target.requested_version,
+                "resolved_version": target.resolved_version,
+                "version_support": target.version_support,
                 "enabled": target.enabled,
             }
             for target in resolved.targets
@@ -126,10 +129,13 @@ def _validate_config(args: argparse.Namespace) -> object:
         },
         "analysis": {"pairwise": resolved.pairwise},
         "performance": resolved.performance,
+        "diagnostics": [diagnostic.as_dict() for diagnostic in resolved.warnings],
     }
     if args.json_output:
         _emit(result)
     else:
+        if resolved.warnings:
+            print(render_diagnostics(resolved.warnings), file=sys.stderr)
         print(
             f"Configuration valid: {loaded.path}\n"
             f"Metric: {resolved.metric}\n"
@@ -179,20 +185,21 @@ def _data(args: argparse.Namespace) -> object:
 
 def _target(args: argparse.Namespace) -> object:
     if args.action == "inspect":
-        return _json(check_target(args.target))
+        return _json(check_target(args.target, args.version))
     if args.action == "build":
         return _json(
             prepare_target(
                 args.target,
+                version=args.version,
                 source=Path(args.source).resolve() if args.source else None,
                 image=args.image,
                 build_args=args.build_arg,
             )
         )
 
-    result = check_target(args.target)
+    result = check_target(args.target, args.version)
     target_id = result["target"]
-    configuration = resolve_target_configuration(str(target_id), args.variant)
+    configuration = resolve_target_configuration(str(target_id), args.variant, args.version)
     workload = Path(args.workload).resolve()
     try:
         row_count = sum(1 for _ in workload.open(encoding="ascii")) - 1
@@ -209,6 +216,7 @@ def _target(args: argparse.Namespace) -> object:
         staged_configuration = workspace / "input/run-config.json"
         staged_configuration.parent.mkdir(parents=True, exist_ok=True)
         staged_configuration.write_bytes(configuration.content)
+        staged_configuration.chmod(0o444)
         image_id = resolve_image_identity(args.image)
         name = f"hsb-check-{target_id}-{uuid.uuid4().hex[:8]}"
         measurement = run_process(
@@ -254,8 +262,25 @@ def _public_catalog(args: argparse.Namespace) -> object:
         record = {"id": reference, "sha256": digest}
         if kind == "presets":
             record["provider"] = definition.get("provider")
+            compatible = []
+            for target_id in ids("targets"):
+                for version in listed_versions(target_id):
+                    resolved = resolve_version(target_id, version)
+                    if definition.get("provider") in resolved.tested["providers"] and (
+                        not resolved.tested["presets"] or reference in resolved.tested["presets"]
+                    ):
+                        compatible.append({"target": target_id, "version": version})
+            record["tested_targets"] = compatible
         elif kind == "targets":
             record["display_name"] = definition.get("display_name", reference)
+            record["default_version"] = default_version(reference)
+            record["versions"] = [
+                {
+                    "version": version,
+                    "tested": resolve_version(reference, version).tested,
+                }
+                for version in listed_versions(reference)
+            ]
         elif kind == "metrics":
             record["operations"] = definition.get("operations", [])
         records.append(record)
@@ -314,6 +339,13 @@ def _run_config(args: argparse.Namespace) -> object:
             f"Results: {run}/results\n"
             f"Bundle: {run}/bundle-manifest.json"
         )
+        for contribution in result.get("contributions", []):
+            print(
+                f"\n{contribution['target']} {contribution['version']} verified but is not catalogued.\n"
+                f"Contribution candidate: {contribution['directory']}\n"
+                f"Open an issue: {contribution['issue_url']}\n"
+                f"Or propose the replacement catalogue: {contribution['pr_url']}"
+            )
     return result
 
 
@@ -343,6 +375,8 @@ def _status_run(args: argparse.Namespace) -> object:
             f"{units['running']} running\n"
             f"Reproduction: {result['reproduction']['classification']}"
         )
+        for contribution in result.get("contributions", []):
+            print(f"Contribution candidate: {contribution}")
     return result
 
 
@@ -408,15 +442,18 @@ def parser() -> argparse.ArgumentParser:
     target = commands.add_parser("target").add_subparsers(dest="action", required=True)
     inspect = target.add_parser("inspect")
     inspect.add_argument("target")
+    inspect.add_argument("--version")
     build_target = target.add_parser("build")
     build_target.add_argument("target")
     build_target.add_argument("image")
+    build_target.add_argument("--version")
     build_target.add_argument("--source")
     build_target.add_argument("--build-arg", action="append", default=[])
     run_target = target.add_parser("run")
     run_target.add_argument("target")
     run_target.add_argument("image")
     run_target.add_argument("workload")
+    run_target.add_argument("--version")
     run_target.add_argument(
         "--variant",
         choices=("decomposition", "generated", "nasa-power", "era5"),

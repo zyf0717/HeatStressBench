@@ -11,8 +11,10 @@ from hashlib import sha256
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
+from heatstressbench.app.targets.versions import resolve_version
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import (
+    canonical_json,
     file_inventory,
     read_object,
     safe_relative,
@@ -93,8 +95,10 @@ def upstream_identity(recipe: dict[str, object]) -> dict[str, str]:
     return result
 
 
-def check(target_id: str) -> dict[str, object]:
-    recipe, path, digest = load("targets", target_id)
+def check(target_id: str, version: str | None = None) -> dict[str, object]:
+    resolved = resolve_version(target_id, version)
+    recipe = resolved.recipe
+    _, path, _ = load("targets", target_id)
     root = path.parent
     runtime_path = root / "environment" / "runtime.json"
     required = [root / "adapters", root / "environment"]
@@ -113,7 +117,10 @@ def check(target_id: str) -> dict[str, object]:
     )
     if not immutable or not isinstance(acquisition.get("url"), str):
         raise TargetError(f"target upstream identity is not immutable: {target_id}")
-    if acquisition.get("mode") == "r-cran-exact-version-verify-source":
+    if (
+        acquisition.get("mode") == "r-cran-exact-version-verify-source"
+        and resolved.support == "tested"
+    ):
         source_sha256 = acquisition.get("source_sha256")
         if not isinstance(source_sha256, str) or SHA256.fullmatch(source_sha256) is None:
             raise TargetError(f"target source digest is invalid: {target_id}")
@@ -129,9 +136,19 @@ def check(target_id: str) -> dict[str, object]:
     return {
         "files": file_inventory(root),
         "recipe": recipe,
-        "recipe_sha256": digest,
+        "recipe_sha256": sha256(canonical_json(recipe)).hexdigest(),
         "target": recipe_id,
         "upstream": upstream_identity(recipe),
+        "version": {
+            "catalogue_path": f"targets/{target_id}/versions.yaml",
+            "catalogue_sha256": resolved.catalogue_sha256,
+            "entry_sha256": resolved.entry_sha256,
+            "adapter_profile": resolved.adapter_profile,
+            "requested": resolved.requested,
+            "resolved": resolved.resolved,
+            "support": resolved.support,
+            "tested": resolved.tested,
+        },
         "warnings": warnings,
     }
 
@@ -190,11 +207,12 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> tuple[str,
 def prepare(
     target_id: str,
     *,
+    version: str | None = None,
     source: Path | None,
     image: str,
     build_args: list[str],
 ) -> dict[str, object]:
-    checked = check(target_id)
+    checked = check(target_id, version)
     recipe = checked["recipe"]
     assert isinstance(recipe, dict)
     recipe_id = str(checked["target"])

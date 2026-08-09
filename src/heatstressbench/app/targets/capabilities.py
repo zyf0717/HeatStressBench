@@ -55,6 +55,12 @@ _REALISTIC_CONTROLS = {
         "wind_measurement_height_m",
         "wind_speed_10m_m_s",
     },
+    "meteor": {
+        "air_temperature_c",
+        "dew_point_c",
+        "solar_radiation_w_m2",
+        "wind_speed_10m_m_s",
+    },
     "pywbgt": {
         "air_temperature_c",
         "dew_point_c",
@@ -105,6 +111,14 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "radiation_partition": "target-derived",
         "workers": "1",
     },
+    "meteor": {
+        "direct_fraction": "0.8-fixed",
+        "humidity_mapping": "meteor-svp-ratio-v1",
+        "pressure_hpa": "1010-fixed",
+        "solar_geometry": "calendar-date-latitude-1200-utc",
+        "surface_albedo": "0.4-fixed",
+        "workers": "1",
+    },
     "pywbgt": {
         "radiation_partition": "target-derived",
         "timestamp": {
@@ -127,6 +141,7 @@ _MAPPING_REVISIONS = {
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
         "heatstress-jl": "heatstress-jl-v0.3.2-nasa-power-wind-height-v1",
         "liljegren-c": "liljegren-c-nasa-power-native-v2",
+        "meteor": "meteor-nasa-power-native-v1",
         "pywbgt": "pywbgt-nasa-power-native-v2",
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
@@ -135,6 +150,7 @@ _MAPPING_REVISIONS = {
         "heatstress-r": "heatstress-r-era5-land-native-v1",
         "heatstress-jl": "heatstress-jl-v0.3.2-era5-land-wind-height-v1",
         "liljegren-c": "liljegren-c-era5-land-native-v1",
+        "meteor": "meteor-era5-land-native-v1",
         "pywbgt": "pywbgt-era5-land-native-v1",
         "thermofeel": "thermofeel-era5-land-native-v1",
     },
@@ -144,6 +160,7 @@ _DECOMPOSITION_DIRECT = {
     "heatstress-r": {"kind": "row-varying"},
     "heatstress-jl": {"kind": "derived", "policy": "liljegren-clearness"},
     "liljegren-c": {"kind": "derived", "policy": "calc_solar_parameters"},
+    "meteor": {"kind": "fixed", "value": "0.8"},
     "pywbgt": {"kind": "derived", "policy": "pywbgt-clearness"},
     "thermofeel": {
         "kind": "row-varying-transformed",
@@ -249,7 +266,7 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
     return record
 
 
-def _realistic(variant: str, target: str) -> dict[str, object]:
+def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
     source = (
         {"snapshot_id": "hsb-wbgt-nasa-power-2025-v1"}
         if variant == "nasa-power"
@@ -271,11 +288,12 @@ def _realistic(variant: str, target: str) -> dict[str, object]:
         "operation_id": _OPERATION,
         "source": source,
         "target_id": target,
+        "target_version": version,
     }
 
 
 def _generated(
-    target: str, capability: dict[str, Any], capability_digest: str
+    target: str, version: str, capability: dict[str, Any], capability_digest: str
 ) -> dict[str, object]:
     return {
         "capability": {
@@ -288,17 +306,18 @@ def _generated(
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-input-v1"},
         "target_id": target,
+        "target_version": version,
     }
 
 
-def _decomposition(target: str) -> dict[str, object]:
+def _decomposition(target: str, version: str) -> dict[str, object]:
     return {
         "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v1",
         "controls": {
             "direct_fraction": _DECOMPOSITION_DIRECT[target],
             "pressure_hpa": (
                 {"kind": "fixed", "value": "1010"}
-                if target == "heatstress"
+                if target in {"heatstress", "meteor"}
                 else {"kind": "row-varying"}
             ),
             "timestamp_policy": "utc-hour",
@@ -307,16 +326,22 @@ def _decomposition(target: str) -> dict[str, object]:
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "target_id": target,
+        "target_version": version,
     }
 
 
-def resolve_target_configuration(target: str, variant: str) -> ResolvedTargetConfiguration:
+def resolve_target_configuration(
+    target: str, variant: str, version: str | None = None
+) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
 
     _, recipe_path, _ = load("targets", target)
     capability_path = Path(recipe_path).parent / "capabilities.json"
     capability = read_object(capability_path)
     capability_digest = sha256_file(capability_path)
+    from heatstressbench.app.targets.versions import default_version
+
+    resolved_version = version or default_version(target)
     if (
         capability.get("target_id") != target
         or capability.get("operation_id") != _OPERATION
@@ -324,11 +349,11 @@ def resolve_target_configuration(target: str, variant: str) -> ResolvedTargetCon
     ):
         raise TargetError(f"target capability is invalid: {target}")
     if variant == "generated":
-        value = _generated(target, capability, capability_digest)
+        value = _generated(target, resolved_version, capability, capability_digest)
     elif variant == "decomposition":
-        value = _decomposition(target)
+        value = _decomposition(target, resolved_version)
     elif variant in {"nasa-power", "era5"}:
-        value = _realistic(variant, target)
+        value = _realistic(variant, target, resolved_version)
     else:
         raise TargetError(f"target configuration is unavailable: {target}/{variant}")
     content = canonical_json(value)

@@ -35,6 +35,7 @@ from heatstressbench.app.targets.capabilities import (
     resolve_target_configuration,
 )
 from heatstressbench.app.targets.service import check as check_target
+from heatstressbench.app.targets.versions import default_version
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import ExecutionError, RecordError, RunError
 from heatstressbench.framework.execution import (
@@ -165,10 +166,16 @@ def _configured_targets(
     records: dict[str, dict[str, object]] = {}
     configurations: dict[str, ResolvedTargetConfiguration] = {}
     for target in target_order:
-        checked = check_target(target)
+        image_version = images[target].get("target_version", default_version(target))
+        if not isinstance(image_version, str) or not image_version:
+            raise RunError(f"run target version is unavailable: {target}")
+        checked = check_target(target, image_version)
+        image_record = dict(images[target])
+        image_record.setdefault("target_version", image_version)
+        image_record.setdefault("version_resolution", checked["version"])
         recipe = checked["recipe"]
         assert isinstance(recipe, dict)
-        configuration = resolve_target_configuration(target, configuration_variant)
+        configuration = resolve_target_configuration(target, configuration_variant, image_version)
         configurations[target] = configuration
         records[target] = {
             "configuration": {
@@ -177,18 +184,25 @@ def _configured_targets(
                 "path": f"targets/{target}.json",
                 "sha256": configuration.sha256,
             },
-            "image": images[target],
+            "image": image_record,
             "display_name": recipe.get("display_name", target),
             "adapter_build_sha256": sha256_bytes(canonical_json(checked["files"])),
             "redistribution": recipe.get("license"),
             "recipe_sha256": checked["recipe_sha256"],
             "upstream": checked["upstream"],
+            "version": image_record["version_resolution"],
         }
         if expected is not None:
             recorded = expected.get(target)
             if not isinstance(recorded, dict):
                 raise RunError(f"resolved rerun target is unavailable: {target}")
-            for field in ("adapter_build_sha256", "image", "recipe_sha256", "upstream"):
+            for field in (
+                "adapter_build_sha256",
+                "image",
+                "recipe_sha256",
+                "upstream",
+                "version",
+            ):
                 if records[target][field] != recorded.get(field):
                     raise RunError(f"resolved rerun target identity differs: {target}/{field}")
             recorded_configuration = recorded.get("configuration")

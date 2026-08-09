@@ -19,7 +19,7 @@ RUN Rscript \
     -e 'downloaded <- FALSE' \
     -e 'for (url in urls) { if (downloaded) break; downloaded <- isTRUE(suppressWarnings(tryCatch(utils::download.file(url, source_path, mode="wb", quiet=TRUE) == 0L, error=function(error) FALSE))) }' \
     -e 'if (!downloaded) stop(sprintf("%s %s is unavailable from CRAN current and archive sources", package, target))' \
-    && echo "${TARGET_SOURCE_SHA256}  /tmp/target.tar.gz" | sha256sum --check --strict - \
+    && if [ -n "${TARGET_SOURCE_SHA256}" ]; then echo "${TARGET_SOURCE_SHA256}  /tmp/target.tar.gz" | sha256sum --check --strict -; fi \
     && Rscript \
     -e "package <- '${TARGET_PACKAGE}'" \
     -e "target <- '${TARGET_VERSION}'" \

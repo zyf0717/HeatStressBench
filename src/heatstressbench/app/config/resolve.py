@@ -22,7 +22,10 @@ from heatstressbench.app.config.model import (
 from heatstressbench.app.config.yaml import LoadedYaml
 from heatstressbench.app.datasets.csv import CsvInputError, CsvValidation, validate_csv
 from heatstressbench.app.datasets.registry import provider_ids
-from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
+from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError, Severity
+from heatstressbench.app.targets.registry import target_ids
+from heatstressbench.app.targets.versions import default_version, resolve_version
+from heatstressbench.errors import TargetError
 
 _TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
 _DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
@@ -43,14 +46,6 @@ _EXTRA_MODULES = {
     "analysis": ("numpy", "pandas", "pyarrow", "tabulate"),
     "era5": ("ecmwf.datastores", "netCDF4", "numpy", "pyarrow"),
 }
-_DEFAULT_TARGET_ORDER = (
-    "heatstress",
-    "heatstress-r",
-    "heatstress-jl",
-    "liljegren-c",
-    "thermofeel",
-    "pywbgt",
-)
 
 
 def _diagnostic(
@@ -62,11 +57,12 @@ def _diagnostic(
     detail: str | None = None,
     hint: str | None = None,
     target: str | None = None,
+    severity: Severity = "error",
 ) -> Diagnostic:
     line, column = loaded.marks.get(field, (None, None))
     return Diagnostic(
         code,
-        "error",
+        severity,
         summary,
         detail=detail,
         path=str(loaded.path),
@@ -161,7 +157,7 @@ def _auto_integer(
 
 
 def _target_catalog() -> dict[str, dict[str, Any]]:
-    return {target_id: load("targets", target_id)[0] for target_id in ids("targets")}
+    return {target_id: load("targets", target_id)[0] for target_id in target_ids()}
 
 
 def _preset_catalog() -> dict[str, str]:
@@ -191,19 +187,6 @@ def _target_supports(recipe: Mapping[str, Any], operations: tuple[str, ...]) -> 
     interface = recipe.get("public_interface")
     operation = interface.get("operation") if isinstance(interface, Mapping) else None
     return ("wbgt",) if operation in operations else ()
-
-
-def _target_version(recipe: Mapping[str, Any], *, concise: bool) -> str:
-    revision = recipe.get("revision")
-    if not isinstance(revision, Mapping):
-        return "unknown"
-    commit = revision.get("commit")
-    if isinstance(commit, str):
-        return commit[:7] if concise else commit
-    version = revision.get("version")
-    if isinstance(version, str):
-        return version
-    return "unknown"
 
 
 def _validate_source_files(
@@ -636,6 +619,12 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         )
 
     catalog = _target_catalog()
+    run_value = root.get("run")
+    requested_mode = (
+        str(run_value.get("mode"))
+        if isinstance(run_value, Mapping) and run_value.get("mode") in {"comparison", "performance"}
+        else "comparison"
+    )
     targets_raw = _required(loaded, root, "targets", "", diagnostics)
     resolved_targets: list[TargetConfig] = []
     seen_targets: set[str] = set()
@@ -696,19 +685,62 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             seen_targets.add(target_id)
             recipe = catalog[target_id]
             catalog_supports = _target_supports(recipe, metric_operations)
-            concise_version = _target_version(recipe, concise=True)
-            full_version = _target_version(recipe, concise=False)
-            valid_version = isinstance(version, str) and version in {concise_version, full_version}
-            if not valid_version:
+            resolved_version = None
+            if isinstance(version, str):
+                try:
+                    resolved_version = resolve_version(
+                        target_id,
+                        version,
+                        provider=provider,
+                        mode=requested_mode,
+                        preset=preset,
+                    )
+                except TargetError:
+                    resolved_version = None
+            if resolved_version is None:
                 diagnostics.append(
                     _diagnostic(
                         loaded,
                         "TARGET_VERSION",
-                        f"Target version differs for {target_id}",
+                        f"Target version is not resolvable for {target_id}",
                         field=f"{prefix}.version",
-                        detail=f"Requested: {version!r}; catalog: {concise_version!r}.",
-                        hint="Update the version explicitly after reviewing the target catalog.",
+                        detail=f"Requested: {version!r}; default: {default_version(target_id)!r}.",
+                        hint="Use a valid ecosystem package version or a listed source revision.",
                         target=target_id,
+                    )
+                )
+                resolved_selector = default_version(target_id)
+                resolved_version = resolve_version(
+                    target_id,
+                    resolved_selector,
+                    provider=provider,
+                    mode=requested_mode,
+                    preset=preset,
+                )
+            elif resolved_version.support != "tested":
+                code = (
+                    "TARGET_VERSION_UNTESTED"
+                    if resolved_version.support == "untested-version"
+                    else "TARGET_COMBINATION_UNTESTED"
+                )
+                summary = (
+                    f"Target version has not been tested: {target_id} {version}"
+                    if resolved_version.support == "untested-version"
+                    else f"Target version is untested for this run: {target_id} {version}"
+                )
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        code,
+                        summary,
+                        field=f"{prefix}.version",
+                        detail=(
+                            f"Dataset: {preset or provider}; mode: {requested_mode}. "
+                            "The run will attempt this exact version."
+                        ),
+                        hint="If the verified run succeeds, HeatStressBench will generate a catalogue contribution candidate.",
+                        target=target_id,
+                        severity="warning",
                     )
                 )
             if supports != list(catalog_supports):
@@ -741,9 +773,12 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                     target_id,
                     str(recipe.get("display_name", target_id)),
                     str(version),
-                    full_version,
+                    resolved_version.resolved,
                     catalog_supports,
                     enabled,
+                    resolved_version.support,
+                    resolved_version.catalogue_sha256,
+                    resolved_version.entry_sha256,
                 )
             )
     if resolved_targets and not any(target.enabled for target in resolved_targets):
@@ -906,9 +941,11 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                 rounds, warmups if warmups is not None else 1, performance_cycles, cpu
             )
 
-    if check_environment and not diagnostics:
+    errors = [item for item in diagnostics if item.severity == "error"]
+    if check_environment and not errors:
         _validate_environment(loaded, provider, pairwise, source_path, diagnostics)
-    if diagnostics:
+    errors = [item for item in diagnostics if item.severity == "error"]
+    if errors:
         raise DiagnosticError(diagnostics)
     return ResolvedConfig(
         1,
@@ -933,6 +970,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         SchedulerConfig(workers, materializers, verification_workers),
         pairwise,
         performance,
+        tuple(item for item in diagnostics if item.severity == "warning"),
     )
 
 
@@ -940,13 +978,12 @@ def template_yaml() -> str:
     catalog = _target_catalog()
     metric_operations = _metric_operations()
     target_lines = []
-    target_order = (*_DEFAULT_TARGET_ORDER, *sorted(set(catalog) - set(_DEFAULT_TARGET_ORDER)))
-    for target_id in target_order:
+    for target_id in catalog:
         supports = ", ".join(_target_supports(catalog[target_id], metric_operations))
         target_lines.extend(
             (
                 f"  - id: {target_id}",
-                f"    version: {_target_version(catalog[target_id], concise=True)}",
+                f"    version: {default_version(target_id)}",
                 f"    supports: [{supports}]",
                 "    enabled: true",
             )

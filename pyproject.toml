@@ -66,6 +66,3 @@ known-first-party = ["heatstressbench"]
 
 [tool.ruff.format]
 line-ending = "lf"
-
-[tool.uv]
-cache-dir = ".hsb/cache/uv"

@@ -31,7 +31,7 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     assert summary.omitted_cases == 578
     assert (
         summary.manifest_sha256
-        == "080af1792b0a7e526d514e7f4ef9d1da7c2036353fd9a08b3317d8188b4f4a43"
+        == "f7abefc8bcb3ee86cbab153e9bfaf4cbb85f186a4ad17d00eb5c5e61fa2f1eda"
     )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v2"
     assert summary.recipe_id == "decomposition-sweep-v2"
@@ -39,7 +39,7 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     manifest = json.loads((root / MANIFEST_FILENAME).read_text())
     assert manifest["artifacts"] == {
         "design-cases.csv": "a038e12d1aa4590689bbca53a1286711998438639ee35c224988bcab6efd66a8",
-        "design.json": "dfc4d2b5548730759a2ab3af966dd29eadb509816a91f9a6edbaf25fc02581dc",
+        "design.json": "7ab9f232ea92cac1129669fe57ec2b02da0729e9882d05f3fb9fc6ce547295ba",
         "row-digests.csv": "aebfb5a08d0756f39e14020cb9678d36b5ada391f52211713b297a75707e64b4",
         "workload.csv": "8acce04551960279b5f11fca416747d046e8c3ceeaff94df73b3e4c8bd8e07fb",
     }
@@ -56,7 +56,7 @@ def test_decomposition_v1_known_answer_remains_verifiable(tmp_path: Path) -> Non
     )
     assert (
         summary.manifest_sha256
-        == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+        == "29400603a953ebf1fb85427fd431303d65d5bbb0a93e5b7bb5676bfb8d247bf5"
     )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v1"
     assert verify_decomposition_bundle(root) == summary

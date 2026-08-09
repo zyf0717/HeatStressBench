@@ -1,8 +1,22 @@
 # Targets
 
-The initial release packages six pinned WBGT targets: HeatStress, HeatStressR,
-HeatStress.jl, Liljegren C, thermofeel, and pywbgt. `hsb init` writes their
-explicit versions so a saved config cannot silently follow catalog updates.
+The initial release packages seven WBGT targets: HeatStress, HeatStressR,
+HeatStress.jl, Liljegren C, thermofeel, pywbgt, and the CRAN package meteor.
+`hsb init` writes explicit default versions so a saved config cannot silently
+follow catalogue updates.
+
+Each target owns a `versions.yaml` replacement catalogue. An entry identifies an
+exact upstream version or revision, its adapter contract, and the provider/mode/
+preset combinations tested in this repository. Exact package versions absent
+from the catalogue are warning-only and run optimistically. Source-revision
+targets still require a listed immutable revision because a short user selector
+cannot safely identify arbitrary source bytes.
+
+A successfully verified unlisted package version produces
+`contribution/targets/<target>/versions.yaml`, `evidence.json`, and `issue.md` in
+the run. The replacement is based on the exact catalogue digest resolved before
+execution and does not edit the installed or source catalogue. The CLI supplies
+an issue URL and a pull-request editor URL; submitting either is sufficient.
 
 Each target recipe records upstream identity, acquisition policy, licensing and
 redistribution constraints, adapter/build inputs, and supported WBGT operation.

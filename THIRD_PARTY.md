@@ -7,8 +7,8 @@ executed assets. Applicable license texts are under `LICENSES/`.
 The packaged catalog contains acquisition metadata, independently authored
 adapters, informational runtime records, Docker recipes, and notices for
 HeatStress 1.0.8.1, HeatStressR 2.2.1, HeatStress.jl 0.3.2, Liljegren C 1.1,
-thermofeel 2.3.0, and pywbgt 3.0.7. It contains no evaluated target source,
-wheel, binary, or image.
+thermofeel 2.3.0, pywbgt 3.0.7, and meteor 0.4-5/0.4-4. It contains no evaluated
+target source, wheel, binary, or image.
 
 Liljegren-derived targets retain the required UChicago Argonne acknowledgment
 in their packaged notices. Catalog licensing metadata is descriptive and does

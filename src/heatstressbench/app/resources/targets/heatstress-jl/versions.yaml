@@ -1,0 +1,11 @@
+schema_version: 1
+default: 0.3.2
+versions:
+  0.3.2:
+    revision:
+      version: 0.3.2
+    adapter_profile: heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v1
+    tested:
+      providers: [generated, csv, nasa-power, era5]
+      modes: [comparison, performance]
+      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]

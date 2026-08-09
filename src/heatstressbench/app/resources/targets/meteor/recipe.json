@@ -1,0 +1,37 @@
+{
+  "acquisition": {
+    "mode": "r-cran-exact-version-verify-source",
+    "package": "meteor",
+    "repositories": ["https://cloud.r-project.org"],
+    "retention": "local-work-only",
+    "url": "https://cran.r-project.org/package=meteor"
+  },
+  "citations": [
+    {
+      "title": "meteor",
+      "url": "https://cran.r-project.org/package=meteor"
+    }
+  ],
+  "display_name": "meteor",
+  "format_version": 1,
+  "id": "meteor",
+  "license": {
+    "concluded": "GPL-3.0-only",
+    "declared": "GPL-3",
+    "redistribute_image": false
+  },
+  "order": 7,
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbols": ["WBGT", "Tg", "Tnwb"],
+    "url": "https://cran.r-project.org/web/packages/meteor/meteor.pdf"
+  },
+  "repository": {
+    "canonical": false,
+    "url": "https://cran.r-project.org/package=meteor"
+  },
+  "runtime": {
+    "compatibility": "R with Rcpp",
+    "resolution": "runtime-resolved"
+  }
+}

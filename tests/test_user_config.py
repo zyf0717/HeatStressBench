@@ -46,6 +46,7 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
         "liljegren-c",
         "thermofeel",
         "pywbgt",
+        "meteor",
     ]
     assert all(
         value > 0
@@ -88,7 +89,7 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     result = json.loads(capsys.readouterr().out)
     assert result["valid"] is True
     assert result["operation"] == "liljegren-outdoor-wbgt-v1"
-    assert result["run"]["workers"] == 6
+    assert result["run"]["workers"] == 7
     assert [target["id"] for target in result["targets"]] == [
         "heatstress",
         "heatstress-r",
@@ -96,6 +97,7 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
         "liljegren-c",
         "thermofeel",
         "pywbgt",
+        "meteor",
     ]
 
 
@@ -146,14 +148,36 @@ def test_unknown_target_and_wrong_version_are_actionable(tmp_path: Path) -> None
     )
     assert diagnostic.hint == "Did you mean `heatstress`?"
 
-    wrong = template_yaml().replace("version: 0.3.2", "version: 9.9.9")
-    diagnostic = next(
-        item
-        for item in _diagnostics(_write_config(tmp_path / "wrong.yaml", wrong))
-        if item.code == "TARGET_VERSION"
+    untested = template_yaml().replace("version: 0.3.2", "version: 9.9.9")
+    resolved = resolve_config(
+        load_yaml(_write_config(tmp_path / "untested.yaml", untested)),
+        check_environment=False,
     )
+    diagnostic = next(item for item in resolved.warnings if item.code == "TARGET_VERSION_UNTESTED")
     assert diagnostic.target == "heatstress-jl"
-    assert "Requested" in (diagnostic.detail or "")
+    assert "attempt" in (diagnostic.detail or "")
+
+
+def test_validate_json_warns_and_accepts_unlisted_package_version(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    content = template_yaml().replace("version: 0.4-5", "version: 0.4-6")
+    path = _write_config(tmp_path / "untested.yaml", content)
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+
+    assert main(["validate", str(path), "--json"]) == 0
+
+    result = json.loads(capsys.readouterr().out)
+    warning = next(
+        item for item in result["diagnostics"] if item["code"] == "TARGET_VERSION_UNTESTED"
+    )
+    assert warning["severity"] == "warning"
+    assert warning["target"] == "meteor"
+    meteor = next(target for target in result["targets"] if target["id"] == "meteor")
+    assert meteor["requested_version"] == "0.4-6"
+    assert meteor["version_support"] == "untested-version"
 
 
 def test_mode_incompatible_fields_are_rejected(tmp_path: Path) -> None:
@@ -219,10 +243,14 @@ def test_era5_credentials_are_checked_before_acquisition(tmp_path: Path, monkeyp
 def test_missing_input_and_invalid_output_root_are_rejected(tmp_path: Path) -> None:
     output = tmp_path / "not-a-directory"
     output.write_text("owned", encoding="ascii")
-    content = template_yaml().replace(
-        "dataset:\n  preset: generator-n",
-        "dataset:\n  provider: csv\n  path: missing.csv",
-    ).replace("output_root: .hsb/runs", "output_root: not-a-directory")
+    content = (
+        template_yaml()
+        .replace(
+            "dataset:\n  preset: generator-n",
+            "dataset:\n  provider: csv\n  path: missing.csv",
+        )
+        .replace("output_root: .hsb/runs", "output_root: not-a-directory")
+    )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert {item.code for item in diagnostics} >= {"DATASET_SOURCE_MISSING", "CONFIG_SCHEMA"}
 

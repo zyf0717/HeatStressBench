@@ -63,6 +63,7 @@ def write_bundle_manifest(
             directory: _inventory(root, directory)
             for directory in (
                 "analysis",
+                "contribution",
                 "dataset",
                 "diagnostics",
                 "logs",

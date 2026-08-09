@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import pytest
+import yaml
+
+from heatstressbench.app.catalog import ids
+from heatstressbench.app.targets.versions import (
+    default_version,
+    listed_versions,
+    resolve_version,
+)
+from heatstressbench.errors import TargetError
+
+
+def test_every_target_has_a_valid_version_catalogue() -> None:
+    for target in ids("targets"):
+        resolved = resolve_version(target)
+        assert resolved.requested == default_version(target)
+        assert resolved.requested in listed_versions(target)
+        assert resolved.support == "tested"
+        assert resolved.entry_sha256 is not None
+        assert resolved.adapter_profile
+        assert resolved.catalogue_path.is_file()
+
+
+def test_meteor_catalogues_two_exact_cran_sources() -> None:
+    expected = {
+        "0.4-5": "91a38df68443d6b76adbc5b994c52926c0a5e61aea820589b1a0bd9149748fcd",
+        "0.4-4": "07edcf7030abf148fd71c54871319a711564ff8266955302891cbd19f649a13f",
+    }
+    assert listed_versions("meteor") == tuple(expected)
+    for version, digest in expected.items():
+        resolved = resolve_version("meteor", version)
+        assert resolved.recipe["revision"] == {"version": version}
+        assert resolved.recipe["acquisition"]["source_sha256"] == digest
+        assert resolved.adapter_profile == "meteor-wbgt-v1"
+
+
+def test_unlisted_package_version_is_optimistically_resolved() -> None:
+    resolved = resolve_version("meteor", "0.4-6", provider="csv", mode="comparison", preset=None)
+    assert resolved.support == "untested-version"
+    assert resolved.entry_sha256 is None
+    assert resolved.recipe["revision"] == {"version": "0.4-6"}
+    assert "source_sha256" not in resolved.recipe["acquisition"]
+    assert resolved.adapter_profile == "meteor-wbgt-v1"
+
+
+def test_listed_version_with_new_combination_warns_without_losing_identity() -> None:
+    resolved = resolve_version("meteor", "0.4-5", provider="netcdf", mode="comparison")
+    assert resolved.support == "untested-combination"
+    assert resolved.entry_sha256 is not None
+    assert resolved.recipe["acquisition"]["source_sha256"]
+
+
+@pytest.mark.parametrize("version", ["latest", "../0.4-5", "0.4-5'", ""])
+def test_invalid_package_version_is_not_resolvable(version: str) -> None:
+    with pytest.raises(TargetError, match="not resolvable"):
+        resolve_version("meteor", version)
+
+
+def test_source_revision_target_does_not_accept_unlisted_selector() -> None:
+    with pytest.raises(TargetError, match="not resolvable"):
+        resolve_version("heatstress", "f00baa7")
+
+
+def test_catalogues_are_safe_plain_yaml() -> None:
+    for target in ids("targets"):
+        resolved = resolve_version(target)
+        value = yaml.safe_load(resolved.catalogue_path.read_bytes())
+        assert set(value) == {"schema_version", "default", "versions"}

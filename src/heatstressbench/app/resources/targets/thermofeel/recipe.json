@@ -24,6 +24,7 @@
     "redistribute_image": false,
     "redistribute_source": true
   },
+  "order": 5,
   "provenance": {
     "canonical_repository": "https://github.com/ecmwf/thermofeel",
     "publisher": "European Centre for Medium-Range Weather Forecasts (ECMWF)",
@@ -38,9 +39,6 @@
     "canonical": true,
     "owner": "ecmwf",
     "url": "https://github.com/ecmwf/thermofeel"
-  },
-  "revision": {
-    "version": "2.3.0"
   },
   "runtime": {
     "abi": "python>=3.10",
