@@ -226,7 +226,7 @@ def _expected_profile() -> dict[str, object]:
 
 
 def load_source_profile(path: Path) -> Era5Profile:
-    """Load the recorded pilot profile as closed canonical JSON."""
+    """Load the recorded pilot profile while allowing manifest extensions."""
 
     try:
         content = path.read_bytes()
@@ -236,7 +236,8 @@ def load_source_profile(path: Path) -> Era5Profile:
     canonical_content = canonical_json_bytes(record) if isinstance(record, dict) else b""
     if not isinstance(record, dict) or content.replace(b"\r\n", b"\n") != canonical_content:
         raise BundleError("ERA5 source profile must be canonical ASCII JSON")
-    if record != _expected_profile():
+    expected = _expected_profile()
+    if any(record.get(key) != value for key, value in expected.items()):
         raise BundleError("ERA5 source profile differs from the recorded pilot")
     return Era5Profile(path.resolve(), record, sha256_hex(canonical_content))
 
@@ -296,8 +297,6 @@ def request_record(profile: Era5Profile) -> dict[str, object]:
             for item in era5_requests(profile)
         ],
     }
-
-
 
 
 def acquire_era5(
@@ -588,8 +587,6 @@ def _source_revision() -> str:
 
 def _artifact(path: Path, role: str) -> dict[str, str]:
     return {"path": path.name, "role": role, "sha256": sha256_file(path)}
-
-
 
 
 def build_era5_bundle(

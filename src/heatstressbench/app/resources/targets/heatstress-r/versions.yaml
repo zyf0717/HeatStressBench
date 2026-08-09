@@ -1,0 +1,13 @@
+schema_version: 1
+default: 2.2.1
+versions:
+  2.2.1:
+    revision:
+      version: 2.2.1
+    acquisition:
+      source_sha256: a02f4cfe28f194a3a09dce45da43fd591661f0cd9719d42a4647a813003f34a5
+    adapter_profile: heatstress-r-wbgt-legacy-common-v1
+    tested:
+      providers: [generated, csv, nasa-power, era5]
+      modes: [comparison, performance]
+      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]

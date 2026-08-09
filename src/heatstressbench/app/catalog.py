@@ -6,8 +6,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from heatstressbench.app.manifests import load_manifest, require_fields
 from heatstressbench.errors import RecordError
-from heatstressbench.framework.records import read_object, safe_relative, sha256_file
+from heatstressbench.framework.records import safe_relative, sha256_file
 
 _ROOT = files("heatstressbench.app.resources")
 
@@ -18,17 +19,12 @@ def _resource(relative: str) -> Path:
 
 
 def index() -> dict[str, object]:
-    value = read_object(_resource("index.json"))
-    if value.get("format_version") != 1 or set(value) != {
-        "configurations",
-        "format_version",
-        "profiles",
-        "runs",
-        "targets",
-        "wbgt",
-    }:
-        raise RecordError("packaged resource index is invalid")
-    for group in ("configurations", "profiles", "runs", "targets", "wbgt"):
+    value = load_manifest(
+        _resource("index.json"),
+        required={"format_version": int},
+        label="resource index",
+    )
+    for group in ("metrics", "presets", "targets"):
         entries = value[group]
         if not isinstance(entries, dict) or not entries:
             raise RecordError(f"packaged {group} index is invalid")
@@ -65,10 +61,10 @@ def load(group: str, reference: str) -> tuple[dict[str, Any], Path, str]:
     else:
         path = packaged_path(group, reference)
         source = reference
-    value = read_object(path)
-    supported_versions = {1, 2} if group == "configurations" else {1}
-    if value.get("format_version") not in supported_versions:
-        raise RecordError(f"definition format is unsupported: {source}")
+    value = load_manifest(path)
+    # Definition handlers own their required fields. The catalog deliberately
+    # does not gate execution on a closed set of format revisions.
+    require_fields(value, {"format_version": int}, label=f"definition {source}")
     return value, path, sha256_file(path)
 
 

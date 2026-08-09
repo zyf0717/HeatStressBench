@@ -1,0 +1,16 @@
+schema_version: 1
+default: cd672a8
+versions:
+  cd672a8:
+    revision:
+      version: "1.1"
+      commit: cd672a886880b67f3f27bdbf75038d8f7ff0bac2
+      source_tree: 3f4bcd0a7f2b9e458b3fa4b299d9909644fdb599
+      path: src/wbgt.c.original
+      git_blob: 7bc6e6ddd76a538d6454b27e9b252667846e6c9b
+      file_sha256: 1bd6bd3a8365225dc9f872e8674c5f76b6fcd62a6edda08df087010e44617d90
+    adapter_profile: liljegren-c-wbgt-native-v1
+    tested:
+      providers: [generated, csv, nasa-power, era5]
+      modes: [comparison, performance]
+      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]

@@ -8,6 +8,7 @@ import hashlib
 import importlib.metadata
 import json
 import math
+import os
 import re
 import sys
 from datetime import datetime
@@ -177,6 +178,9 @@ def main(arguments: list[str]) -> None:
         fail("cycles must be a positive integer")
     if not output_dir.is_dir() or not config_path.is_file():
         fail("output directory or run configuration is missing")
+    image_id = os.environ.get("HSB_IMAGE_ID", "")
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None:
+        fail("image identity differs")
     config_content = config_path.read_bytes()
     try:
         config = json.loads(config_content)
@@ -218,10 +222,11 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "thermofeel-wbgt-liljegren-v1",
+        "adapter_revision": "thermofeel-wbgt-liljegren-v2",
         "cycles": cycles,
         "earthkit_meteo_version": earthkit_meteo_version,
         "format_version": 1,
+        "image_id": image_id,
         "operation_id": "liljegren-outdoor-wbgt-v1",
         "result_rows": len(row_ids) * cycles,
         "results_sha256": hashlib.sha256(results_content).hexdigest(),

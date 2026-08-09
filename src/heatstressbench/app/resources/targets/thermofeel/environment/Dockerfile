@@ -14,8 +14,8 @@ RUN python -m venv /opt/venv \
     && rm -rf /root/.cache \
     && chmod -R a-w /opt/venv
 
-COPY adapter.py /opt/adapter.py
-RUN chmod 0555 /opt/adapter.py \
+COPY adapter.py adapter-realistic.py adapter-era5.py adapter-dispatch.sh /opt/
+RUN chmod 0555 /opt/adapter.py /opt/adapter-realistic.py /opt/adapter-era5.py /opt/adapter-dispatch.sh \
     && chmod a-w /opt
 
 ENV HOME=/tmp
@@ -25,5 +25,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV OPENBLAS_NUM_THREADS=1
 ENV OMP_NUM_THREADS=1
 ENV MKL_NUM_THREADS=1
+ENV HSB_ADAPTER_RUNTIME=python
+ENV HSB_ADAPTER_SUFFIX=py
 USER 65532:65532
-ENTRYPOINT ["/opt/venv/bin/python", "/opt/adapter.py"]
+ENTRYPOINT ["/opt/adapter-dispatch.sh"]

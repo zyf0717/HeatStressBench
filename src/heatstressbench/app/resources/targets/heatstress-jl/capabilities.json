@@ -61,6 +61,7 @@
       "value": "1"
     }
   },
+  "execution": {"component_probe": "julia", "projection": "julia"},
   "format_version": 1,
   "input": {
     "batching": "row-aligned vector batch",

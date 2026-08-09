@@ -11,8 +11,10 @@ input_path <- args[[1L]]
 output_dir <- args[[2L]]
 cycles <- suppressWarnings(as.integer(args[[3L]]))
 config_path <- args[[4L]]
+image_id <- Sys.getenv("HSB_IMAGE_ID")
 if (is.na(cycles) || cycles <= 0L) fail("cycles must be a positive integer")
 if (!dir.exists(output_dir)) fail("output directory does not exist")
+if (!grepl("^sha256:[0-9a-f]{64}$", image_id)) fail("image identity differs")
 config_digest <- strsplit(
   system2("sha256sum", config_path, stdout = TRUE),
   "[[:space:]]+"
@@ -107,8 +109,9 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    "{\"adapter_revision\":\"heatstress-r-wbgt-legacy-common-v1\",",
+    "{\"adapter_revision\":\"heatstress-r-wbgt-legacy-common-v2\",",
     "\"cycles\":%d,\"format_version\":1,",
+    "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",
     "\"result_rows\":%d,\"results_sha256\":\"%s\",",
     "\"run_configuration_sha256\":\"%s\",",
@@ -116,6 +119,7 @@ manifest <- sprintf(
     "\"target_id\":\"heatstress-r\",\"target_version\":\"%s\"}\n"
   ),
   cycles,
+  image_id,
   nrow(input) * cycles,
   digest,
   config_digest,

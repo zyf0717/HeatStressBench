@@ -19,8 +19,10 @@ end
 length(ARGS) == 4 || fail("expected INPUT OUTPUT_DIR CYCLES RUN_CONFIG")
 input_path, output_dir, cycles_text, config_path = ARGS
 cycles = tryparse(Int, cycles_text)
+image_id = get(ENV, "HSB_IMAGE_ID", "")
 cycles !== nothing && cycles > 0 || fail("cycles must be a positive integer")
 isdir(output_dir) || fail("output directory does not exist")
+occursin(r"^sha256:[0-9a-f]{64}$", image_id) || fail("image identity differs")
 config_content = read(config_path, String)
 occursin("\"format_version\":1", config_content) || fail("run configuration is malformed")
 occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_content) ||
@@ -99,9 +101,10 @@ digest = bytes2hex(sha256(read(results_path)))
 manifest_path = joinpath(output_dir, "result-manifest.json")
 open(manifest_path, "w") do stream
     print(stream,
-        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v1\",",
+        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v2\",",
         "\"cycles\":", cycles, ",",
         "\"format_version\":1,",
+        "\"image_id\":\"", image_id, "\",",
         "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",
         "\"result_rows\":", length(row_ids) * cycles, ",",
         "\"results_sha256\":\"", digest, "\",",

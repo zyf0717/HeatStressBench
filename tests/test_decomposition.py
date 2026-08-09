@@ -29,14 +29,17 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     assert summary.row_count == 8_217
     assert summary.case_count == 8_234
     assert summary.omitted_cases == 578
-    assert summary.manifest_sha256 == "080af1792b0a7e526d514e7f4ef9d1da7c2036353fd9a08b3317d8188b4f4a43"
+    assert (
+        summary.manifest_sha256
+        == "f7abefc8bcb3ee86cbab153e9bfaf4cbb85f186a4ad17d00eb5c5e61fa2f1eda"
+    )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v2"
     assert summary.recipe_id == "decomposition-sweep-v2"
     assert verify_decomposition_bundle(root) == summary
     manifest = json.loads((root / MANIFEST_FILENAME).read_text())
     assert manifest["artifacts"] == {
         "design-cases.csv": "a038e12d1aa4590689bbca53a1286711998438639ee35c224988bcab6efd66a8",
-        "design.json": "dfc4d2b5548730759a2ab3af966dd29eadb509816a91f9a6edbaf25fc02581dc",
+        "design.json": "7ab9f232ea92cac1129669fe57ec2b02da0729e9882d05f3fb9fc6ce547295ba",
         "row-digests.csv": "aebfb5a08d0756f39e14020cb9678d36b5ada391f52211713b297a75707e64b4",
         "workload.csv": "8acce04551960279b5f11fca416747d046e8c3ceeaff94df73b3e4c8bd8e07fb",
     }
@@ -51,7 +54,10 @@ def test_decomposition_v1_known_answer_remains_verifiable(tmp_path: Path) -> Non
         22_219,
         1_156,
     )
-    assert summary.manifest_sha256 == "2ec9dc18bc6b8f58c108705e2ddc071246bff5d5f6b3c2f94084eeb913b26fc1"
+    assert (
+        summary.manifest_sha256
+        == "29400603a953ebf1fb85427fd431303d65d5bbb0a93e5b7bb5676bfb8d247bf5"
+    )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v1"
     assert verify_decomposition_bundle(root) == summary
 
@@ -70,8 +76,7 @@ def test_decomposition_design_covers_levels_and_valid_source_rows(tmp_path: Path
     assert len({row["anchor_id"] for row in cases}) == 5
     assert all(row["outcome_scope"] and row["mechanism"] for row in cases)
     declared = {
-        (left, right, scope, mechanism)
-        for left, right, scope, mechanism in INTERACTION_REGISTRY
+        (left, right, scope, mechanism) for left, right, scope, mechanism in INTERACTION_REGISTRY
     }
     generated = {
         (row["factor_a"], row["factor_b"], row["outcome_scope"], row["mechanism"])
@@ -118,7 +123,7 @@ def test_decomposition_projection_applies_target_capabilities(tmp_path: Path) ->
         )
 
 
-def test_decomposition_uses_normal_campaign_bundle(tmp_path: Path) -> None:
+def test_decomposition_uses_single_shard_csv_run(tmp_path: Path) -> None:
     root = tmp_path / "bundle"
     generate_decomposition_bundle(root)
     profile, variant, bundle = wbgt_bundle(root)
@@ -129,7 +134,9 @@ def test_decomposition_uses_normal_campaign_bundle(tmp_path: Path) -> None:
         8_217,
     )
     assert set(bundle.artifacts) == {"data", "design", "design-cases", "row-digests"}
-    assert adapter_for_manifest(root / MANIFEST_FILENAME) is None
+    adapter = adapter_for_manifest(root / MANIFEST_FILENAME)
+    assert adapter is not None
+    assert adapter.result_format == "csv"
 
 
 def test_decomposition_verification_rejects_changed_artifact(tmp_path: Path) -> None:

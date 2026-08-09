@@ -10,7 +10,7 @@ class RecordError(HeatStressBenchError):
 
 
 class ExecutionError(HeatStressBenchError):
-    """An exploratory operation could not execute safely."""
+    """An isolated operation could not execute safely."""
 
 
 class DataError(HeatStressBenchError):
@@ -22,11 +22,7 @@ class TargetError(HeatStressBenchError):
 
 
 class RunError(HeatStressBenchError):
-    """A run definition, state, or output is invalid."""
-
-
-class CampaignError(HeatStressBenchError):
-    """A campaign definition, state, execution, or output is invalid."""
+    """A run definition, state, execution, or output is invalid."""
 
 
 class GenerationError(DataError):

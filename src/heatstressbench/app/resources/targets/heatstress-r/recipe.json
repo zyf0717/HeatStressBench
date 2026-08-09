@@ -1,18 +1,18 @@
 {
   "acquisition": {
-    "mode": "r-repositories-exact-version",
+    "mode": "r-cran-exact-version-verify-source",
     "package": "HeatStressR",
     "repositories": [
       "https://cloud.r-project.org",
       "https://zyf0717.r-universe.dev"
     ],
     "retention": "local-work-only",
-    "url": "https://zyf0717.r-universe.dev/HeatStressR"
+    "url": "https://cran.r-project.org/package=HeatStressR"
   },
   "citations": [
     {
       "title": "HeatStressR",
-      "url": "https://zyf0717.r-universe.dev/HeatStressR"
+      "url": "https://cran.r-project.org/package=HeatStressR"
     },
     {
       "doi": "10.1080/15459620802310770",
@@ -27,6 +27,7 @@
     "declared": "GPL-3",
     "redistribute_image": false
   },
+  "order": 2,
   "provenance": {
     "fork": true,
     "parent": "https://github.com/anacv/HeatStress",
@@ -35,24 +36,15 @@
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [
-      "https://zyf0717.r-universe.dev/HeatStressR/doc/manual.html#wbgt.Liljegren"
+      "https://cran.r-project.org/web/packages/HeatStressR/refman/HeatStressR.html#wbgt.Liljegren"
     ]
   },
   "repository": {
     "canonical": "https://github.com/zyf0717/HeatStressR",
     "owner": "Yifei Zheng"
   },
-  "revision": {
-    "version": "2.2.1"
-  },
   "runtime": {
     "compatibility": "r >=3.4.0",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-heatstress-r",
-    "era5": "era5-heatstress-r",
-    "generated": "generated-common",
-    "nasa-power": "nasa-power-heatstress-r"
   }
 }

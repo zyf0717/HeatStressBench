@@ -5,6 +5,7 @@ FROM ${BUILDER_IMAGE} AS build
 
 COPY target-source/wbgt.c.original /build/wbgt.c.original
 COPY adapter.c /build/adapter.c
+COPY adapter-realistic.c /build/adapter-realistic.c
 
 RUN gcc -x c -std=gnu89 -O2 -march=x86-64 -mtune=generic \
         -fno-fast-math -ffp-contract=off -fno-strict-aliasing \
@@ -17,7 +18,14 @@ RUN gcc -x c -std=gnu89 -O2 -march=x86-64 -mtune=generic \
         -c /build/adapter.c -o /build/adapter.o \
     && gcc /build/adapter.o /build/wbgt-target.o -lm \
         -o /build/liljegren-c-adapter \
-    && strip --strip-unneeded /build/liljegren-c-adapter
+    && gcc -std=c11 -O2 -march=x86-64 -mtune=generic \
+        -fno-fast-math -ffp-contract=off \
+        -Wall -Wextra -Werror \
+        -c /build/adapter-realistic.c -o /build/adapter-realistic.o \
+    && gcc /build/adapter-realistic.o /build/wbgt-target.o -lm \
+        -o /build/liljegren-c-realistic \
+    && strip --strip-unneeded /build/liljegren-c-adapter \
+    && strip --strip-unneeded /build/liljegren-c-realistic
 
 FROM ${RUNTIME_IMAGE}
 
@@ -28,12 +36,15 @@ LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 LABEL org.opencontainers.image.source-blob="${SOURCE_BLOB}"
 
 COPY --from=build /build/liljegren-c-adapter /opt/liljegren-c-adapter
-COPY adapter.sh /opt/adapter.sh
+COPY --from=build /build/liljegren-c-realistic /opt/liljegren-c-realistic
+COPY adapter.sh adapter-realistic.sh adapter-era5.sh adapter-dispatch.sh /opt/
 
-RUN chmod 0555 /opt/liljegren-c-adapter /opt/adapter.sh \
+RUN chmod 0555 /opt/liljegren-c-adapter /opt/liljegren-c-realistic /opt/adapter*.sh \
     && chmod a-w /opt
 
 ENV LANG=C.UTF-8
 ENV TZ=UTC
+ENV HSB_ADAPTER_RUNTIME=shell
+ENV HSB_ADAPTER_SUFFIX=sh
 USER 65532:65532
-ENTRYPOINT ["/opt/adapter.sh"]
+ENTRYPOINT ["/opt/adapter-dispatch.sh"]

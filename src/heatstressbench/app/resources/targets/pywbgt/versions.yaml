@@ -1,0 +1,11 @@
+schema_version: 1
+default: 3.0.7
+versions:
+  3.0.7:
+    revision:
+      version: 3.0.7
+    adapter_profile: pywbgt-3.0.7-liljegren-v1
+    tested:
+      providers: [generated, csv, nasa-power, era5]
+      modes: [comparison, performance]
+      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]

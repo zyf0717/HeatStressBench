@@ -459,8 +459,6 @@ def _is_whole_second_utc(value: object) -> bool:
         return False
 
 
-
-
 def build_nasa_power_bundle(
     source: Path,
     source_notes: Path | None,

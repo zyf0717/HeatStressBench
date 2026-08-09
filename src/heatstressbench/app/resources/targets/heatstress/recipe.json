@@ -24,6 +24,7 @@
     "declared": "file LICENSE",
     "redistribute_image": false
   },
+  "order": 1,
   "provenance": {
     "fork": false,
     "fork_base_for": "https://github.com/zyf0717/HeatStressR",
@@ -40,17 +41,8 @@
     "canonical": "https://github.com/anacv/HeatStress",
     "owner": "Ana Casanueva"
   },
-  "revision": {
-    "commit": "f77a263ba6820a79b7092518ff4376c787ac45b2"
-  },
   "runtime": {
     "compatibility": "r >=2.10.0",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-heatstress",
-    "era5": "era5-heatstress",
-    "generated": "generated-common",
-    "nasa-power": "nasa-power-heatstress"
   }
 }

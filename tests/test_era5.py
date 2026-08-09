@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from heatstressbench.app.data import era5
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json_bytes
 
-PROFILE = packaged_path("profiles", "era5-land-2025-pilot")
+PROFILE = packaged_path("presets", "era5-land-2025-pilot")
 
 
 def test_profile_and_requests_are_closed_and_ordered(tmp_path: Path) -> None:
@@ -127,7 +128,15 @@ def _write_netcdf(target: Path, request: dict[str, object]) -> None:
             if source_name == "land_sea_mask":
                 data[0, 0, 0] = 0.6
                 data[0, 0, 1] = 0.5
-            variable[:] = data
+            # netCDF4 1.7.4 mutates ndarray.shape while writing; upstream main
+            # uses reshape, but no release containing that fix exists yet.
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r"Setting the shape on a NumPy array has been deprecated in NumPy 2\.5\.",
+                    category=DeprecationWarning,
+                )
+                variable[:] = data
 
 
 def test_atomic_acquisition_build_and_offline_verification(tmp_path: Path) -> None:

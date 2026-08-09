@@ -1,1 +1,0 @@
-{"configuration_id":"hsb-wbgt-decomposition-heatstress-r-v1","controls":{"direct_fraction":{"kind":"row-varying"},"pressure_hpa":{"kind":"row-varying"},"timestamp_policy":"utc-hour"},"format_version":1,"operation_id":"liljegren-outdoor-wbgt-v1","profile_id":"hsb-wbgt-decomposition-sweep-v1","source":{"schema_id":"hsb-wbgt-decomposition-sweep-v1"},"target_id":"heatstress-r"}

@@ -17,6 +17,7 @@ cycles=$3
 config_path=$4
 [ -d "$output_dir" ] || fail "output directory does not exist"
 [ -f "$config_path" ] || fail "run configuration does not exist"
+case "${HSB_IMAGE_ID:-}" in sha256:????????????????????????????????????????????????????????????????) ;; *) fail "image identity differs" ;; esac
 
 config_sha256=$(sha256sum "$config_path" | cut -d ' ' -f 1)
 grep -F '"format_version":1' "$config_path" >/dev/null ||
@@ -35,5 +36,5 @@ result_rows=$(/opt/liljegren-c-adapter "$input_path" "$results_path" "$cycles" "
 results_sha256=$(sha256sum "$results_path" | cut -d ' ' -f 1)
 
 printf '%s\n' \
-    "{\"adapter_revision\":\"liljegren-c-wbgt-native-v1\",\"cycles\":$cycles,\"format_version\":1,\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$results_sha256\",\"run_configuration_sha256\":\"$config_sha256\",\"runtime\":\"native C; GNU89 target ABI\",\"source_blob\":\"7bc6e6ddd76a538d6454b27e9b252667846e6c9b\",\"target_commit\":\"$TARGET_COMMIT\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" \
+    "{\"adapter_revision\":\"liljegren-c-wbgt-native-v2\",\"cycles\":$cycles,\"format_version\":1,\"image_id\":\"$HSB_IMAGE_ID\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$results_sha256\",\"run_configuration_sha256\":\"$config_sha256\",\"runtime\":\"native C; GNU89 target ABI\",\"source_blob\":\"7bc6e6ddd76a538d6454b27e9b252667846e6c9b\",\"target_commit\":\"$TARGET_COMMIT\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" \
     > "$output_dir/result-manifest.json"

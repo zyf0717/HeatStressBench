@@ -1,4 +1,4 @@
-"""Vectorized materialization of bounded ERA5 campaign shards."""
+"""Vectorized materialization of bounded ERA5 run shards."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from heatstressbench.app.data.era5.sharded import (
     _PROJECTION_TARGETS,
     _REJECTION_REASONS,
     VARIABLES,
-    Era5CampaignDataset,
     Era5ExecutionShard,
+    Era5RunDataset,
 )
 from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
 from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
@@ -31,7 +31,7 @@ from heatstressbench.framework.records import canonical_json, sha256_bytes
 
 
 def _source_batches(
-    dataset: Era5CampaignDataset,
+    dataset: Era5RunDataset,
     shard: Era5ExecutionShard,
     valid_times: tuple[datetime, ...],
 ) -> list[tuple[tuple[tuple[int, int, float], ...], dict[str, object]]]:
@@ -40,7 +40,7 @@ def _source_batches(
     try:
         import numpy as np
     except ImportError as error:
-        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
     selected = dataset.land_cells[shard.cell_start : shard.cell_stop]
     source_longitudes = getattr(dataset, "longitude_source_indices", None)
     if source_longitudes is None:
@@ -225,7 +225,7 @@ def _format_fixed_array(
 
 
 def _projection_invariants(
-    dataset: Era5CampaignDataset,
+    dataset: Era5RunDataset,
     shard: Era5ExecutionShard,
     valid_times: tuple[datetime, ...],
 ) -> dict[str, object]:
@@ -391,7 +391,7 @@ def _write_arrow_csv(projection: object, stream: object, write_options: object) 
 
 
 def materialize_target_shards(
-    dataset: Era5CampaignDataset, shard: Era5ExecutionShard, output: Path
+    dataset: Era5RunDataset, shard: Era5ExecutionShard, output: Path
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -420,7 +420,7 @@ def materialize_target_shards(
         import numpy as np
         import pyarrow.csv as pa_csv
     except ImportError as error:
-        raise BundleError("sharded ERA5 campaigns require the 'era5' extra") from error
+        raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
     phase_started = perf_counter_ns()
     batches = _source_batches(dataset, shard, valid_times)
     timings["source_read_ns"] = perf_counter_ns() - phase_started

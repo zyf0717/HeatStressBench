@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app.data.era5 import global_source
 from heatstressbench.app.data.era5.global_source import (
     Era5DownloadRequest,
     acquire_global_era5,
@@ -156,3 +157,45 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     )
     assert resumed.total_bytes == result.total_bytes
     assert resumed_client.counter == 0
+
+
+def test_selected_month_verification_reads_only_required_payloads(
+    tmp_path: Path, monkeypatch
+) -> None:
+    acquire_global_era5(
+        2025,
+        tmp_path,
+        maximum_active_jobs=2,
+        poll_seconds=0,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=_Client(),
+        validator=_validate,
+        sleeper=lambda _: None,
+    )
+    hashed: list[str] = []
+    validated: list[str] = []
+    original_sha256_file = global_source.sha256_file
+
+    def track_hash(path: Path) -> str:
+        hashed.append(path.relative_to(tmp_path).as_posix())
+        return original_sha256_file(path)
+
+    def track_validation(path: Path, year: int, request: Era5DownloadRequest) -> dict[str, object]:
+        validated.append(request.path)
+        return _validate(path, year, request)
+
+    monkeypatch.setattr(global_source, "sha256_file", track_hash)
+
+    verified = verify_global_era5_acquisition(
+        tmp_path, months=frozenset({1}), validator=track_validation
+    )
+
+    selected = {
+        "raw/static/land-sea-mask.nc",
+        "raw/2025/01/instantaneous.nc",
+        "raw/2025/01/accumulated.nc",
+    }
+    assert set(validated) == selected
+    assert set(hashed) == {*selected, "acquisition.json"}
+    assert len(verified.artifacts) == 25
