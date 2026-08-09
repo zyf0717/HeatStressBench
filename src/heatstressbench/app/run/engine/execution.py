@@ -336,8 +336,12 @@ def _execute(
     if not succeeded:
         raise RunError(f"sharded run has failed execution units; manifest: {root}")
     verified = (
-        runtime.verify(root)
+        runtime.verify(root, _prepared=(adapter, dataset))
         if verification_workers == DEFAULT_VERIFICATION_WORKERS
-        else runtime.verify(root, verification_workers=verification_workers)
+        else runtime.verify(
+            root,
+            verification_workers=verification_workers,
+            _prepared=(adapter, dataset),
+        )
     )
     return {**verified, "status": "succeeded"}

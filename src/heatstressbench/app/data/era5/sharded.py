@@ -506,13 +506,25 @@ class Era5ShardedAdapter:
     process_safe_materialization = True
     result_format = "parquet"
 
-    def __init__(self, schema_id: str, verifier: Callable[[Path], Era5RunDataset]) -> None:
+    def __init__(
+        self,
+        schema_id: str,
+        verifier: Callable[[Path], Era5RunDataset],
+        selected_verifier: Callable[[Path, date, date], Era5RunDataset] | None = None,
+    ) -> None:
         self.schema_id = schema_id
         self._verifier = verifier
+        self._selected_verifier = selected_verifier
 
     def verify_dataset(self, root: Path) -> Era5RunDataset:
         dataset = self._verifier(root)
         return self._dataset(dataset)
+
+    def verify_selected_dataset(self, root: Path, start: date, end: date) -> Era5RunDataset:
+        if self._selected_verifier is None:
+            return self.select_dataset(self.verify_dataset(root), start, end)
+        dataset = self._dataset(self._selected_verifier(root, start, end))
+        return self.select_dataset(dataset, start, end)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:
         value = self._dataset(dataset)

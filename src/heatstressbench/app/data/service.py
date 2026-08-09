@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from heatstressbench.app.data.bundle import verify_dataset_bundle
@@ -38,6 +39,7 @@ class DataProvider:
     build: Callable[[Path, BuildInputs], object]
     verify: Callable[[Path, Path], object]
     acquire: Callable[[Path, Path], object] | None = None
+    prepare: Callable[[Path, BuildInputs, date | None, date | None], object | None] | None = None
 
 
 def _source(inputs: BuildInputs, provider: str) -> Path:
@@ -77,6 +79,17 @@ def _era5(output: Path, inputs: BuildInputs) -> object:
     return build_era5_bundle(_source(inputs, "ERA5"), inputs.preset, output)
 
 
+def _prepare_era5(
+    output: Path, inputs: BuildInputs, start: date | None, end: date | None
+) -> object | None:
+    if read_object(inputs.preset).get("id") == "era5-global-2025":
+        from heatstressbench.app.data.era5.monthly import prepare_monthly_era5_bundle
+
+        return prepare_monthly_era5_bundle(_source(inputs, "global ERA5"), output, start, end)
+    _era5(output, inputs)
+    return None
+
+
 def _acquire_era5(preset: Path, output: Path) -> object:
     definition = read_object(preset)
     if definition.get("id") == "era5-global-2025":
@@ -99,7 +112,7 @@ def _verify_era5(bundle: Path, preset: Path) -> object:
 
 PROVIDERS: Mapping[str, DataProvider] = {
     "csv": DataProvider(_local, lambda bundle, _preset: verify_dataset_bundle(bundle)),
-    "era5": DataProvider(_era5, _verify_era5, _acquire_era5),
+    "era5": DataProvider(_era5, _verify_era5, _acquire_era5, _prepare_era5),
     "generated": DataProvider(_generated, _verify_generated),
     "nasa-power": DataProvider(
         _nasa,

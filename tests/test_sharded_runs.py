@@ -350,7 +350,7 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
     monkeypatch.setattr(runs_sharded.tempfile, "mkdtemp", measured_mkdtemp)
     monkeypatch.setattr(runs_sharded.shutil, "rmtree", measured_rmtree)
-    monkeypatch.setattr(runs_sharded, "verify", lambda path: run)
+    monkeypatch.setattr(runs_sharded, "verify", lambda path, **_kwargs: run)
 
     result = runs_sharded._execute(root, run, ExecutingAdapter(), FakeDataset(tmp_path), shards)
 
@@ -412,7 +412,7 @@ def test_saturated_execution_backpressures_parallel_materialization(
         }
     }
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
-    monkeypatch.setattr(runs_sharded, "verify", lambda path: run)
+    monkeypatch.setattr(runs_sharded, "verify", lambda path, **_kwargs: run)
 
     with ThreadPoolExecutor(max_workers=1) as coordinator:
         execution = coordinator.submit(

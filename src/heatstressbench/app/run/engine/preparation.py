@@ -18,7 +18,6 @@ from heatstressbench.app.run.engine import (
     _date_range,
     _execution_shards,
     _now,
-    _select_dataset,
 )
 from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.run.timeout import timeout_for_rows
@@ -48,6 +47,7 @@ def _prepare(
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
     verification_workers: int,
+    prepared_dataset: object | None,
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
     source_identity = capture_source_identity(runtime.resolve_source_identity)
     if output.exists() or output.is_symlink():
@@ -84,8 +84,11 @@ def _prepare(
         raise RunError("run cycles and timeout must be positive")
     selection = _date_range(date_from, date_to)
     try:
-        source_dataset = adapter.verify_dataset(dataset_path)
-        dataset = _select_dataset(adapter, source_dataset, selection)
+        dataset = (
+            prepared_dataset
+            if prepared_dataset is not None
+            else runtime._verify_dataset(adapter, dataset_path, selection)
+        )
         shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
         output_format = getattr(adapter, "result_format", "parquet")
         result_store(output_format, shard_count=len(shards))
@@ -131,10 +134,10 @@ def _prepare(
             destination.chmod(0o444)
         bundled_dataset = output / "dataset"
         runtime.shutil.copytree(dataset_path, bundled_dataset)
-        dataset_record = adapter.dataset_identity(source_dataset)
+        dataset_record = adapter.dataset_identity(dataset)
         dataset_record.update(dataset_metadata or {})
         dataset_record["source_path"] = "dataset"
-        supporting = getattr(adapter, "run_artifacts", lambda _dataset: {})(source_dataset)
+        supporting = getattr(adapter, "run_artifacts", lambda _dataset: {})(dataset)
         if supporting:
             records = []
             for role, source in supporting.items():

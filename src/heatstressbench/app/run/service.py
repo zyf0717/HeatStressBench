@@ -76,12 +76,14 @@ def _existing_source_root(path: Path) -> Path:
     raise RunError(f"existing dataset path is not inside a bundle or completed acquisition: {path}")
 
 
-def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[str, object]]:
+def _dataset(
+    config: ResolvedConfig, workspace: Path
+) -> tuple[Path, str, dict[str, object], object | None]:
     output = workspace / "dataset"
     if config.dataset.provider == "csv":
         assert config.dataset.path is not None
         build_csv_bundle(config.dataset.path, config.dataset.mapping, output)
-        return output, "self-contained", {"preset": None, "provider": "csv"}
+        return output, "self-contained", {"preset": None, "provider": "csv"}, None
     preset_id = config.dataset.preset or "generator-n"
     definition, preset_path, preset_digest = load("presets", preset_id)
     provider_id = manifest_provider(definition)
@@ -111,13 +113,22 @@ def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[s
                     "preset_sha256": preset_digest,
                     "provider": provider_id,
                 },
+                None,
             )
         source = existing
         source_metadata = {"input_source": {"kind": "acquisition", "path": str(existing)}}
     elif implementation.acquire is not None:
         source = workspace / "acquisition"
         implementation.acquire(preset_path, source)
-    implementation.build(output, BuildInputs(preset_path, source=source))
+    inputs = BuildInputs(preset_path, source=source)
+    prepare = getattr(implementation, "prepare", None)
+    prepared = (
+        prepare(output, inputs, config.dataset.date_from, config.dataset.date_to)
+        if prepare is not None
+        else None
+    )
+    if prepare is None:
+        implementation.build(output, inputs)
     return (
         output,
         "self-contained" if provider_id == "generated" else "reacquirable",
@@ -127,6 +138,7 @@ def _dataset(config: ResolvedConfig, workspace: Path) -> tuple[Path, str, dict[s
             "preset_sha256": preset_digest,
             "provider": provider_id,
         },
+        prepared,
     )
 
 
@@ -309,7 +321,7 @@ def execute_config(path: Path) -> dict[str, object]:
     workspace: Path | None = None
     try:
         workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
-        dataset, classification, dataset_metadata = _dataset(config, workspace)
+        dataset, classification, dataset_metadata, prepared_dataset = _dataset(config, workspace)
         images = _images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
         try:
@@ -336,8 +348,9 @@ def execute_config(path: Path) -> dict[str, object]:
                     verification_workers=config.scheduler.verification_workers,
                     date_from=config.dataset.date_from,
                     date_to=config.dataset.date_to,
+                    prepared_dataset=prepared_dataset,
                 )
-                performance_run.execute(output, manifest)
+                performance_run.execute(output, manifest, prepared_dataset)
             else:
                 engine.start(
                     dataset,
@@ -355,6 +368,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     pairwise=config.pairwise,
                     reproduction_classification=classification,
                     dataset_metadata=dataset_metadata,
+                    prepared_dataset=prepared_dataset,
                 )
         except Exception:
             _failure_bundle(output)

@@ -268,6 +268,31 @@ def test_run_creation_records_unavailable_source_without_gating(
     assert result["heatstressbench"]["source_state"] == "unknown"  # type: ignore[index]
 
 
+def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    adapter = adapter_for_manifest(dataset / "manifest.json")
+    assert adapter is not None
+    prepared = adapter.verify_dataset(dataset)
+    monkeypatch.setattr(
+        type(adapter),
+        "verify_dataset",
+        lambda *_args: pytest.fail("prepared dataset must not be verified twice"),
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = runs.start(
+        dataset,
+        tmp_path / "run",
+        _images(),
+        cycles=1,
+        timeout=5,
+        prepared_dataset=prepared,
+    )
+
+    assert result["status"] == "succeeded"
+
+
 @pytest.mark.parametrize("case", ["absolute", "duplicate", "traversal", "missing", "malformed"])
 def test_bundle_resolver_rejects_unsafe_executable_declarations(tmp_path: Path, case: str) -> None:
     digest = hashlib.sha256(",".join(_canonical_row().values()).encode("ascii") + b"\n").hexdigest()
@@ -679,17 +704,25 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     )
     config = resolve_config(load_yaml(config_path), check_environment=False)
     sources: list[Path | None] = []
+    prepared_dataset = object()
 
-    def build(output: Path, inputs) -> None:
+    def prepare(output: Path, inputs, start, end) -> object:
         sources.append(inputs.source)
+        assert start.isoformat() == "2025-01-01"
+        assert end.isoformat() == "2025-01-07"
         generate_bundle(output, row_count=1)
+        return prepared_dataset
 
-    provider = SimpleNamespace(acquire=None, build=build)
+    provider = SimpleNamespace(
+        acquire=None,
+        build=lambda *_args: pytest.fail("run preparation must use the verified handoff"),
+        prepare=prepare,
+    )
     monkeypatch.setattr(run_service, "data_provider", lambda provider_id: provider)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
-    bundle, classification, metadata = run_service._dataset(config, workspace)
+    bundle, classification, metadata, prepared = run_service._dataset(config, workspace)
 
     assert bundle == workspace / "dataset"
     assert classification == "reacquirable"
@@ -698,6 +731,7 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
         "kind": "acquisition",
         "path": str(acquisition.resolve()),
     }
+    assert prepared is prepared_dataset
 
 
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:

@@ -285,9 +285,19 @@ def _request_record(year: int, requests: tuple[Era5DownloadRequest, ...]) -> dic
 def verify_global_era5_acquisition(
     root: Path,
     *,
+    months: frozenset[int] | None = None,
     validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
 ) -> VerifiedEra5Acquisition:
-    """Verify a completed full-year acquisition and every declared NetCDF artifact."""
+    """Verify a completed acquisition and payloads needed for selected months."""
+
+    if months is not None and (
+        not months
+        or any(
+            isinstance(month, bool) or not isinstance(month, int) or month not in range(1, 13)
+            for month in months
+        )
+    ):
+        raise BundleError("ERA5 verification months are invalid")
 
     if root.is_symlink():
         raise BundleError(f"ERA5 acquisition root cannot be a symlink: {root}")
@@ -389,10 +399,11 @@ def verify_global_era5_acquisition(
         ):
             raise BundleError(f"ERA5 acquisition artifact record differs: {request.path}")
         path = root / request.path
-        if (
-            not path.is_file()
-            or path.stat().st_size != record["bytes"]
-            or sha256_file(path) != record["sha256"]
+        selected = months is None or request.month is None or request.month in months
+        if not path.is_file() or path.stat().st_size != record["bytes"]:
+            raise BundleError(f"ERA5 acquisition artifact differs: {request.path}")
+        if selected and (
+            sha256_file(path) != record["sha256"]
             or validator(path, year, request) != record.get("validation")
         ):
             raise BundleError(f"ERA5 acquisition artifact differs: {request.path}")

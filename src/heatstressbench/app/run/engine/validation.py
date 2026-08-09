@@ -252,12 +252,13 @@ def verify(
     *,
     dataset: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    prepared: tuple[ShardedDatasetAdapter, object] | None = None,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     root = root.resolve()
     set_phase(root, "verifying", section="verification", status="running")
     run = _load_run_manifest(root, terminal=True)
-    adapter, verified = _current_dataset(root, run, dataset)
+    adapter, verified = prepared or _current_dataset(root, run, dataset)
     shards = _run_shards(run, adapter, verified)
     targets = run.get("targets")
     execution = run.get("execution")

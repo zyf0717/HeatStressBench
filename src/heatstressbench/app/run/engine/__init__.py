@@ -77,9 +77,9 @@ def _date_range(start: date | None, end: date | None) -> dict[str, str] | None:
     return {"end": end.isoformat(), "start": start.isoformat()}
 
 
-def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: object) -> object:
+def _selected_dates(value: object) -> tuple[date, date] | None:
     if value is None:
-        return dataset
+        return None
     if not isinstance(value, dict) or not {"end", "start"} <= set(value):
         raise RunError("sharded run date range differs")
     try:
@@ -89,10 +89,27 @@ def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: obje
         raise RunError("sharded run date range differs") from error
     if value != {"end": end.isoformat(), "start": start.isoformat()} or start > end:
         raise RunError("sharded run date range differs")
+    return start, end
+
+
+def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: object) -> object:
+    selected = _selected_dates(value)
+    if selected is None:
+        return dataset
     try:
-        return adapter.select_dataset(dataset, start, end)
+        return adapter.select_dataset(dataset, *selected)
     except AttributeError as error:
         raise RunError("sharded dataset does not support date selection") from error
+
+
+def _verify_dataset(adapter: ShardedDatasetAdapter, path: Path, selection: object) -> object:
+    selected = _selected_dates(selection)
+    if selected is None:
+        return adapter.verify_dataset(path)
+    verifier = getattr(adapter, "verify_selected_dataset", None)
+    if verifier is None:
+        return _select_dataset(adapter, adapter.verify_dataset(path), selection)
+    return verifier(path, *selected)
 
 
 def _state_key(adapter: ShardedDatasetAdapter, shard: object, target: str) -> str:
@@ -236,6 +253,7 @@ def _prepare(
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    prepared_dataset: object | None = None,
 ) -> tuple[dict[str, object], object, tuple[object, ...]]:
     from heatstressbench.app.run.engine.preparation import _prepare as prepare
 
@@ -259,6 +277,7 @@ def _prepare(
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
+        prepared_dataset=prepared_dataset,
     )
 
 
@@ -481,6 +500,7 @@ def start(
     reproduction_classification: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
+    prepared_dataset: object | None = None,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     adapter = adapter_for_manifest(dataset.resolve() / "manifest.json")
@@ -506,6 +526,7 @@ def start(
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
+        prepared_dataset=prepared_dataset,
     )
     return _execute(
         output.absolute(),
@@ -588,7 +609,9 @@ def _current_dataset(
         if not isinstance(schema_id, str):
             raise RunError("sharded run dataset identity differs")
         adapter = adapter_for_schema(schema_id)
-        source_dataset = adapter.verify_dataset(path)
+        execution = run.get("execution")
+        selection = execution.get("date_range") if isinstance(execution, dict) else object()
+        source_dataset = _verify_dataset(adapter, path, selection)
     except Exception as error:
         raise RunError(str(error)) from error
     current_identity = adapter.dataset_identity(source_dataset)
@@ -599,9 +622,7 @@ def _current_dataset(
         if key != "preset"
     ):
         raise RunError("sharded run dataset identity differs")
-    execution = run.get("execution")
-    selection = execution.get("date_range") if isinstance(execution, dict) else object()
-    return adapter, _select_dataset(adapter, source_dataset, selection)
+    return adapter, source_dataset
 
 
 def _run_shards(
@@ -739,7 +760,13 @@ def verify(
     *,
     dataset: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    _prepared: tuple[ShardedDatasetAdapter, object] | None = None,
 ) -> dict[str, object]:
     from heatstressbench.app.run.engine.validation import verify as validate
 
-    return validate(root, dataset=dataset, verification_workers=verification_workers)
+    return validate(
+        root,
+        dataset=dataset,
+        verification_workers=verification_workers,
+        prepared=_prepared,
+    )

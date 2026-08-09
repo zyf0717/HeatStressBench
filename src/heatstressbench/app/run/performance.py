@@ -110,6 +110,7 @@ def prepare(
     verification_workers: int = 1,
     date_from: date | None = None,
     date_to: date | None = None,
+    prepared_dataset: object | None = None,
 ) -> dict[str, object]:
     """Resolve all performance identities and write the immutable manifest once."""
 
@@ -127,8 +128,10 @@ def prepare(
     if adapter is None:
         raise RunError("dataset does not declare a supported sharded schema")
     date_range = engine._date_range(date_from, date_to)
-    verified = engine._select_dataset(
-        adapter, adapter.verify_dataset(dataset_path.resolve()), date_range
+    verified = (
+        prepared_dataset
+        if prepared_dataset is not None
+        else engine._verify_dataset(adapter, dataset_path.resolve(), date_range)
     )
     target_records, configurations = engine._configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
@@ -330,17 +333,18 @@ def _invoke(
 
 
 def _resolved_workloads(
-    root: Path, manifest: dict[str, object], workspace: Path
+    root: Path,
+    manifest: dict[str, object],
+    workspace: Path,
+    prepared_dataset: object | None = None,
 ) -> dict[str, dict[str, object]]:
     adapter = adapter_for_manifest(root / "dataset" / "manifest.json")
     if adapter is None:
         raise RunError("run dataset does not declare a supported schema")
     execution = manifest["execution"]
     assert isinstance(execution, dict)
-    dataset = engine._select_dataset(
-        adapter,
-        adapter.verify_dataset(root / "dataset"),
-        execution.get("date_range"),
+    dataset = prepared_dataset or engine._verify_dataset(
+        adapter, root / "dataset", execution.get("date_range")
     )
     expected = execution["workloads"]
     target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
@@ -401,7 +405,9 @@ def _write_results(
     atomic_write(output / "summary.json", canonical_json(summary))
 
 
-def execute(root: Path, manifest: dict[str, object]) -> dict[str, object]:
+def execute(
+    root: Path, manifest: dict[str, object], prepared_dataset: object | None = None
+) -> dict[str, object]:
     """Execute or resume performance units declared by an immutable manifest."""
 
     execution = manifest.get("execution")
@@ -416,7 +422,7 @@ def execute(root: Path, manifest: dict[str, object]) -> dict[str, object]:
     (root / "diagnostics").mkdir(exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-", dir=root.parent))
     try:
-        workloads = _resolved_workloads(root, manifest, workspace / "workloads")
+        workloads = _resolved_workloads(root, manifest, workspace / "workloads", prepared_dataset)
         calibration = [
             _invoke(
                 root,

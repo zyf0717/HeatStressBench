@@ -20,6 +20,7 @@ from heatstressbench.app.data.era5.monthly import (
     Era5MonthlyDay,
     Era5MonthlyFiles,
     build_monthly_era5_bundle,
+    prepare_monthly_era5_bundle,
     verify_monthly_era5_dataset,
 )
 from heatstressbench.app.data.era5.sharded import (
@@ -218,6 +219,28 @@ def test_manifest_only_bundle_and_adapter_dispatch(tmp_path: Path, monkeypatch) 
     (output / "manifest.json").write_bytes(canonical_json(manifest))
     with pytest.raises(BundleError, match="source identity differs"):
         verify_monthly_era5_dataset(output)
+
+
+def test_run_preparation_verifies_only_selected_month_once(tmp_path: Path, monkeypatch) -> None:
+    acquisition, _, _ = _source(tmp_path)
+    calls: list[frozenset[int] | None] = []
+
+    def verify(path: Path, *, months=None) -> VerifiedEra5Acquisition:
+        assert path == acquisition.root
+        calls.append(months)
+        return acquisition
+
+    monkeypatch.setattr(era5_monthly_sharded, "verify_global_era5_acquisition", verify)
+
+    dataset = prepare_monthly_era5_bundle(
+        acquisition.root,
+        tmp_path / "bundle",
+        date(2025, 1, 1),
+        date(2025, 1, 1),
+    )
+
+    assert calls == [frozenset({1})]
+    assert tuple(day.date for day in dataset.days) == (date(2025, 1, 1),)
 
 
 def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> None:

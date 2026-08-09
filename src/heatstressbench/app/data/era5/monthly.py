@@ -214,8 +214,13 @@ def _days(acquisition: VerifiedEra5Acquisition) -> tuple[Era5MonthlyDay, ...]:
     return tuple(result)
 
 
-def verify_monthly_era5_dataset(root: Path) -> Era5MonthlyDataset:
+def verify_monthly_era5_dataset(
+    root: Path, *, start: date | None = None, end: date | None = None
+) -> Era5MonthlyDataset:
     """Verify a lightweight monthly-source descriptor and its acquisition."""
+
+    if (start is None) != (end is None) or (start is not None and end is not None and start > end):
+        raise BundleError("monthly ERA5 date range is invalid")
 
     if root.is_symlink():
         raise BundleError(f"monthly ERA5 dataset cannot be a symlink: {root}")
@@ -242,7 +247,19 @@ def verify_monthly_era5_dataset(root: Path) -> Era5MonthlyDataset:
         or isinstance(source.get("year"), bool)
     ):
         raise BundleError("monthly ERA5 manifest identity differs")
-    acquisition = verify_global_era5_acquisition(Path(str(source["path"])))
+    year = source.get("year")
+    if start is not None and end is not None and (start.year != year or end.year != year):
+        raise BundleError("monthly ERA5 date range is unavailable or incomplete")
+    months = (
+        frozenset(range(start.month, end.month + 1))
+        if start is not None and end is not None
+        else None
+    )
+    acquisition = (
+        verify_global_era5_acquisition(Path(str(source["path"])), months=months)
+        if months is not None
+        else verify_global_era5_acquisition(Path(str(source["path"])))
+    )
     if (
         acquisition.year != source["year"]
         or acquisition.acquisition_sha256 != source.get("acquisition_sha256")
@@ -268,6 +285,12 @@ def verify_monthly_era5_dataset(root: Path) -> Era5MonthlyDataset:
     )
 
 
+def verify_selected_monthly_era5_dataset(root: Path, start: date, end: date) -> Era5MonthlyDataset:
+    """Verify only source payloads that can affect the selected date range."""
+
+    return verify_monthly_era5_dataset(root, start=start, end=end)
+
+
 def _summary(dataset: Era5MonthlyDataset) -> Era5MonthlyBundleSummary:
     return Era5MonthlyBundleSummary(
         dataset.root,
@@ -279,12 +302,11 @@ def _summary(dataset: Era5MonthlyDataset) -> Era5MonthlyBundleSummary:
     )
 
 
-def build_monthly_era5_bundle(source: Path, output: Path) -> Era5MonthlyBundleSummary:
-    """Create a manifest-only run dataset over one completed acquisition."""
-
+def _write_monthly_era5_bundle(
+    acquisition: VerifiedEra5Acquisition, output: Path
+) -> Era5MonthlyDataset:
     if output.exists() or output.is_symlink():
         raise BundleError(f"monthly ERA5 output already exists: {output}")
-    acquisition = verify_global_era5_acquisition(source)
     manifest = {
         "bundle_id": _bundle_id(acquisition.acquisition_sha256),
         "classification": "model-derived",
@@ -305,22 +327,57 @@ def build_monthly_era5_bundle(source: Path, output: Path) -> Era5MonthlyBundleSu
         latitude, longitude, source_indices, land_cells = _land_grid(
             acquisition.artifacts["raw/static/land-sea-mask.nc"]
         )
-        return _summary(
-            Era5MonthlyDataset(
-                output,
-                str(manifest["bundle_id"]),
-                sha256_file(manifest_path),
-                acquisition,
-                latitude,
-                longitude,
-                source_indices,
-                land_cells,
-                _days(acquisition),
-            )
+        return Era5MonthlyDataset(
+            output,
+            str(manifest["bundle_id"]),
+            sha256_file(manifest_path),
+            acquisition,
+            latitude,
+            longitude,
+            source_indices,
+            land_cells,
+            _days(acquisition),
         )
     except BaseException:
         shutil.rmtree(output, ignore_errors=True)
         raise
+
+
+def build_monthly_era5_bundle(source: Path, output: Path) -> Era5MonthlyBundleSummary:
+    """Create a manifest-only run dataset over one completed acquisition."""
+
+    return _summary(_write_monthly_era5_bundle(verify_global_era5_acquisition(source), output))
+
+
+def prepare_monthly_era5_bundle(
+    source: Path, output: Path, start: date | None, end: date | None
+) -> Era5MonthlyDataset:
+    """Build a run descriptor while retaining its verified source dataset."""
+
+    if (start is None) != (end is None) or (start is not None and end is not None and start > end):
+        raise BundleError("monthly ERA5 date range is invalid")
+    months = (
+        frozenset(range(start.month, end.month + 1))
+        if start is not None and end is not None
+        else None
+    )
+    acquisition = (
+        verify_global_era5_acquisition(source, months=months)
+        if months is not None
+        else verify_global_era5_acquisition(source)
+    )
+    if (
+        start is not None
+        and end is not None
+        and (start.year != acquisition.year or end.year != acquisition.year)
+    ):
+        raise BundleError("monthly ERA5 date range is unavailable or incomplete")
+    dataset = _write_monthly_era5_bundle(acquisition, output)
+    return (
+        ADAPTER.select_dataset(dataset, start, end)
+        if start is not None and end is not None
+        else dataset
+    )
 
 
 def verify_monthly_era5_bundle(root: Path) -> Era5MonthlyBundleSummary:
@@ -329,4 +386,6 @@ def verify_monthly_era5_bundle(root: Path) -> Era5MonthlyBundleSummary:
     return _summary(verify_monthly_era5_dataset(root))
 
 
-ADAPTER = Era5ShardedAdapter(SCHEMA_ID, verify_monthly_era5_dataset)
+ADAPTER = Era5ShardedAdapter(
+    SCHEMA_ID, verify_monthly_era5_dataset, verify_selected_monthly_era5_dataset
+)

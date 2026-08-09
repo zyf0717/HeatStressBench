@@ -39,6 +39,8 @@ class ShardedDatasetAdapter(Protocol):
 
     def verify_dataset(self, root: Path) -> object: ...
 
+    def verify_selected_dataset(self, root: Path, start: date, end: date) -> object: ...
+
     def dataset_identity(self, dataset: object) -> dict[str, object]: ...
 
     def select_dataset(self, dataset: object, start: date, end: date) -> object: ...
@@ -91,6 +93,9 @@ class SingleShardAdapter:
         if preset != self.preset or variant != self.variant or bundle.schema_id != self.schema_id:
             raise RunError("dataset run handler differs from its manifest")
         return SingleShardDataset(preset, variant, bundle)
+
+    def verify_selected_dataset(self, root: Path, start: date, end: date) -> SingleShardDataset:
+        return self.select_dataset(self.verify_dataset(root), start, end)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:
         value = self._dataset(dataset)
