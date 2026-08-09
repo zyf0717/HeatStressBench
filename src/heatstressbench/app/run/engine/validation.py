@@ -159,17 +159,19 @@ def _verify_shard(
             if state["status"] == "succeeded":
                 if state.get("failure") is not None or attempts[-1].get("failure") is not None:
                     raise RunError(f"run shard failure differs: {shard_id}/{target}")
+                target_record = targets[target]
+                assert isinstance(target_record, dict)
+                image = target_record["image"]
+                configuration = target_record["configuration"]
+                assert isinstance(image, dict) and isinstance(configuration, dict)
                 store = result_store(execution.get("result_format", "parquet"))
                 result = store.verify(
                     result_path,
                     workload=projected.path,
                     cycles=int(execution["cycles"]),
                 )
-                target_record = targets[target]
-                assert isinstance(target_record, dict)
-                image = target_record["image"]
-                configuration = target_record["configuration"]
-                assert isinstance(image, dict) and isinstance(configuration, dict)
+                if store.id == "csv" and result.get("image_id") is None:
+                    result["image_id"] = image["resolved_id"]
                 if (
                     result != state.get("result")
                     or result.get("target_id") != target

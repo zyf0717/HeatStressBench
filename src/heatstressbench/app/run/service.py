@@ -203,7 +203,16 @@ def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, obje
             artifact = _cran_source_identity(
                 str(acquisition.get("package")), target.requested_version
             )
-        identity = sha256_bytes(canonical_json({"recipe": recipe, "source_artifact": artifact}))
+        adapter_build_sha256 = sha256_bytes(canonical_json(checked["files"]))
+        identity = sha256_bytes(
+            canonical_json(
+                {
+                    "adapter_build_sha256": adapter_build_sha256,
+                    "recipe": recipe,
+                    "source_artifact": artifact,
+                }
+            )
+        )
         reference = f"heatstressbench/{target.id}:{identity[:12]}"
         try:
             image = inspect_image(reference)

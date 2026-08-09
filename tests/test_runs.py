@@ -69,8 +69,13 @@ def _mount(command: list[str], destination: str) -> Path:
     return Path(value.split(",src=", 1)[1].split(",dst=", 1)[0])
 
 
-def _fake_process(fail: set[str] | None = None, calls: list[str] | None = None):
+def _fake_process(
+    fail: set[str] | None = None,
+    calls: list[str] | None = None,
+    omit_image_id: set[str] | None = None,
+):
     failures = fail if fail is not None else set()
+    omitted_image_ids = omit_image_id if omit_image_id is not None else set()
 
     def execute(command: list[str], timeout: int, name: str, **kwargs: object) -> Measurement:
         del timeout
@@ -108,6 +113,8 @@ def _fake_process(fail: set[str] | None = None, calls: list[str] | None = None):
             "run_configuration_sha256": sha256_file(configuration),
             "target_id": target,
         }
+        if target in omitted_image_ids:
+            del manifest["image_id"]
         (output / "result-manifest.json").write_bytes(canonical_json(manifest))
         return Measurement(1, 0, False, 0)
 
@@ -610,6 +617,17 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
 
     images = run_service._images(config, tmp_path)
 
+    checked = run_engine.check_target("meteor", "0.4-6")
+    adapter_build_sha256 = hashlib.sha256(canonical_json(checked["files"])).hexdigest()
+    expected_tag = hashlib.sha256(
+        canonical_json(
+            {
+                "adapter_build_sha256": adapter_build_sha256,
+                "recipe": checked["recipe"],
+                "source_artifact": artifact,
+            }
+        )
+    ).hexdigest()[:12]
     assert builds == [
         {
             "version": "0.4-6",
@@ -618,6 +636,7 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
             "build_args": ["TARGET_SOURCE_SHA256=" + "c" * 64],
         }
     ]
+    assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
     assert images["meteor"]["target_version"] == "0.4-6"
     assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
 
@@ -778,7 +797,11 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     calls: list[str] = []
-    monkeypatch.setattr(run_engine, "run_process", _fake_process(calls=calls))
+    monkeypatch.setattr(
+        run_engine,
+        "run_process",
+        _fake_process(calls=calls, omit_image_id={"heatstress"}),
+    )
 
     result = runs.start(
         prepare_dataset(dataset),

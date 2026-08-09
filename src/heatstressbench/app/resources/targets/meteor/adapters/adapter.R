@@ -55,9 +55,12 @@ if (identical(expected_version, config_text) || actual_version != normalized_exp
   fail("installed meteor version differs from run configuration")
 }
 humidity <- 100 * meteor::SVP(input$dew_point_c) / meteor::SVP(input$air_temperature_c)
-if (any(!is.finite(humidity)) || any(humidity < 0 | humidity > 100)) {
+humidity_tolerance <- 1e-10
+if (any(!is.finite(humidity)) ||
+    any(humidity < -humidity_tolerance | humidity > 100 + humidity_tolerance)) {
   fail("derived relative humidity is outside [0,100]")
 }
+humidity <- pmin(100, pmax(0, humidity))
 
 compute <- function(operation) {
   values <- rep(NA_real_, nrow(input))
@@ -104,7 +107,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    '{"adapter_revision":"meteor-wbgt-v1","cycles":%d,"format_version":1,',
+    '{"adapter_revision":"meteor-wbgt-v2","cycles":%d,"format_version":1,',
     '"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1",',
     '"result_rows":%d,"results_sha256":"%s",',
     '"run_configuration_sha256":"%s","runtime":"R %s",',
