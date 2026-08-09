@@ -4,6 +4,7 @@ FROM ${BASE_IMAGE}
 ARG TARGET_PACKAGE
 ARG TARGET_VERSION
 ARG TARGET_SOURCE_SHA256
+ARG TARGET_SOURCE_URL
 LABEL org.opencontainers.image.title="HeatStressBench meteor target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
@@ -13,9 +14,10 @@ RUN cp /opt/adapter.R /opt/adapter-realistic.R \
     && Rscript \
       -e "package <- '${TARGET_PACKAGE}'" \
       -e "target <- '${TARGET_VERSION}'" \
+      -e "selected_url <- '${TARGET_SOURCE_URL}'" \
       -e 'source_path <- "/tmp/target.tar.gz"' \
       -e 'filename <- sprintf("%s_%s.tar.gz", package, target)' \
-      -e 'urls <- c(sprintf("https://cloud.r-project.org/src/contrib/%s", filename), sprintf("https://cloud.r-project.org/src/contrib/Archive/%s/%s", package, filename))' \
+      -e 'urls <- if (nzchar(selected_url)) selected_url else c(sprintf("https://cloud.r-project.org/src/contrib/%s", filename), sprintf("https://cloud.r-project.org/src/contrib/Archive/%s/%s", package, filename))' \
       -e 'downloaded <- FALSE' \
       -e 'for (url in urls) { if (downloaded) break; downloaded <- isTRUE(suppressWarnings(tryCatch(utils::download.file(url, source_path, mode="wb", quiet=TRUE) == 0L, error=function(error) FALSE))) }' \
       -e 'if (!downloaded) stop(sprintf("%s %s is unavailable from CRAN current and archive sources", package, target))' \

@@ -124,6 +124,26 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
         source_sha256 = acquisition.get("source_sha256")
         if not isinstance(source_sha256, str) or SHA256.fullmatch(source_sha256) is None:
             raise TargetError(f"target source digest is invalid: {target_id}")
+    if acquisition.get("mode") == "r-cran-exact-version-verify-source":
+        repositories = acquisition.get("repositories")
+        source_url = acquisition.get("source_url")
+        if (
+            not isinstance(repositories, list)
+            or not repositories
+            or not all(
+                isinstance(repository, str)
+                and repository.startswith("https://")
+                and "," not in repository
+                for repository in repositories
+            )
+        ):
+            raise TargetError(f"target R repositories are invalid: {target_id}")
+        if source_url is not None and (
+            not isinstance(source_url, str)
+            or not source_url.startswith("https://")
+            or any(character in source_url for character in ("'", '"', "\n", "\r"))
+        ):
+            raise TargetError(f"target R source URL is invalid: {target_id}")
     if runtime_path.is_file():
         runtime = read_object(runtime_path)
         if runtime.get("informational") is not True or not isinstance(runtime.get("tested"), dict):
@@ -279,6 +299,11 @@ def prepare(
             ("TARGET_PACKAGE", recipe["acquisition"].get("package")),  # type: ignore[union-attr]
             ("TARGET_REPOSITORY", recipe["acquisition"].get("repository")),  # type: ignore[union-attr]
             ("TARGET_SOURCE_SHA256", recipe["acquisition"].get("source_sha256")),  # type: ignore[union-attr]
+            ("TARGET_SOURCE_URL", recipe["acquisition"].get("source_url")),  # type: ignore[union-attr]
+            (
+                "TARGET_REPOSITORIES",
+                ",".join(recipe["acquisition"].get("repositories", [])),  # type: ignore[union-attr]
+            ),
         ):
             if isinstance(value, str) and f"ARG {name}" in dockerfile_text:
                 command += ["--build-arg", f"{name}={value}"]

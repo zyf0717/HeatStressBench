@@ -570,7 +570,10 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
             "modes": ["comparison"],
             "presets": ["generator-n"],
         },
-        "acquisition": {"source_sha256": "b" * 64},
+        "acquisition": {
+            "source_sha256": "b" * 64,
+            "source_url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+        },
     }
     assert contribution["issue_url"].startswith("https://github.com/")
     assert contribution["pr_url"].endswith("/meteor/versions.yaml")
@@ -668,7 +671,7 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
             raise ExecutionError("not built")
         return {"reference": reference, "resolved_id": "sha256:" + "d" * 64, "platform": PLATFORM}
 
-    monkeypatch.setattr(run_service, "_cran_source_identity", lambda *args: artifact)
+    monkeypatch.setattr(run_service, "_r_source_identity", lambda *args: artifact)
     monkeypatch.setattr(run_service, "inspect_image", inspect)
     monkeypatch.setattr(
         run_service, "prepare_target", lambda *args, **kwargs: builds.append(kwargs)
@@ -693,7 +696,10 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
             "version": "0.4-6",
             "source": None,
             "image": images["meteor"]["reference"],
-            "build_args": ["TARGET_SOURCE_SHA256=" + "c" * 64],
+            "build_args": [
+                "TARGET_SOURCE_SHA256=" + "c" * 64,
+                "TARGET_SOURCE_URL=https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+            ],
         }
     ]
     assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
@@ -701,7 +707,7 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
     assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
 
 
-def test_cran_source_identity_falls_back_to_archive_and_hashes_bytes(monkeypatch) -> None:
+def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:
     content = b"source archive bytes"
     calls: list[str] = []
 
@@ -714,7 +720,7 @@ def test_cran_source_identity_falls_back_to_archive_and_hashes_bytes(monkeypatch
 
     monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
 
-    result = run_service._cran_source_identity("meteor", "0.4-4")
+    result = run_service._r_source_identity("meteor", "0.4-4", ["https://cloud.r-project.org"])
 
     assert calls == [
         "https://cloud.r-project.org/src/contrib/meteor_0.4-4.tar.gz",
@@ -722,6 +728,37 @@ def test_cran_source_identity_falls_back_to_archive_and_hashes_bytes(monkeypatch
     ]
     assert result == {
         "filename": "meteor_0.4-4.tar.gz",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "url": calls[-1],
+    }
+
+
+def test_r_source_identity_uses_r_universe_after_cran_archive(monkeypatch) -> None:
+    content = b"source archive bytes"
+    calls: list[str] = []
+
+    def open_url(url: str, timeout: int):
+        calls.append(url)
+        if "cloud.r-project.org" in url:
+            raise OSError("not current")
+        assert timeout == 30
+        return io.BytesIO(content)
+
+    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+
+    result = run_service._r_source_identity(
+        "HeatStressR",
+        "2.3.0",
+        ["https://cloud.r-project.org", "https://zyf0717.r-universe.dev"],
+    )
+
+    assert calls == [
+        "https://cloud.r-project.org/src/contrib/HeatStressR_2.3.0.tar.gz",
+        "https://cloud.r-project.org/src/contrib/Archive/HeatStressR/HeatStressR_2.3.0.tar.gz",
+        "https://zyf0717.r-universe.dev/src/contrib/HeatStressR_2.3.0.tar.gz",
+    ]
+    assert result == {
+        "filename": "HeatStressR_2.3.0.tar.gz",
         "sha256": hashlib.sha256(content).hexdigest(),
         "url": calls[-1],
     }

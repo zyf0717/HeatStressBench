@@ -195,13 +195,17 @@ def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, obje
         artifact: dict[str, str] | None = None
         if isinstance(acquisition, dict) and isinstance(acquisition.get("source_sha256"), str):
             artifact = {"sha256": str(acquisition["source_sha256"])}
+            if isinstance(acquisition.get("source_url"), str):
+                artifact["url"] = str(acquisition["source_url"])
         elif (
             target.version_support == "untested-version"
             and isinstance(acquisition, dict)
             and acquisition.get("mode") == "r-cran-exact-version-verify-source"
         ):
-            artifact = _cran_source_identity(
-                str(acquisition.get("package")), target.requested_version
+            artifact = _r_source_identity(
+                str(acquisition.get("package")),
+                target.requested_version,
+                acquisition.get("repositories"),
             )
         adapter_build_sha256 = sha256_bytes(canonical_json(checked["files"]))
         identity = sha256_bytes(
@@ -223,7 +227,14 @@ def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, obje
                 source=_target_source(target.id, target.requested_version, workspace),
                 image=reference,
                 build_args=(
-                    [f"TARGET_SOURCE_SHA256={artifact['sha256']}"]
+                    [
+                        f"TARGET_SOURCE_SHA256={artifact['sha256']}",
+                        *(
+                            [f"TARGET_SOURCE_URL={artifact['url']}"]
+                            if isinstance(artifact.get("url"), str)
+                            else []
+                        ),
+                    ]
                     if artifact is not None
                     and isinstance(acquisition, dict)
                     and "source_sha256" not in acquisition
@@ -241,13 +252,21 @@ def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, obje
     return images
 
 
-def _cran_source_identity(package: str, version: str) -> dict[str, str]:
+def _r_source_identity(package: str, version: str, repositories: object) -> dict[str, str]:
     if not package or not version:
-        raise TargetError("CRAN target package identity is incomplete")
+        raise TargetError("R target package identity is incomplete")
+    if (
+        not isinstance(repositories, list)
+        or not repositories
+        or not all(isinstance(repository, str) and repository for repository in repositories)
+    ):
+        raise TargetError("R target repositories are incomplete")
     filename = f"{package}_{version}.tar.gz"
+    primary, *fallbacks = (repository.rstrip("/") for repository in repositories)
     urls = (
-        f"https://cloud.r-project.org/src/contrib/{filename}",
-        f"https://cloud.r-project.org/src/contrib/Archive/{package}/{filename}",
+        f"{primary}/src/contrib/{filename}",
+        f"{primary}/src/contrib/Archive/{package}/{filename}",
+        *(f"{repository}/src/contrib/{filename}" for repository in fallbacks),
     )
     for url in urls:
         digest = sha256()
@@ -258,7 +277,9 @@ def _cran_source_identity(package: str, version: str) -> dict[str, str]:
         except (OSError, urllib.error.URLError):
             continue
         return {"filename": filename, "sha256": digest.hexdigest(), "url": url}
-    raise TargetError(f"target version is unavailable from CRAN: {package} {version}")
+    raise TargetError(
+        f"target version is unavailable from configured R repositories: {package} {version}"
+    )
 
 
 def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:

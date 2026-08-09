@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import subprocess
 from hashlib import sha256
 from pathlib import Path
@@ -143,6 +144,11 @@ def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
 
 def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
     commands: list[list[str]] = []
+    checked = copy.deepcopy(targets.check("heatstress-r"))
+    recipe = checked["recipe"]
+    recipe["acquisition"]["source_url"] = (  # type: ignore[index]
+        "https://github.com/zyf0717/HeatStressR/releases/download/v2.2.1/HeatStressR_2.2.1.tar.gz"
+    )
 
     def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         commands.append(command)
@@ -151,6 +157,7 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
+    monkeypatch.setattr(targets, "check", lambda *args: checked)
     targets.prepare(
         "heatstress-r",
         source=None,
@@ -158,10 +165,11 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
         build_args=[],
     )
     build = next(command for command in commands if command[:2] == ["docker", "build"])
-    recipe = targets.check("heatstress-r")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
     assert f"TARGET_VERSION={recipe['revision']['version']}" in build
     assert f"TARGET_SOURCE_SHA256={recipe['acquisition']['source_sha256']}" in build
+    assert f"TARGET_SOURCE_URL={recipe['acquisition']['source_url']}" in build
+    assert ("TARGET_REPOSITORIES=" + ",".join(recipe["acquisition"]["repositories"])) in build
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_REPOSITORY=" in argument for argument in build)
 

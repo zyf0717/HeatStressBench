@@ -3,7 +3,8 @@
     "mode": "r-cran-exact-version-verify-source",
     "package": "HeatStressR",
     "repositories": [
-      "https://cloud.r-project.org"
+      "https://cloud.r-project.org",
+      "https://zyf0717.r-universe.dev"
     ],
     "retention": "local-work-only",
     "url": "https://cran.r-project.org/package=HeatStressR"

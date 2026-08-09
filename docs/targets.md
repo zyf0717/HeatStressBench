@@ -12,6 +12,10 @@ from the catalogue are warning-only and run optimistically. Source-revision
 targets still require a listed immutable revision because a short user selector
 cannot safely identify arbitrary source bytes.
 
+R package targets resolve configured repositories in order. HeatStressR checks
+CRAN current and archive sources before its r-universe repository; unlisted
+versions bind the selected source URL and SHA-256 into the image build.
+
 A successfully verified unlisted package version produces
 `contribution/targets/<target>/versions.yaml`, `evidence.json`, and `issue.md` in
 the run. The replacement is based on the exact catalogue digest resolved before

@@ -79,7 +79,10 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
                 values.append(addition)
             tested[field] = values
         if isinstance(artifact, dict) and isinstance(artifact.get("sha256"), str):
-            entry["acquisition"] = {"source_sha256": artifact["sha256"]}
+            acquisition = {"source_sha256": artifact["sha256"]}
+            if isinstance(artifact.get("url"), str):
+                acquisition["source_url"] = artifact["url"]
+            entry["acquisition"] = acquisition
         catalogue["versions"][requested] = entry
         replacement_content = yaml.safe_dump(
             catalogue, sort_keys=False, allow_unicode=False
