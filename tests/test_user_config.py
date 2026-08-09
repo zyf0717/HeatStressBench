@@ -276,6 +276,29 @@ def test_era5_preset_accepts_existing_source_and_date_window(tmp_path: Path) -> 
     assert resolved.dataset.date_to.isoformat() == "2025-01-07"  # type: ignore[union-attr]
 
 
+def test_validate_json_serializes_dataset_dates(tmp_path: Path, capsys, monkeypatch) -> None:
+    source = tmp_path / "era5-acquisition"
+    source.mkdir()
+    content = template_yaml().replace(
+        "dataset:\n  preset: generator-n",
+        "dataset:\n"
+        "  preset: era5-global-2025\n"
+        "  path: era5-acquisition\n"
+        "  date_from: 2025-01-01\n"
+        "  date_to: 2025-01-01",
+    )
+    path = _write_config(tmp_path / "run.yaml", content)
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+
+    assert main(["validate", str(path), "--json"]) == 0
+
+    dataset = json.loads(capsys.readouterr().out)["dataset"]
+    assert dataset["date_from"] == "2025-01-01"
+    assert dataset["date_to"] == "2025-01-01"
+
+
 def test_csv_content_is_validated_and_resolved_before_execution(tmp_path: Path) -> None:
     source = tmp_path / "observations.csv"
     stream = io.StringIO(newline="")
