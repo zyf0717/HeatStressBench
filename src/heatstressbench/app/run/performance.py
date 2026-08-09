@@ -6,14 +6,13 @@ import csv
 import shutil
 import tempfile
 import uuid
-from datetime import date
 from pathlib import Path
 
 from heatstressbench.app.analysis.performance import (
     summarize_performance,
     validate_wbgt_performance_output,
 )
-from heatstressbench.app.data.sharded import ShardedDatasetAdapter, adapter_for_manifest
+from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
 from heatstressbench.app.provenance import capture_dirty_patch, capture_source_identity
 from heatstressbench.app.run import engine
 from heatstressbench.app.run.common import now, write_manifest
@@ -89,7 +88,7 @@ def _configuration_paths(
 
 
 def prepare(
-    dataset_path: Path,
+    dataset: PreparedDataset,
     output: Path,
     images: dict[str, dict[str, object]],
     *,
@@ -108,12 +107,11 @@ def prepare(
     maximum_workers: int = 1,
     maximum_materializers: int = 1,
     verification_workers: int = 1,
-    date_from: date | None = None,
-    date_to: date | None = None,
-    prepared_dataset: object | None = None,
 ) -> dict[str, object]:
     """Resolve all performance identities and write the immutable manifest once."""
 
+    if not isinstance(dataset, PreparedDataset):
+        raise RunError("performance preparation requires a prepared dataset")
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
     if rounds < 1 or warmup_rounds < 0 or cycles < 1:
@@ -124,15 +122,10 @@ def prepare(
         isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1
     ):
         raise RunError("performance timeout must be positive")
-    adapter = adapter_for_manifest(dataset_path.resolve() / "manifest.json")
-    if adapter is None:
-        raise RunError("dataset does not declare a supported sharded schema")
-    date_range = engine._date_range(date_from, date_to)
-    verified = (
-        prepared_dataset
-        if prepared_dataset is not None
-        else engine._verify_dataset(adapter, dataset_path.resolve(), date_range)
-    )
+    adapter = dataset.adapter
+    verified = dataset.value
+    dataset_path = dataset.root
+    date_range = engine._date_range(dataset.start, dataset.end)
     target_records, configurations = engine._configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
     )
@@ -161,9 +154,10 @@ def prepare(
                 input_record = {"path": "input.yaml", "sha256": sha256_file(input_path)}
             _configuration_paths(output, configurations)
             shutil.copytree(dataset_path, output / "dataset")
-            dataset_record = adapter.dataset_identity(verified)
+            dataset_record = dict(dataset.identity)
             dataset_record.update(dataset_metadata or {})
             dataset_record["source_path"] = "dataset"
+            dataset_record["verification"] = dataset.verification
             run_id = f"run-{uuid.uuid4().hex}"
             manifest: dict[str, object] = {
                 "analysis": {"pairwise": False},
@@ -336,16 +330,12 @@ def _resolved_workloads(
     root: Path,
     manifest: dict[str, object],
     workspace: Path,
-    prepared_dataset: object | None = None,
+    prepared_dataset: PreparedDataset,
 ) -> dict[str, dict[str, object]]:
-    adapter = adapter_for_manifest(root / "dataset" / "manifest.json")
-    if adapter is None:
-        raise RunError("run dataset does not declare a supported schema")
+    adapter = prepared_dataset.adapter
     execution = manifest["execution"]
     assert isinstance(execution, dict)
-    dataset = prepared_dataset or engine._verify_dataset(
-        adapter, root / "dataset", execution.get("date_range")
-    )
+    dataset = prepared_dataset.value
     expected = execution["workloads"]
     target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
     records, shard_order = _materialize_workloads(
@@ -406,10 +396,12 @@ def _write_results(
 
 
 def execute(
-    root: Path, manifest: dict[str, object], prepared_dataset: object | None = None
+    root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
 ) -> dict[str, object]:
     """Execute or resume performance units declared by an immutable manifest."""
 
+    if not isinstance(prepared_dataset, PreparedDataset):
+        raise RunError("performance execution requires a prepared dataset")
     execution = manifest.get("execution")
     if manifest.get("mode") != "performance" or not isinstance(execution, dict):
         raise RunError("run manifest is not a performance run")

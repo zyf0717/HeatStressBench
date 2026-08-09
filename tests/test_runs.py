@@ -17,7 +17,7 @@ from heatstressbench.app.data.adapters import wbgt_bundle
 from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
-from heatstressbench.app.data.sharded import adapter_for_manifest
+from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as run_engine
@@ -262,7 +262,7 @@ def test_run_creation_records_unavailable_source_without_gating(
     )
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
 
-    result = runs.start(dataset, tmp_path / "run", _images(), cycles=1, timeout=5)
+    result = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
 
     assert result["heatstressbench"]["source"] == "unavailable"  # type: ignore[index]
     assert result["heatstressbench"]["source_state"] == "unknown"  # type: ignore[index]
@@ -273,7 +273,7 @@ def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monk
     generate_bundle(dataset)
     adapter = adapter_for_manifest(dataset / "manifest.json")
     assert adapter is not None
-    prepared = adapter.verify_dataset(dataset)
+    prepared = prepare_dataset(dataset)
     monkeypatch.setattr(
         type(adapter),
         "verify_dataset",
@@ -282,12 +282,11 @@ def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monk
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
 
     result = runs.start(
-        dataset,
+        prepared,
         tmp_path / "run",
         _images(),
         cycles=1,
         timeout=5,
-        prepared_dataset=prepared,
     )
 
     assert result["status"] == "succeeded"
@@ -369,7 +368,7 @@ def test_run_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatc
     generate_bundle(dataset)
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
 
-    run = runs.start(dataset, tmp_path / "run", _images(), cycles=1, timeout=None)
+    run = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=None)
 
     assert run["execution"]["timeout_seconds"] == 240  # type: ignore[index]
 
@@ -396,7 +395,7 @@ def test_execution_makes_projected_workloads_container_readable(
     monkeypatch.setattr(realistic, "project_canonical_workload", restrictive_projector)
     monkeypatch.setattr(run_engine, "run_process", inspect_mode)
 
-    runs.start(dataset, tmp_path / "run", _images(), cycles=1, timeout=5)
+    runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
 
     assert modes == [0o444] * len(TARGETS)
 
@@ -408,12 +407,16 @@ def test_run_success_resume_verify_and_closed_inventory(
     generate_bundle(dataset)
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
     output = tmp_path / "run"
-    result = runs.start(dataset, output, _images(), cycles=1, timeout=5)
+    result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     assert result["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
     assert runs.verify(output)["status"] == "succeeded"
     assert result["manifest_type"] == "run"
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
+    assert result["dataset"]["verification"] == {  # type: ignore[index]
+        "method": "adapter-schema-and-content-v1",
+        "scope": {"kind": "complete"},
+    }
     assert result["heatstressbench"] == SOURCE_IDENTITY
     assert all(record["upstream"] for record in result["targets"].values())  # type: ignore[union-attr]
     assert all(record["image"]["platform"] == PLATFORM for record in result["targets"].values())  # type: ignore[union-attr,index]
@@ -704,14 +707,18 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     )
     config = resolve_config(load_yaml(config_path), check_environment=False)
     sources: list[Path | None] = []
-    prepared_dataset = object()
+    prepared_values: list[object] = []
 
     def prepare(output: Path, inputs, start, end) -> object:
         sources.append(inputs.source)
         assert start.isoformat() == "2025-01-01"
         assert end.isoformat() == "2025-01-07"
         generate_bundle(output, row_count=1)
-        return prepared_dataset
+        adapter = adapter_for_manifest(output / "manifest.json")
+        assert adapter is not None
+        value = adapter.verify_dataset(output)
+        prepared_values.append(value)
+        return value
 
     provider = SimpleNamespace(
         acquire=None,
@@ -722,16 +729,16 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
-    bundle, classification, metadata, prepared = run_service._dataset(config, workspace)
+    prepared, classification, metadata = run_service._dataset(config, workspace)
 
-    assert bundle == workspace / "dataset"
+    assert prepared.root == (workspace / "dataset").resolve()
     assert classification == "reacquirable"
     assert sources == [acquisition]
     assert metadata["input_source"] == {
         "kind": "acquisition",
         "path": str(acquisition.resolve()),
     }
-    assert prepared is prepared_dataset
+    assert prepared.value is prepared_values[0]
 
 
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
@@ -774,7 +781,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
     monkeypatch.setattr(run_engine, "run_process", _fake_process(calls=calls))
 
     result = runs.start(
-        dataset,
+        prepare_dataset(dataset),
         tmp_path / "run",
         _images(),
         cycles=1,
@@ -799,7 +806,7 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     monkeypatch.setattr(run_engine, "run_process", _fake_process(failures, calls))
     output = tmp_path / "run"
     with pytest.raises(RunError, match="failed execution units"):
-        runs.start(dataset, output, _images(), cycles=1, timeout=5)
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     assert calls == list(TARGETS)
     partial = runs.verify(output)
     assert partial["status"] == "failed"
@@ -823,7 +830,7 @@ def test_resume_allows_stale_source_and_audit_reports_it(tmp_path: Path, monkeyp
     monkeypatch.setattr(run_engine, "run_process", _fake_process(failures, calls))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(dataset, output, _images(), cycles=1, timeout=5)
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     failures.clear()
     calls.clear()
 
@@ -841,7 +848,7 @@ def test_verify_ignores_stale_source(tmp_path: Path, monkeypatch) -> None:
     generate_bundle(dataset)
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(dataset, output, _images(), cycles=1, timeout=5)
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     assert runs.verify(output)["status"] == "succeeded"
     audit = audit_run(
         output,
@@ -857,7 +864,7 @@ def test_verify_ignores_changed_upstream_identity_but_audit_reports_it(
     generate_bundle(dataset)
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(dataset, output, _images(), cycles=1, timeout=5)
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     original = run_engine.check_target
 
     def changed(target: str) -> dict[str, object]:
@@ -881,7 +888,7 @@ def test_resume_requires_image_availability_but_not_recorded_platform(
     monkeypatch.setattr(run_engine, "run_process", _fake_process(failures))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(dataset, output, _images(), cycles=1, timeout=5)
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
 
     def inspect(reference: str) -> dict[str, object]:
         if mode == "absent":
@@ -910,7 +917,7 @@ def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
     monkeypatch.setattr(run_engine, "run_process", _fake_process(failures))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(dataset, output, _images(), cycles=1, timeout=5)
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     failures.clear()
     inspected: list[str] = []
 

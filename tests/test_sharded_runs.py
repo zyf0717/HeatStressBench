@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app.data import sharded
-from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
+from heatstressbench.app.data.sharded import MaterializedShard, PreparedDataset, TargetShard
 from heatstressbench.app.run import engine as runs_sharded
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
@@ -71,6 +71,16 @@ class FakeAdapter:
         self, dataset: object, shard: object, output: Path
     ) -> MaterializedShard:
         raise NotImplementedError
+
+
+def _prepared(adapter: FakeAdapter, dataset: FakeDataset) -> PreparedDataset:
+    return PreparedDataset(
+        dataset.root,
+        adapter,
+        dataset,
+        adapter.dataset_identity(dataset),
+        {"method": "test", "scope": {"kind": "complete"}},
+    )
 
 
 def _materialized(output: Path) -> MaterializedShard:
@@ -159,19 +169,23 @@ def test_validation_accepts_legacy_interrupted_attempt() -> None:
         runs_sharded._validate_attempts(state, FakeAdapter(), shard, "heatstress")
 
 
-def test_run_rejects_dataset_without_registered_schema(
+def test_preparation_rejects_dataset_without_registered_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sharded, "adapter_for_manifest", lambda path: None)
 
     with pytest.raises(RunError, match="supported sharded schema"):
-        runs_sharded.start(
+        sharded.prepare_dataset(tmp_path / "dataset")
+
+
+def test_run_engine_rejects_raw_dataset_path(tmp_path: Path) -> None:
+    with pytest.raises(RunError, match="requires a prepared dataset"):
+        runs_sharded.start(  # type: ignore[arg-type]
             tmp_path / "dataset",
             tmp_path / "run",
             {},
             cycles=1,
             timeout=1,
-            maximum_workers=2,
         )
 
 
@@ -350,9 +364,10 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
     monkeypatch.setattr(runs_sharded.tempfile, "mkdtemp", measured_mkdtemp)
     monkeypatch.setattr(runs_sharded.shutil, "rmtree", measured_rmtree)
-    monkeypatch.setattr(runs_sharded, "verify", lambda path, **_kwargs: run)
+    monkeypatch.setattr(runs_sharded, "_verify_prepared", lambda *_args: run)
 
-    result = runs_sharded._execute(root, run, ExecutingAdapter(), FakeDataset(tmp_path), shards)
+    adapter = ExecutingAdapter()
+    result = runs_sharded._execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), shards)
 
     assert result["status"] == "succeeded"
     assert maximum_materializations == 2
@@ -412,15 +427,15 @@ def test_saturated_execution_backpressures_parallel_materialization(
         }
     }
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
-    monkeypatch.setattr(runs_sharded, "verify", lambda path, **_kwargs: run)
+    monkeypatch.setattr(runs_sharded, "_verify_prepared", lambda *_args: run)
+    adapter = SaturatedAdapter()
 
     with ThreadPoolExecutor(max_workers=1) as coordinator:
         execution = coordinator.submit(
             runs_sharded._execute,
             root,
             run,
-            SaturatedAdapter(),
-            FakeDataset(tmp_path),
+            _prepared(adapter, FakeDataset(tmp_path)),
             shards,
         )
         try:
@@ -494,7 +509,8 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
 
     with pytest.raises(RuntimeError, match="unexpected materialization failure"):
-        runs_sharded._execute(root, run, FailingAdapter(), FakeDataset(tmp_path), shards)
+        adapter = FailingAdapter()
+        runs_sharded._execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), shards)
 
     assert "failure" in materialized
     assert len(materialized) < len(shards)
@@ -529,6 +545,7 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
     monkeypatch.setattr(runs_sharded, "_execute_unit", interrupt)
 
     with pytest.raises(KeyboardInterrupt):
-        runs_sharded._execute(root, run, InterruptibleAdapter(), FakeDataset(tmp_path), (shard,))
+        adapter = InterruptibleAdapter()
+        runs_sharded._execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), (shard,))
 
     assert not tuple(tmp_path.glob(f".{root.name}-*"))

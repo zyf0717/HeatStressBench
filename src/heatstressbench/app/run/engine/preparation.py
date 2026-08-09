@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
 from pathlib import Path
 
-from heatstressbench.app.data.sharded import ShardedDatasetAdapter
+from heatstressbench.app.data.sharded import PreparedDataset
 from heatstressbench.app.provenance import capture_dirty_patch, capture_source_identity
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
@@ -27,8 +26,7 @@ from heatstressbench.framework.records import sha256_file
 
 
 def _prepare(
-    adapter: ShardedDatasetAdapter,
-    dataset_path: Path,
+    prepared: PreparedDataset,
     output: Path,
     images: dict[str, dict[str, object]],
     *,
@@ -38,8 +36,6 @@ def _prepare(
     maximum_workers: int,
     maximum_materializers: int,
     diagnostics: bool,
-    date_from: date | None,
-    date_to: date | None,
     target_order: tuple[str, ...],
     input_bytes: bytes | None,
     pairwise: bool,
@@ -47,8 +43,7 @@ def _prepare(
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
     verification_workers: int,
-    prepared_dataset: object | None,
-) -> tuple[dict[str, object], object, tuple[object, ...]]:
+) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
     source_identity = capture_source_identity(runtime.resolve_source_identity)
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
@@ -82,13 +77,11 @@ def _prepare(
         )
     ):
         raise RunError("run cycles and timeout must be positive")
-    selection = _date_range(date_from, date_to)
+    selection = _date_range(prepared.start, prepared.end)
+    adapter = prepared.adapter
+    dataset = prepared.value
+    dataset_path = prepared.root
     try:
-        dataset = (
-            prepared_dataset
-            if prepared_dataset is not None
-            else runtime._verify_dataset(adapter, dataset_path, selection)
-        )
         shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
         output_format = getattr(adapter, "result_format", "parquet")
         result_store(output_format, shard_count=len(shards))
@@ -134,9 +127,10 @@ def _prepare(
             destination.chmod(0o444)
         bundled_dataset = output / "dataset"
         runtime.shutil.copytree(dataset_path, bundled_dataset)
-        dataset_record = adapter.dataset_identity(dataset)
+        dataset_record = dict(prepared.identity)
         dataset_record.update(dataset_metadata or {})
         dataset_record["source_path"] = "dataset"
+        dataset_record["verification"] = prepared.verification
         supporting = getattr(adapter, "run_artifacts", lambda _dataset: {})(dataset)
         if supporting:
             records = []
@@ -192,7 +186,7 @@ def _prepare(
         }
         _write(output / "run-manifest.json", run)
         initialize_state(output, str(run["id"]))
-        return run, dataset, shards
+        return run, prepared, shards
     except BaseException:
         remove_tree(output)
         raise

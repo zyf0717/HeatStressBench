@@ -14,7 +14,11 @@ from dataclasses import asdict
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.data.sharded import MaterializedShard, ShardedDatasetAdapter
+from heatstressbench.app.data.sharded import (
+    MaterializedShard,
+    PreparedDataset,
+    ShardedDatasetAdapter,
+)
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.engine import (
@@ -237,13 +241,14 @@ def _scheduler_limits(run: dict[str, object]) -> tuple[int, int]:
 def _execute(
     root: Path,
     run: dict[str, object],
-    adapter: ShardedDatasetAdapter,
-    dataset: object,
+    prepared_dataset: PreparedDataset,
     shards: tuple[object, ...],
     *,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
+    adapter = prepared_dataset.adapter
+    dataset = prepared_dataset.value
     set_phase(root, "running", section="execution", status="running")
     succeeded = True
     maximum_materializers, maximum_workers = _scheduler_limits(run)
@@ -335,13 +340,5 @@ def _execute(
     )
     if not succeeded:
         raise RunError(f"sharded run has failed execution units; manifest: {root}")
-    verified = (
-        runtime.verify(root, _prepared=(adapter, dataset))
-        if verification_workers == DEFAULT_VERIFICATION_WORKERS
-        else runtime.verify(
-            root,
-            verification_workers=verification_workers,
-            _prepared=(adapter, dataset),
-        )
-    )
+    verified = runtime._verify_prepared(root, prepared_dataset, verification_workers)
     return {**verified, "status": "succeeded"}

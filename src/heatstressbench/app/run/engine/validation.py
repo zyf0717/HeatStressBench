@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.data.sharded import ShardedDatasetAdapter
+from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.common import valid_image
@@ -16,7 +16,6 @@ from heatstressbench.app.run.engine import (
     DEFAULT_VERIFICATION_WORKERS,
     MANIFEST_VERSION,
     TARGETS,
-    _current_dataset,
     _initialize_materializer_process,
     _load_run_manifest,
     _load_state,
@@ -249,17 +248,17 @@ def _verify_shards(
 
 def verify(
     root: Path,
+    prepared: PreparedDataset,
     *,
-    dataset: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
-    prepared: tuple[ShardedDatasetAdapter, object] | None = None,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     root = root.resolve()
     set_phase(root, "verifying", section="verification", status="running")
     run = _load_run_manifest(root, terminal=True)
-    adapter, verified = prepared or _current_dataset(root, run, dataset)
-    shards = _run_shards(run, adapter, verified)
+    adapter = prepared.adapter
+    verified = prepared.value
+    shards = _run_shards(run, prepared)
     targets = run.get("targets")
     execution = run.get("execution")
     target_order = execution.get("target_order") if isinstance(execution, dict) else None

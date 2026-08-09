@@ -10,10 +10,10 @@ from pathlib import Path
 
 from heatstressbench.app.data.sharded import (
     MaterializedShard,
+    PreparedDataset,
     ShardedDatasetAdapter,
     TargetShard,
-    adapter_for_manifest,
-    adapter_for_schema,
+    prepare_dataset,
 )
 from heatstressbench.app.provenance import (
     resolve_source_identity as resolve_source_identity,
@@ -90,26 +90,6 @@ def _selected_dates(value: object) -> tuple[date, date] | None:
     if value != {"end": end.isoformat(), "start": start.isoformat()} or start > end:
         raise RunError("sharded run date range differs")
     return start, end
-
-
-def _select_dataset(adapter: ShardedDatasetAdapter, dataset: object, value: object) -> object:
-    selected = _selected_dates(value)
-    if selected is None:
-        return dataset
-    try:
-        return adapter.select_dataset(dataset, *selected)
-    except AttributeError as error:
-        raise RunError("sharded dataset does not support date selection") from error
-
-
-def _verify_dataset(adapter: ShardedDatasetAdapter, path: Path, selection: object) -> object:
-    selected = _selected_dates(selection)
-    if selected is None:
-        return adapter.verify_dataset(path)
-    verifier = getattr(adapter, "verify_selected_dataset", None)
-    if verifier is None:
-        return _select_dataset(adapter, adapter.verify_dataset(path), selection)
-    return verifier(path, *selected)
 
 
 def _state_key(adapter: ShardedDatasetAdapter, shard: object, target: str) -> str:
@@ -233,8 +213,7 @@ def _configured_targets(
 
 
 def _prepare(
-    adapter: ShardedDatasetAdapter,
-    dataset_path: Path,
+    dataset: PreparedDataset,
     output: Path,
     images: dict[str, dict[str, object]],
     *,
@@ -244,8 +223,6 @@ def _prepare(
     maximum_workers: int,
     maximum_materializers: int,
     diagnostics: bool,
-    date_from: date | None,
-    date_to: date | None,
     target_order: tuple[str, ...],
     input_bytes: bytes | None = None,
     pairwise: bool = False,
@@ -253,13 +230,11 @@ def _prepare(
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
-    prepared_dataset: object | None = None,
-) -> tuple[dict[str, object], object, tuple[object, ...]]:
+) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
     from heatstressbench.app.run.engine.preparation import _prepare as prepare
 
     return prepare(
-        adapter,
-        dataset_path,
+        dataset,
         output,
         images,
         cycles=cycles,
@@ -268,8 +243,6 @@ def _prepare(
         maximum_workers=maximum_workers,
         maximum_materializers=maximum_materializers,
         diagnostics=diagnostics,
-        date_from=date_from,
-        date_to=date_to,
         target_order=target_order,
         input_bytes=input_bytes,
         pairwise=pairwise,
@@ -277,7 +250,6 @@ def _prepare(
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
-        prepared_dataset=prepared_dataset,
     )
 
 
@@ -462,8 +434,7 @@ def _scheduler_limits(run: dict[str, object]) -> tuple[int, int]:
 def _execute(
     root: Path,
     run: dict[str, object],
-    adapter: ShardedDatasetAdapter,
-    dataset: object,
+    dataset: PreparedDataset,
     shards: tuple[object, ...],
     *,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
@@ -473,7 +444,6 @@ def _execute(
     return execute(
         root,
         run,
-        adapter,
         dataset,
         shards,
         verification_workers=verification_workers,
@@ -481,7 +451,7 @@ def _execute(
 
 
 def start(
-    dataset: Path,
+    dataset: PreparedDataset,
     output: Path,
     images: dict[str, dict[str, object]],
     *,
@@ -492,23 +462,18 @@ def start(
     maximum_materializers: int = DEFAULT_MAXIMUM_MATERIALIZERS,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
     diagnostics: bool = False,
-    date_from: date | None = None,
-    date_to: date | None = None,
     target_order: tuple[str, ...] = TARGETS,
     input_bytes: bytes | None = None,
     pairwise: bool = False,
     reproduction_classification: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
-    prepared_dataset: object | None = None,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
-    adapter = adapter_for_manifest(dataset.resolve() / "manifest.json")
-    if adapter is None:
-        raise RunError("dataset does not declare a supported sharded schema")
-    run, verified, shards = _prepare(
-        adapter,
-        dataset.absolute(),
+    if not isinstance(dataset, PreparedDataset):
+        raise RunError("run execution requires a prepared dataset")
+    run, prepared, shards = _prepare(
+        dataset,
         output.absolute(),
         images,
         cycles=cycles,
@@ -517,8 +482,6 @@ def start(
         maximum_workers=maximum_workers,
         maximum_materializers=maximum_materializers,
         diagnostics=diagnostics,
-        date_from=date_from,
-        date_to=date_to,
         target_order=target_order,
         input_bytes=input_bytes,
         pairwise=pairwise,
@@ -526,13 +489,11 @@ def start(
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
-        prepared_dataset=prepared_dataset,
     )
     return _execute(
         output.absolute(),
         run,
-        adapter,
-        verified,
+        prepared,
         shards,
         verification_workers=verification_workers,
     )
@@ -586,9 +547,7 @@ def _load_run_manifest(root: Path, *, terminal: bool) -> dict[str, object]:
     }
 
 
-def _current_dataset(
-    root: Path, run: dict[str, object], override: Path | None
-) -> tuple[ShardedDatasetAdapter, object]:
+def _restore_dataset(root: Path, run: dict[str, object], override: Path | None) -> PreparedDataset:
     record = run.get("dataset")
     if (
         not isinstance(record, dict)
@@ -608,26 +567,35 @@ def _current_dataset(
         schema_id = record.get("schema_id")
         if not isinstance(schema_id, str):
             raise RunError("sharded run dataset identity differs")
-        adapter = adapter_for_schema(schema_id)
         execution = run.get("execution")
         selection = execution.get("date_range") if isinstance(execution, dict) else object()
-        source_dataset = _verify_dataset(adapter, path, selection)
+        selected = _selected_dates(selection)
+        prepared = prepare_dataset(
+            path,
+            start=selected[0] if selected is not None else None,
+            end=selected[1] if selected is not None else None,
+        )
+        if prepared.adapter.schema_id != schema_id:
+            raise RunError("sharded run dataset identity differs")
     except Exception as error:
         raise RunError(str(error)) from error
-    current_identity = adapter.dataset_identity(source_dataset)
+    current_identity = prepared.identity
     expected_identity = {**record, "source_path": str(path)}
-    if any(
-        expected_identity.get(key) != value
-        for key, value in current_identity.items()
-        if key != "preset"
+    if (
+        any(
+            expected_identity.get(key) != value
+            for key, value in current_identity.items()
+            if key != "preset"
+        )
+        or record.get("verification") != prepared.verification
     ):
         raise RunError("sharded run dataset identity differs")
-    return adapter, source_dataset
+    return prepared
 
 
-def _run_shards(
-    run: dict[str, object], adapter: ShardedDatasetAdapter, dataset: object
-) -> tuple[object, ...]:
+def _run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[object, ...]:
+    adapter = prepared.adapter
+    dataset = prepared.value
     _scheduler_limits(run)
     execution = run.get("execution")
     if (
@@ -740,16 +708,15 @@ def resume(
     _require_verification_workers(verification_workers)
     root = root.resolve()
     run = _load_run_manifest(root, terminal=False)
-    adapter, verified = _current_dataset(root, run, dataset)
-    shards = _run_shards(run, adapter, verified)
+    prepared = _restore_dataset(root, run, dataset)
+    shards = _run_shards(run, prepared)
     if run["status"] == "succeeded":
-        return verify(root, dataset=dataset, verification_workers=verification_workers)
-    _require_images(run, adapter, shards, root)
+        return _verify_prepared(root, prepared, verification_workers)
+    _require_images(run, prepared.adapter, shards, root)
     return _execute(
         root,
         run,
-        adapter,
-        verified,
+        prepared,
         shards,
         verification_workers=verification_workers,
     )
@@ -760,13 +727,23 @@ def verify(
     *,
     dataset: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
-    _prepared: tuple[ShardedDatasetAdapter, object] | None = None,
+) -> dict[str, object]:
+    root = root.resolve()
+    run = _load_run_manifest(root, terminal=True)
+    return _verify_prepared(
+        root,
+        _restore_dataset(root, run, dataset),
+        verification_workers,
+    )
+
+
+def _verify_prepared(
+    root: Path, prepared: PreparedDataset, verification_workers: int
 ) -> dict[str, object]:
     from heatstressbench.app.run.engine.validation import verify as validate
 
     return validate(
         root,
-        dataset=dataset,
+        prepared,
         verification_workers=verification_workers,
-        prepared=_prepared,
     )

@@ -7,7 +7,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
@@ -22,7 +22,7 @@ from heatstressbench.app.config import load_yaml, resolve_config
 from heatstressbench.app.config.model import ResolvedConfig
 from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
-from heatstressbench.app.data.sharded import adapter_for_manifest
+from heatstressbench.app.data.sharded import PreparedDataset, adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.csv import build_csv_bundle
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.run import engine
@@ -78,12 +78,12 @@ def _existing_source_root(path: Path) -> Path:
 
 def _dataset(
     config: ResolvedConfig, workspace: Path
-) -> tuple[Path, str, dict[str, object], object | None]:
+) -> tuple[PreparedDataset, str, dict[str, object]]:
     output = workspace / "dataset"
     if config.dataset.provider == "csv":
         assert config.dataset.path is not None
         build_csv_bundle(config.dataset.path, config.dataset.mapping, output)
-        return output, "self-contained", {"preset": None, "provider": "csv"}, None
+        return prepare_dataset(output), "self-contained", {"preset": None, "provider": "csv"}
     preset_id = config.dataset.preset or "generator-n"
     definition, preset_path, preset_digest = load("presets", preset_id)
     provider_id = manifest_provider(definition)
@@ -105,7 +105,11 @@ def _dataset(
             actual_schema = schema.get("id") if isinstance(schema, dict) else schema
         if adapter is not None and actual_schema == expected_schema:
             return (
-                existing,
+                prepare_dataset(
+                    existing,
+                    start=config.dataset.date_from,
+                    end=config.dataset.date_to,
+                ),
                 "reacquirable",
                 {
                     "input_source": {"kind": "bundle", "path": str(existing)},
@@ -113,7 +117,6 @@ def _dataset(
                     "preset_sha256": preset_digest,
                     "provider": provider_id,
                 },
-                None,
             )
         source = existing
         source_metadata = {"input_source": {"kind": "acquisition", "path": str(existing)}}
@@ -122,7 +125,7 @@ def _dataset(
         implementation.acquire(preset_path, source)
     inputs = BuildInputs(preset_path, source=source)
     prepare = getattr(implementation, "prepare", None)
-    prepared = (
+    verified = (
         prepare(output, inputs, config.dataset.date_from, config.dataset.date_to)
         if prepare is not None
         else None
@@ -130,7 +133,12 @@ def _dataset(
     if prepare is None:
         implementation.build(output, inputs)
     return (
-        output,
+        prepare_dataset(
+            output,
+            start=config.dataset.date_from,
+            end=config.dataset.date_to,
+            verified=verified,
+        ),
         "self-contained" if provider_id == "generated" else "reacquirable",
         {
             **source_metadata,
@@ -138,7 +146,6 @@ def _dataset(
             "preset_sha256": preset_digest,
             "provider": provider_id,
         },
-        prepared,
     )
 
 
@@ -176,22 +183,6 @@ def _target_source(target: str, version: str, workspace: Path) -> Path | None:
     except OSError as error:
         raise TargetError(f"target source acquisition failed: {target}") from error
     return source
-
-
-def _manifest_date_range(execution: dict[str, object]) -> tuple[date | None, date | None]:
-    value = execution.get("date_range")
-    if value is None:
-        return None, None
-    if not isinstance(value, dict) or set(value) != {"start", "end"}:
-        raise RunError("resolved run date range differs")
-    try:
-        start = date.fromisoformat(str(value["start"]))
-        end = date.fromisoformat(str(value["end"]))
-    except ValueError as error:
-        raise RunError("resolved run date range differs") from error
-    if value != {"start": start.isoformat(), "end": end.isoformat()} or start > end:
-        raise RunError("resolved run date range differs")
-    return start, end
 
 
 def _images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, object]]:
@@ -321,7 +312,7 @@ def execute_config(path: Path) -> dict[str, object]:
     workspace: Path | None = None
     try:
         workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
-        dataset, classification, dataset_metadata, prepared_dataset = _dataset(config, workspace)
+        dataset, classification, dataset_metadata = _dataset(config, workspace)
         images = _images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
         try:
@@ -346,11 +337,8 @@ def execute_config(path: Path) -> dict[str, object]:
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                     verification_workers=config.scheduler.verification_workers,
-                    date_from=config.dataset.date_from,
-                    date_to=config.dataset.date_to,
-                    prepared_dataset=prepared_dataset,
                 )
-                performance_run.execute(output, manifest, prepared_dataset)
+                performance_run.execute(output, manifest, dataset)
             else:
                 engine.start(
                     dataset,
@@ -361,14 +349,11 @@ def execute_config(path: Path) -> dict[str, object]:
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                     verification_workers=config.scheduler.verification_workers,
-                    date_from=config.dataset.date_from,
-                    date_to=config.dataset.date_to,
                     target_order=target_order,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
                     reproduction_classification=classification,
                     dataset_metadata=dataset_metadata,
-                    prepared_dataset=prepared_dataset,
                 )
         except Exception:
             _failure_bundle(output)
@@ -424,7 +409,7 @@ def execute_manifest(path: Path) -> dict[str, object]:
         raise RunError("resolved rerun input YAML identity differs")
     output = source_root.with_name(f"{source_root.name}-rerun-{uuid.uuid4().hex[:8]}")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
-    date_from, date_to = _manifest_date_range(execution)
+    prepared_dataset = engine._restore_dataset(source_root, manifest, None)
     if manifest.get("mode") == "performance":
         performance = execution.get("performance")
         workloads = execution.get("workloads")
@@ -437,7 +422,7 @@ def execute_manifest(path: Path) -> dict[str, object]:
             else None
         )
         rerun_manifest = performance_run.prepare(
-            source_root / "dataset",
+            prepared_dataset,
             output,
             images,
             target_order=tuple(target_order),
@@ -459,13 +444,11 @@ def execute_manifest(path: Path) -> dict[str, object]:
             maximum_workers=int(scheduler.get("maximum_workers", 1)),
             maximum_materializers=int(scheduler.get("maximum_materializers", 1)),
             verification_workers=int(scheduler.get("verification_workers", 1)),
-            date_from=date_from,
-            date_to=date_to,
         )
-        performance_run.execute(output, rerun_manifest)
+        performance_run.execute(output, rerun_manifest, prepared_dataset)
         return _finish(output, pairwise=False)
     engine.start(
-        source_root / "dataset",
+        prepared_dataset,
         output,
         images,
         cycles=int(execution["cycles"]),
@@ -474,8 +457,6 @@ def execute_manifest(path: Path) -> dict[str, object]:
         maximum_workers=int(scheduler["maximum_workers"]),
         maximum_materializers=int(scheduler["maximum_materializers"]),
         verification_workers=int(scheduler.get("verification_workers", 1)),
-        date_from=date_from,
-        date_to=date_to,
         target_order=tuple(target_order),
         input_bytes=input_bytes,
         pairwise=pairwise,
@@ -502,7 +483,7 @@ def resume_run(root: Path) -> dict[str, object]:
     _archive_failure_bundle(root)
     try:
         if manifest.get("mode") == "performance":
-            performance_run.execute(root, manifest)
+            performance_run.execute(root, manifest, engine._restore_dataset(root, manifest, None))
         else:
             engine.resume(root)
     except Exception:

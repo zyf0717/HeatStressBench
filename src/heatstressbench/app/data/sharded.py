@@ -61,6 +61,51 @@ class ShardedDatasetAdapter(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class PreparedDataset:
+    """One dataset verified and resolved for a single run invocation."""
+
+    root: Path
+    adapter: ShardedDatasetAdapter
+    value: object
+    identity: dict[str, object]
+    verification: dict[str, object]
+    start: date | None = None
+    end: date | None = None
+
+
+def prepare_dataset(
+    root: Path,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+    verified: object | None = None,
+) -> PreparedDataset:
+    """Create the mandatory verified boundary consumed by run engines."""
+
+    if (start is None) != (end is None) or (start is not None and end is not None and start > end):
+        raise RunError("dataset preparation date range is invalid")
+    root = root.resolve()
+    adapter = adapter_for_manifest(root / "manifest.json")
+    if adapter is None:
+        raise RunError("dataset does not declare a supported sharded schema")
+    value = verified
+    if value is None:
+        value = (
+            adapter.verify_selected_dataset(root, start, end)
+            if start is not None and end is not None
+            else adapter.verify_dataset(root)
+        )
+    identity = adapter.dataset_identity(value)
+    if not isinstance(identity, dict):
+        raise RunError("prepared dataset identity differs")
+    scope: dict[str, object] = {"kind": "complete"}
+    if start is not None and end is not None:
+        scope = {"date_from": start.isoformat(), "date_to": end.isoformat(), "kind": "selected"}
+    verification = {"method": "adapter-schema-and-content-v1", "scope": scope}
+    return PreparedDataset(root, adapter, value, identity, verification, start, end)
+
+
+@dataclass(frozen=True, slots=True)
 class SingleShard:
     id: str
     candidate_rows: int

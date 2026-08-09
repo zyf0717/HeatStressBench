@@ -15,6 +15,7 @@ from heatstressbench.app.data.era5.sharded import (
     sharded_bundle_id,
     verify_sharded_era5_dataset,
 )
+from heatstressbench.app.data.sharded import prepare_dataset
 from heatstressbench.app.parquet import (
     DIAGNOSTIC_HEADER,
     PYARROW_VERSION,
@@ -260,7 +261,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     )
     output = tmp_path / "run"
     result = runs.start(
-        dataset,
+        prepare_dataset(dataset),
         output,
         _images(),
         cycles=1,
@@ -303,7 +304,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     calls.clear()
     default_output = tmp_path / "run-default"
     default_result = runs.start(
-        dataset,
+        prepare_dataset(dataset),
         default_output,
         _images(),
         cycles=1,
@@ -322,7 +323,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
 
     with pytest.raises(RunError, match="at least 24"):
         runs.start(
-            dataset,
+            prepare_dataset(dataset),
             tmp_path / "run-invalid",
             _images(),
             cycles=1,
@@ -331,7 +332,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         )
     with pytest.raises(RunError, match="maximum workers must be positive"):
         runs.start(
-            dataset,
+            prepare_dataset(dataset),
             tmp_path / "run-invalid-workers",
             _images(),
             cycles=1,
@@ -340,7 +341,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         )
     with pytest.raises(RunError, match="maximum materializers must be positive"):
         runs.start(
-            dataset,
+            prepare_dataset(dataset),
             tmp_path / "run-invalid-materializers",
             _images(),
             cycles=1,
@@ -357,7 +358,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     selected = TARGETS[1:]
 
     result = runs.start(
-        dataset,
+        prepare_dataset(dataset),
         output,
         {target: image for target, image in _images().items() if target in selected},
         cycles=1,
@@ -380,7 +381,7 @@ def test_sharded_run_can_enable_heatstress_jl_diagnostics(tmp_path: Path, monkey
     output = tmp_path / "run"
 
     result = runs.start(
-        dataset,
+        prepare_dataset(dataset),
         output,
         _images(),
         cycles=1,
@@ -404,44 +405,42 @@ def test_run_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypat
     output = tmp_path / "run"
 
     result = runs.start(
-        dataset,
+        prepare_dataset(dataset, start=date(2025, 1, 2), end=date(2025, 1, 2)),
         output,
         _images(),
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
         verification_workers=2,
-        date_from=date(2025, 1, 2),
-        date_to=date(2025, 1, 2),
     )
 
     assert result["execution"]["date_range"] == {
         "end": "2025-01-02",
         "start": "2025-01-02",
     }
+    assert result["dataset"]["verification"] == {  # type: ignore[index]
+        "method": "adapter-schema-and-content-v1",
+        "scope": {
+            "date_from": "2025-01-02",
+            "date_to": "2025-01-02",
+            "kind": "selected",
+        },
+    }
     assert calls == list(TARGETS) * 2
     assert {path.name for path in (output / "results").iterdir()} == {"2025-01-02"}
     assert runs.verify(output, verification_workers=2)["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
 
-    with pytest.raises(RunError, match="ordered start and end"):
-        runs.start(
+    with pytest.raises(RunError, match="date range is invalid"):
+        prepare_dataset(
             dataset,
-            tmp_path / "missing-end",
-            _images(),
-            cycles=1,
-            timeout=5,
-            date_from=date(2025, 1, 2),
+            start=date(2025, 1, 2),
         )
-    with pytest.raises(RunError, match="unavailable or incomplete"):
-        runs.start(
+    with pytest.raises(BundleError, match="unavailable or incomplete"):
+        prepare_dataset(
             dataset,
-            tmp_path / "missing-day",
-            _images(),
-            cycles=1,
-            timeout=5,
-            date_from=date(2025, 1, 3),
-            date_to=date(2025, 1, 4),
+            start=date(2025, 1, 3),
+            end=date(2025, 1, 4),
         )
 
 
@@ -453,7 +452,7 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     output = tmp_path / "run"
     with pytest.raises(RunError, match="failed execution units"):
         runs.start(
-            dataset,
+            prepare_dataset(dataset),
             output,
             _images(),
             cycles=1,
@@ -475,7 +474,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
     concurrent = tmp_path / "concurrent"
 
     runs.start(
-        dataset,
+        prepare_dataset(dataset),
         serial,
         _images(),
         cycles=1,
@@ -484,7 +483,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
         maximum_workers=1,
     )
     runs.start(
-        dataset,
+        prepare_dataset(dataset),
         concurrent,
         _images(),
         cycles=1,
@@ -510,7 +509,7 @@ def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, m
     monkeypatch.setattr(runs_sharded, "run_process", _fake_process(calls=calls))
     output = tmp_path / "run"
     runs.start(
-        dataset,
+        prepare_dataset(dataset),
         output,
         _images(),
         cycles=1,
@@ -535,7 +534,7 @@ def test_run_verification_rejects_corrupted_parquet(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(runs_sharded, "run_process", _fake_process())
     output = tmp_path / "run"
     runs.start(
-        dataset,
+        prepare_dataset(dataset),
         output,
         _images(),
         cycles=1,
