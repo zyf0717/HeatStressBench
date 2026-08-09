@@ -183,7 +183,7 @@ def _data(args: argparse.Namespace) -> object:
             ),
         )
         return _json(result)
-    return _json(provider.verify(bundle, preset_path))
+    return _json(provider.verify(bundle, preset_path, Path(args.source) if args.source else None))
 
 
 def _target(args: argparse.Namespace) -> object:
@@ -269,9 +269,7 @@ def _public_catalog(args: argparse.Namespace) -> object:
             for target_id in ids("targets"):
                 for version in listed_versions(target_id):
                     resolved = resolve_version(target_id, version)
-                    if definition.get("provider") in resolved.tested["providers"] and (
-                        not resolved.tested["presets"] or reference in resolved.tested["presets"]
-                    ):
+                    if any(claim["dataset"] == reference for claim in resolved.tested):
                         compatible.append({"target": target_id, "version": version})
             record["tested_targets"] = compatible
         elif kind == "targets":
@@ -318,7 +316,10 @@ def _analyze(args: argparse.Namespace) -> object:
 def _run_config(args: argparse.Namespace) -> object:
     from heatstressbench.app.run.service import execute
 
-    result = execute(Path(args.config))
+    result = execute(
+        Path(args.config),
+        dataset_source=Path(args.dataset_source) if args.dataset_source else None,
+    )
     manifest = result["manifest"]
     state = result["state"]
     assert isinstance(manifest, dict) and isinstance(state, dict)
@@ -355,7 +356,10 @@ def _run_config(args: argparse.Namespace) -> object:
 def _resume_run(args: argparse.Namespace) -> object:
     from heatstressbench.app.run.service import resume_run
 
-    result = resume_run(Path(args.run))
+    result = resume_run(
+        Path(args.run),
+        dataset_source=Path(args.dataset_source) if args.dataset_source else None,
+    )
     if args.json_output:
         _emit(result)
     else:
@@ -376,7 +380,9 @@ def _status_run(args: argparse.Namespace) -> object:
             f"Phase: {result['phase']}\n"
             f"Units: {units['succeeded']} succeeded, {units['failed']} failed, "
             f"{units['running']} running\n"
-            f"Reproduction: {result['reproduction']['classification']}"
+            f"Dataset: {result['reproduction']['dataset']}\n"
+            f"Runtime images: {result['reproduction']['runtime_images']}\n"
+            f"Upstream sources: {result['reproduction']['upstream_sources']}"
         )
         for contribution in result.get("contributions", []):
             print(f"Contribution candidate: {contribution}")
@@ -396,9 +402,11 @@ def parser() -> argparse.ArgumentParser:
     validate_command.add_argument("--json", action="store_true", dest="json_output")
     run_command = commands.add_parser("run")
     run_command.add_argument("config")
+    run_command.add_argument("--dataset-source")
     run_command.add_argument("--json", action="store_true", dest="json_output")
     resume_command = commands.add_parser("resume")
     resume_command.add_argument("run")
+    resume_command.add_argument("--dataset-source")
     resume_command.add_argument("--json", action="store_true", dest="json_output")
     status_command = commands.add_parser("status")
     status_command.add_argument("run")
@@ -441,6 +449,7 @@ def parser() -> argparse.ArgumentParser:
     verify = data.add_parser("verify")
     verify.add_argument("preset")
     verify.add_argument("bundle")
+    verify.add_argument("--source")
 
     target = commands.add_parser("target").add_subparsers(dest="action", required=True)
     inspect = target.add_parser("inspect")

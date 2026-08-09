@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 import urllib.error
@@ -44,6 +45,42 @@ from heatstressbench.framework.records import (
     sha256_file,
 )
 
+DEFAULT_GLOBAL_ERA5_SOURCE = Path(".hsb/acquired/era5-global-2025")
+CONTENT_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
+
+
+def _external_dataset_source(
+    root: Path,
+    manifest: dict[str, object],
+    explicit: Path | None,
+) -> Path | None:
+    reproduction = manifest.get("reproduction")
+    if not isinstance(reproduction, dict) or reproduction.get("dataset") == "bundled":
+        return None
+    if reproduction.get("dataset") == "external-source-required":
+        if explicit is None or not explicit.expanduser().resolve().is_dir():
+            raise RunError("external dataset source is required; use --dataset-source PATH")
+        return explicit.expanduser().resolve()
+    try:
+        descriptor = read_object(root / "dataset" / "manifest.json")
+    except Exception as error:
+        raise RunError("external dataset descriptor is unreadable") from error
+    source = descriptor.get("source")
+    content_id = source.get("content_id") if isinstance(source, dict) else None
+    if not isinstance(content_id, str) or CONTENT_ID.fullmatch(content_id) is None:
+        raise RunError("external dataset content identity differs")
+    candidate = (
+        explicit.expanduser().resolve()
+        if explicit is not None
+        else DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
+    )
+    if not candidate.is_dir():
+        raise RunError(
+            f"external dataset source is required: {content_id}; "
+            f"use --dataset-source PATH or place it at {candidate}"
+        )
+    return candidate
+
 
 def _run_timestamp() -> str:
     return datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
@@ -83,7 +120,7 @@ def _dataset(
     if config.dataset.provider == "csv":
         assert config.dataset.path is not None
         build_csv_bundle(config.dataset.path, config.dataset.mapping, output)
-        return prepare_dataset(output), "self-contained", {"preset": None, "provider": "csv"}
+        return prepare_dataset(output), "bundled", {"preset": None, "provider": "csv"}
     preset_id = config.dataset.preset or "generator-n"
     definition, preset_path, preset_digest = load("presets", preset_id)
     provider_id = manifest_provider(definition)
@@ -104,24 +141,49 @@ def _dataset(
             schema = manifest.get("schema")
             actual_schema = schema.get("id") if isinstance(schema, dict) else schema
         if adapter is not None and actual_schema == expected_schema:
+            external_source = None
+            content_id = None
+            if actual_schema == "hsb-wbgt-era5-global-hourly-monthly-v2":
+                descriptor_source = manifest.get("source")
+                content_id = (
+                    descriptor_source.get("content_id")
+                    if isinstance(descriptor_source, dict)
+                    else None
+                )
+                if not isinstance(content_id, str):
+                    raise RunError("external dataset content identity differs")
+                external_source = DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
+                if not external_source.is_dir():
+                    raise RunError(
+                        f"external dataset source is required: {content_id}; "
+                        f"place it at {external_source} or select the acquisition path"
+                    )
             return (
                 prepare_dataset(
                     existing,
                     start=config.dataset.date_from,
                     end=config.dataset.date_to,
+                    external_source=external_source,
                 ),
-                "reacquirable",
+                ("external-content-addressed" if external_source is not None else "bundled"),
                 {
-                    "input_source": {"kind": "bundle", "path": str(existing)},
+                    "input_source": {
+                        "kind": "bundle",
+                        **({"content_id": content_id} if isinstance(content_id, str) else {}),
+                    },
                     "preset": preset_id,
                     "preset_sha256": preset_digest,
                     "provider": provider_id,
                 },
             )
         source = existing
-        source_metadata = {"input_source": {"kind": "acquisition", "path": str(existing)}}
+        source_metadata = {"input_source": {"kind": "acquisition"}}
     elif implementation.acquire is not None:
-        source = workspace / "acquisition"
+        source = (
+            DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
+            if provider_id == "era5" and preset_id == "era5-global-2025"
+            else workspace / "acquisition"
+        )
         implementation.acquire(preset_path, source)
     inputs = BuildInputs(preset_path, source=source)
     prepare = getattr(implementation, "prepare", None)
@@ -132,6 +194,13 @@ def _dataset(
     )
     if prepare is None:
         implementation.build(output, inputs)
+    acquisition = getattr(verified, "acquisition", None)
+    content_id = getattr(acquisition, "content_id", None)
+    if isinstance(content_id, str):
+        source_metadata["input_source"] = {
+            "content_id": content_id,
+            "kind": "acquisition",
+        }
     return (
         prepare_dataset(
             output,
@@ -139,7 +208,9 @@ def _dataset(
             end=config.dataset.date_to,
             verified=verified,
         ),
-        "self-contained" if provider_id == "generated" else "reacquirable",
+        "bundled"
+        if provider_id != "era5" or preset_id != "era5-global-2025"
+        else "external-content-addressed",
         {
             **source_metadata,
             "preset": preset_id,
@@ -349,7 +420,7 @@ def execute_config(path: Path) -> dict[str, object]:
     workspace: Path | None = None
     try:
         workspace = Path(tempfile.mkdtemp(prefix="hsb-run-", dir=config.output_root))
-        dataset, classification, dataset_metadata = _dataset(config, workspace)
+        dataset, dataset_availability, dataset_metadata = _dataset(config, workspace)
         images = _images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
         try:
@@ -369,7 +440,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     timeout=config.timeout,
                     maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
                     input_bytes=loaded.raw,
-                    reproduction_classification=classification,
+                    dataset_availability=dataset_availability,
                     dataset_metadata=dataset_metadata,
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
@@ -389,7 +460,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     target_order=target_order,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
-                    reproduction_classification=classification,
+                    dataset_availability=dataset_availability,
                     dataset_metadata=dataset_metadata,
                 )
         except Exception:
@@ -402,7 +473,11 @@ def execute_config(path: Path) -> dict[str, object]:
         reservation.unlink(missing_ok=True)
 
 
-def execute_manifest(path: Path) -> dict[str, object]:
+def execute_manifest(
+    path: Path,
+    *,
+    dataset_source: Path | None = None,
+) -> dict[str, object]:
     """Execute an exact rerun from immutable resolved identities."""
 
     path = path.expanduser().resolve()
@@ -446,7 +521,8 @@ def execute_manifest(path: Path) -> dict[str, object]:
         raise RunError("resolved rerun input YAML identity differs")
     output = source_root.with_name(f"{source_root.name}-rerun-{uuid.uuid4().hex[:8]}")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
-    prepared_dataset = engine._restore_dataset(source_root, manifest, None)
+    external_source = _external_dataset_source(source_root, manifest, dataset_source)
+    prepared_dataset = engine._restore_dataset(source_root, manifest, None, external_source)
     if manifest.get("mode") == "performance":
         performance = execution.get("performance")
         workloads = execution.get("workloads")
@@ -470,7 +546,7 @@ def execute_manifest(path: Path) -> dict[str, object]:
             timeout=timeout,
             maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
             input_bytes=input_bytes,
-            reproduction_classification=str(reproduction["classification"]),
+            dataset_availability=str(reproduction["dataset"]),
             expected_targets=targets,
             expected_workloads=workloads,
             dataset_metadata={
@@ -497,7 +573,7 @@ def execute_manifest(path: Path) -> dict[str, object]:
         target_order=tuple(target_order),
         input_bytes=input_bytes,
         pairwise=pairwise,
-        reproduction_classification=str(reproduction["classification"]),
+        dataset_availability=str(reproduction["dataset"]),
         expected_targets=targets,
         dataset_metadata={
             key: dataset_record.get(key)
@@ -508,21 +584,38 @@ def execute_manifest(path: Path) -> dict[str, object]:
     return _finish(output, pairwise=pairwise)
 
 
-def execute(path: Path) -> dict[str, object]:
-    return execute_manifest(path) if path.name == "run-manifest.json" else execute_config(path)
+def execute(
+    path: Path,
+    *,
+    dataset_source: Path | None = None,
+) -> dict[str, object]:
+    if path.name == "run-manifest.json":
+        return execute_manifest(path, dataset_source=dataset_source)
+    if dataset_source is not None:
+        raise RunError("--dataset-source is supported only for manifest reruns")
+    return execute_config(path)
 
 
-def resume_run(root: Path) -> dict[str, object]:
+def resume_run(
+    root: Path,
+    *,
+    dataset_source: Path | None = None,
+) -> dict[str, object]:
     manifest = load_run_manifest(root)
     existing_state = read_state(root)
     if (root / "bundle-manifest.json").exists() and existing_state.get("phase") == "succeeded":
         raise RunError("run is already terminal; use `hsb analyze RUN` for new analysis")
     _archive_failure_bundle(root)
+    external_source = _external_dataset_source(root.resolve(), manifest, dataset_source)
     try:
         if manifest.get("mode") == "performance":
-            performance_run.execute(root, manifest, engine._restore_dataset(root, manifest, None))
+            performance_run.execute(
+                root,
+                manifest,
+                engine._restore_dataset(root, manifest, None, external_source),
+            )
         else:
-            engine.resume(root)
+            engine.resume(root, external_source=external_source)
     except Exception:
         _failure_bundle(root)
         raise

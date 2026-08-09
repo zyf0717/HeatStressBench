@@ -34,6 +34,40 @@ from heatstressbench.errors import BundleError, ExecutionError, RunError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
+
+def test_external_dataset_source_is_resolved_by_content_identity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    root = tmp_path / "run"
+    descriptor = root / "dataset" / "manifest.json"
+    descriptor.parent.mkdir(parents=True)
+    content_id = "sha256:" + "a" * 64
+    descriptor.write_bytes(
+        canonical_json(
+            {
+                "source": {
+                    "content_id": content_id,
+                    "kind": "era5-global-acquisition",
+                    "year": 2025,
+                }
+            }
+        )
+    )
+    manifest = {"reproduction": {"dataset": "external-content-addressed"}}
+    cached = tmp_path / "acquired"
+    cached.mkdir(parents=True)
+    monkeypatch.setattr(run_service, "DEFAULT_GLOBAL_ERA5_SOURCE", cached)
+    assert run_service._external_dataset_source(root, manifest, None) == cached
+
+    relocated = tmp_path / "relocated"
+    relocated.mkdir()
+    assert run_service._external_dataset_source(root, manifest, relocated) == relocated
+
+    cached.rmdir()
+    with pytest.raises(RunError, match="--dataset-source PATH"):
+        run_service._external_dataset_source(root, manifest, None)
+
+
 SOURCE_IDENTITY = {
     "version": "1.0.0.dev0",
     "git_commit": "a" * 40,
@@ -491,7 +525,12 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     assert (root / "input.yaml").read_bytes() == original
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
-    assert manifest["reproduction"]["classification"] == "self-contained"
+    assert manifest["reproduction"] == {
+        "dataset": "bundled",
+        "format_version": 1,
+        "runtime_images": "external-content-addressed",
+        "upstream_sources": "external-identified",
+    }
     assert state["phase"] == "succeeded"
     assert state["analysis"]["status"] == "skipped"
     assert not (root / "state").exists()
@@ -565,11 +604,7 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     assert candidate["versions"]["0.4-6"] == {
         "revision": {"version": "0.4-6"},
         "adapter_profile": "meteor-wbgt-v1",
-        "tested": {
-            "providers": ["generated"],
-            "modes": ["comparison"],
-            "presets": ["generator-n"],
-        },
+        "tested": [{"dataset": "generator-n", "mode": "comparison"}],
         "acquisition": {
             "source_sha256": "b" * 64,
             "source_url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
@@ -848,13 +883,50 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     prepared, classification, metadata = run_service._dataset(config, workspace)
 
     assert prepared.root == (workspace / "dataset").resolve()
-    assert classification == "reacquirable"
+    assert classification == "external-content-addressed"
     assert sources == [acquisition]
-    assert metadata["input_source"] == {
-        "kind": "acquisition",
-        "path": str(acquisition.resolve()),
-    }
+    assert metadata["input_source"] == {"kind": "acquisition"}
     assert prepared.value is prepared_values[0]
+
+
+def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        template_yaml().replace("preset: generator-n", "preset: era5-global-2025"),
+        encoding="utf-8",
+    )
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    durable = tmp_path / "acquired" / "era5-global-2025"
+    acquired: list[Path] = []
+
+    def acquire(_preset: Path, output: Path) -> None:
+        acquired.append(output)
+        output.mkdir(parents=True)
+
+    def prepare(output: Path, inputs, _start, _end) -> object:
+        assert inputs.source == durable
+        generate_bundle(output, row_count=1)
+        adapter = adapter_for_manifest(output / "manifest.json")
+        assert adapter is not None
+        return adapter.verify_dataset(output)
+
+    monkeypatch.setattr(run_service, "DEFAULT_GLOBAL_ERA5_SOURCE", durable)
+    monkeypatch.setattr(
+        run_service,
+        "data_provider",
+        lambda _provider_id: SimpleNamespace(
+            acquire=acquire,
+            build=lambda *_args: pytest.fail("prepare should build the dataset"),
+            prepare=prepare,
+        ),
+    )
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    _, classification, _ = run_service._dataset(config, workspace)
+
+    assert acquired == [durable]
+    assert classification == "external-content-addressed"
 
 
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
@@ -908,7 +980,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == 1
+    assert result["manifest_version"] == 2
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]

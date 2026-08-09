@@ -73,8 +73,10 @@ uv run hsb targets
 uv run hsb metrics
 ```
 
-Each target has a small `versions.yaml` catalogue. Listed entries record tested
-dataset/mode coverage; the YAML may select any exact, syntactically valid package
+Each target has a small `versions.yaml` catalogue. Listed entries record exact
+dataset/mode pairs that completed execution and result-contract verification.
+Dataset providers are derived from preset IDs rather than duplicated. The YAML may
+select any exact, syntactically valid package
 version. After an unlisted version runs and verifies successfully, the run bundle
 contains a complete replacement catalogue plus evidence under
 `contribution/targets/<target>/`. The success output links either to a prefilled
@@ -107,6 +109,17 @@ dataset:
   date_from: 2025-01-01
   date_to: 2025-01-07
 ```
+
+Global acquisitions are retained at `.hsb/acquired/era5-global-2025` by default.
+A manifest-only run can be relocated independently of its large source:
+
+```sh
+hsb run RUN/run-manifest.json --dataset-source /data/era5-2025
+hsb resume RUN --dataset-source /data/era5-2025
+```
+
+Locations are supplied at execution time; the recorded content ID remains the
+authority.
 
 ## Performance mode
 

@@ -39,6 +39,7 @@ TIME_VARIABLES = {
     "instantaneous": VARIABLES["instantaneous"],
     "accumulated": VARIABLES["accumulated"],
 }
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class Remote(Protocol):
@@ -89,6 +90,7 @@ class VerifiedEra5Acquisition:
     root: Path
     year: int
     acquisition_sha256: str
+    content_id: str
     total_bytes: int
     artifacts: dict[str, Path]
 
@@ -282,6 +284,26 @@ def _request_record(year: int, requests: tuple[Era5DownloadRequest, ...]) -> dic
     }
 
 
+def acquisition_content_id(year: int, artifacts: list[dict[str, object]]) -> str:
+    """Return a location- and acquisition-session-independent payload identity."""
+
+    identity = {
+        "artifacts": [
+            {
+                "bytes": record.get("bytes"),
+                "path": record.get("path"),
+                "request_sha256": record.get("request_sha256"),
+                "sha256": record.get("sha256"),
+            }
+            for record in artifacts
+        ],
+        "dataset": DATASET_ID,
+        "grid": ["0.25", "0.25"],
+        "year": year,
+    }
+    return f"sha256:{sha256_hex(canonical_json_bytes(identity))}"
+
+
 def verify_global_era5_acquisition(
     root: Path,
     *,
@@ -396,6 +418,7 @@ def verify_global_era5_acquisition(
             or isinstance(record.get("bytes"), bool)
             or int(record["bytes"]) < 1
             or not isinstance(record.get("sha256"), str)
+            or SHA256.fullmatch(str(record["sha256"])) is None
         ):
             raise BundleError(f"ERA5 acquisition artifact record differs: {request.path}")
         path = root / request.path
@@ -411,10 +434,12 @@ def verify_global_era5_acquisition(
         total_bytes += int(record["bytes"])
     if total_bytes != acquisition.get("total_bytes"):
         raise BundleError("ERA5 acquisition total byte count differs")
+    content_id = acquisition_content_id(year, records)
     return VerifiedEra5Acquisition(
         root,
         year,
         sha256_file(acquisition_path),
+        content_id,
         total_bytes,
         paths,
     )

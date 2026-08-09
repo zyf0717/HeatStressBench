@@ -132,8 +132,14 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                 },
                 "id": "run-test",
                 "manifest_type": "run",
-                "manifest_version": 1,
+                "manifest_version": 2,
                 "mode": "comparison",
+                "reproduction": {
+                    "dataset": "external-content-addressed",
+                    "format_version": 1,
+                    "runtime_images": "external-content-addressed",
+                    "upstream_sources": "external-identified",
+                },
                 "scheduler": {"maximum_workers": 2, "timings": "operational-only"},
             }
         )

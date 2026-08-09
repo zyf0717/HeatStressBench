@@ -80,6 +80,29 @@ def test_listed_version_with_new_combination_warns_without_losing_identity() -> 
     assert resolved.recipe["acquisition"]["source_sha256"]
 
 
+def test_tested_claims_are_exact_dataset_mode_pairs() -> None:
+    assert (
+        resolve_version(
+            "meteor",
+            "0.4-5",
+            provider="csv",
+            preset=None,
+            mode="comparison",
+        ).support
+        == "tested"
+    )
+    assert (
+        resolve_version(
+            "meteor",
+            "0.4-5",
+            provider="netcdf",
+            preset=None,
+            mode="comparison",
+        ).support
+        == "untested-combination"
+    )
+
+
 @pytest.mark.parametrize("version", ["latest", "../0.4-5", "0.4-5'", ""])
 def test_invalid_package_version_is_not_resolvable(version: str) -> None:
     with pytest.raises(TargetError, match="not resolvable"):
@@ -96,3 +119,4 @@ def test_catalogues_are_safe_plain_yaml() -> None:
         resolved = resolve_version(target)
         value = yaml.safe_load(resolved.catalogue_path.read_bytes())
         assert set(value) == {"schema_version", "default", "versions"}
+        assert value["schema_version"] == 2

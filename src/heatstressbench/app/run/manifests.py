@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from heatstressbench.app.run.common import now
+from heatstressbench.app.run.common import now, valid_reproduction
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     atomic_write,
@@ -23,7 +23,11 @@ def load_run_manifest(root: Path) -> dict[str, object]:
         value = read_object(path)
     except (OSError, ValueError) as error:
         raise RunError(f"run manifest is invalid: {path}") from error
-    if canonical_json(value) != path.read_bytes() or value.get("manifest_type") != "run":
+    if (
+        canonical_json(value) != path.read_bytes()
+        or value.get("manifest_type") != "run"
+        or not valid_reproduction(value.get("reproduction"))
+    ):
         raise RunError(f"run manifest is invalid: {path}")
     return value
 

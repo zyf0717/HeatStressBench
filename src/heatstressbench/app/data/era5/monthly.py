@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,10 +30,11 @@ from heatstressbench.framework.records import (
     sha256_file,
 )
 
-SCHEMA_ID = "hsb-wbgt-era5-global-hourly-monthly-v1"
+SCHEMA_ID = "hsb-wbgt-era5-global-hourly-monthly-v2"
 FORMAT_VERSION = 2
 INSTANTANEOUS = tuple(NETCDF_NAMES[name] for name in VARIABLES["instantaneous"])
 ACCUMULATED = tuple(NETCDF_NAMES[name] for name in VARIABLES["accumulated"])
+CONTENT_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,9 +111,9 @@ class Era5MonthlyBundleSummary:
     source_bytes: int
 
 
-def _bundle_id(acquisition_sha256: str) -> str:
+def _bundle_id(content_id: str) -> str:
     identity = {
-        "acquisition_sha256": acquisition_sha256,
+        "acquisition_content_id": content_id,
         "format_version": FORMAT_VERSION,
         "schema_id": SCHEMA_ID,
     }
@@ -215,7 +217,11 @@ def _days(acquisition: VerifiedEra5Acquisition) -> tuple[Era5MonthlyDay, ...]:
 
 
 def verify_monthly_era5_dataset(
-    root: Path, *, start: date | None = None, end: date | None = None
+    root: Path,
+    *,
+    acquisition_root: Path | None = None,
+    start: date | None = None,
+    end: date | None = None,
 ) -> Era5MonthlyDataset:
     """Verify a lightweight monthly-source descriptor and its acquisition."""
 
@@ -234,15 +240,15 @@ def verify_monthly_era5_dataset(
     source = manifest.get("source")
     if (
         canonical_json(manifest) != manifest_bytes
-        or not {"bundle_id", "classification", "format_version", "schema_id", "source"}
-        <= set(manifest)
+        or set(manifest) != {"bundle_id", "classification", "format_version", "schema_id", "source"}
         or manifest.get("format_version") != FORMAT_VERSION
         or manifest.get("schema_id") != SCHEMA_ID
         or manifest.get("classification") != "model-derived"
         or not isinstance(source, dict)
-        or not {"acquisition_sha256", "path", "year"} <= set(source)
-        or not isinstance(source.get("path"), str)
-        or not Path(str(source["path"])).is_absolute()
+        or set(source) != {"content_id", "kind", "year"}
+        or source.get("kind") != "era5-global-acquisition"
+        or not isinstance(source.get("content_id"), str)
+        or CONTENT_ID.fullmatch(str(source["content_id"])) is None
         or not isinstance(source.get("year"), int)
         or isinstance(source.get("year"), bool)
     ):
@@ -250,20 +256,22 @@ def verify_monthly_era5_dataset(
     year = source.get("year")
     if start is not None and end is not None and (start.year != year or end.year != year):
         raise BundleError("monthly ERA5 date range is unavailable or incomplete")
+    if acquisition_root is None:
+        raise BundleError(f"monthly ERA5 acquisition is required: {source['content_id']}")
     months = (
         frozenset(range(start.month, end.month + 1))
         if start is not None and end is not None
         else None
     )
     acquisition = (
-        verify_global_era5_acquisition(Path(str(source["path"])), months=months)
+        verify_global_era5_acquisition(acquisition_root, months=months)
         if months is not None
-        else verify_global_era5_acquisition(Path(str(source["path"])))
+        else verify_global_era5_acquisition(acquisition_root)
     )
     if (
         acquisition.year != source["year"]
-        or acquisition.acquisition_sha256 != source.get("acquisition_sha256")
-        or manifest.get("bundle_id") != _bundle_id(acquisition.acquisition_sha256)
+        or acquisition.content_id != source.get("content_id")
+        or manifest.get("bundle_id") != _bundle_id(acquisition.content_id)
     ):
         raise BundleError("monthly ERA5 source identity differs")
     actual_files = {path.resolve() for path in root.rglob("*") if path.is_file()}
@@ -285,10 +293,14 @@ def verify_monthly_era5_dataset(
     )
 
 
-def verify_selected_monthly_era5_dataset(root: Path, start: date, end: date) -> Era5MonthlyDataset:
+def verify_selected_monthly_era5_dataset(
+    root: Path, acquisition_root: Path, start: date, end: date
+) -> Era5MonthlyDataset:
     """Verify only source payloads that can affect the selected date range."""
 
-    return verify_monthly_era5_dataset(root, start=start, end=end)
+    return verify_monthly_era5_dataset(
+        root, acquisition_root=acquisition_root, start=start, end=end
+    )
 
 
 def _summary(dataset: Era5MonthlyDataset) -> Era5MonthlyBundleSummary:
@@ -308,13 +320,13 @@ def _write_monthly_era5_bundle(
     if output.exists() or output.is_symlink():
         raise BundleError(f"monthly ERA5 output already exists: {output}")
     manifest = {
-        "bundle_id": _bundle_id(acquisition.acquisition_sha256),
+        "bundle_id": _bundle_id(acquisition.content_id),
         "classification": "model-derived",
         "format_version": FORMAT_VERSION,
         "schema_id": SCHEMA_ID,
         "source": {
-            "acquisition_sha256": acquisition.acquisition_sha256,
-            "path": str(acquisition.root),
+            "content_id": acquisition.content_id,
+            "kind": "era5-global-acquisition",
             "year": acquisition.year,
         },
     }
@@ -380,10 +392,10 @@ def prepare_monthly_era5_bundle(
     )
 
 
-def verify_monthly_era5_bundle(root: Path) -> Era5MonthlyBundleSummary:
+def verify_monthly_era5_bundle(root: Path, acquisition_root: Path) -> Era5MonthlyBundleSummary:
     """Verify and summarize one manifest-only monthly run dataset."""
 
-    return _summary(verify_monthly_era5_dataset(root))
+    return _summary(verify_monthly_era5_dataset(root, acquisition_root=acquisition_root))
 
 
 ADAPTER = Era5ShardedAdapter(

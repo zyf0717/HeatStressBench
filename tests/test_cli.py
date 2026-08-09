@@ -85,8 +85,8 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     )
     monkeypatch.setattr(
         "heatstressbench.app.data.era5.monthly.verify_monthly_era5_bundle",
-        lambda given_output: (
-            calls.append(("verify", given_output, None)) or {"output": given_output}
+        lambda given_output, given_source: (
+            calls.append(("verify", given_output, given_source)) or {"output": given_output}
         ),
     )
 
@@ -104,9 +104,21 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
         == 0
     )
     _payload(capsys)
-    assert main(["data", "verify", "era5-global-2025", str(output)]) == 0
+    assert (
+        main(
+            [
+                "data",
+                "verify",
+                "era5-global-2025",
+                str(output),
+                "--source",
+                str(source),
+            ]
+        )
+        == 0
+    )
     _payload(capsys)
-    assert calls == [("build", output, source), ("verify", output, None)]
+    assert calls == [("build", output, source), ("verify", output, source)]
 
 
 def test_failed_operation_has_no_detached_record(tmp_path: Path, capsys) -> None:

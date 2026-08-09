@@ -39,7 +39,7 @@ def _prepare(
     target_order: tuple[str, ...],
     input_bytes: bytes | None,
     pairwise: bool,
-    reproduction_classification: str | None,
+    dataset_availability: str | None,
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
     verification_workers: int,
@@ -97,8 +97,8 @@ def _prepare(
     target_records, configurations = _configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
     )
-    classification = reproduction_classification or (
-        "self-contained"
+    dataset_availability = dataset_availability or (
+        "bundled"
         if adapter.schema_id
         in {
             "hsb-generator-n-v1",
@@ -106,9 +106,13 @@ def _prepare(
             "hsb-wbgt-decomposition-sweep-v1",
             "hsb-wbgt-decomposition-sweep-v2",
         }
-        else "reacquirable"
+        else "external-content-addressed"
     )
-    if classification not in {"self-contained", "reacquirable", "external-source-required"}:
+    if dataset_availability not in {
+        "bundled",
+        "external-content-addressed",
+        "external-source-required",
+    }:
         raise RunError("run reproduction classification differs")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.mkdir()
@@ -174,7 +178,12 @@ def _prepare(
                 "operation_id": "liljegren-outdoor-wbgt-v1",
             },
             "mode": "comparison",
-            "reproduction": {"classification": classification},
+            "reproduction": {
+                "dataset": dataset_availability,
+                "format_version": 1,
+                "runtime_images": "external-content-addressed",
+                "upstream_sources": "external-identified",
+            },
             "scheduler": {
                 "maximum_materializers": maximum_materializers,
                 "maximum_workers": maximum_workers,

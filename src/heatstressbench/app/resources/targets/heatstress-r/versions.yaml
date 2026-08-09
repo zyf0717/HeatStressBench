@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 default: 2.2.1
 versions:
   2.2.1:
@@ -8,6 +8,15 @@ versions:
       source_sha256: a02f4cfe28f194a3a09dce45da43fd591661f0cd9719d42a4647a813003f34a5
     adapter_profile: heatstress-r-wbgt-legacy-common-v1
     tested:
-      providers: [generated, csv, nasa-power, era5]
-      modes: [comparison, performance]
-      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]
+      - {dataset: generator-n, mode: comparison}
+      - {dataset: generator-n, mode: performance}
+      - {dataset: decomposition-sweep, mode: comparison}
+      - {dataset: decomposition-sweep, mode: performance}
+      - {dataset: csv, mode: comparison}
+      - {dataset: csv, mode: performance}
+      - {dataset: nasa-power-2025, mode: comparison}
+      - {dataset: nasa-power-2025, mode: performance}
+      - {dataset: era5-land-2025-pilot, mode: comparison}
+      - {dataset: era5-land-2025-pilot, mode: performance}
+      - {dataset: era5-global-2025, mode: comparison}
+      - {dataset: era5-global-2025, mode: performance}

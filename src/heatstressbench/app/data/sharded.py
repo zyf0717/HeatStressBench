@@ -37,9 +37,11 @@ class ShardedDatasetAdapter(Protocol):
     process_safe_materialization: bool
     result_format: str
 
-    def verify_dataset(self, root: Path) -> object: ...
+    def verify_dataset(self, root: Path, external_source: Path | None = None) -> object: ...
 
-    def verify_selected_dataset(self, root: Path, start: date, end: date) -> object: ...
+    def verify_selected_dataset(
+        self, root: Path, start: date, end: date, external_source: Path | None = None
+    ) -> object: ...
 
     def dataset_identity(self, dataset: object) -> dict[str, object]: ...
 
@@ -79,6 +81,7 @@ def prepare_dataset(
     start: date | None = None,
     end: date | None = None,
     verified: object | None = None,
+    external_source: Path | None = None,
 ) -> PreparedDataset:
     """Create the mandatory verified boundary consumed by run engines."""
 
@@ -91,9 +94,9 @@ def prepare_dataset(
     value = verified
     if value is None:
         value = (
-            adapter.verify_selected_dataset(root, start, end)
+            adapter.verify_selected_dataset(root, start, end, external_source)
             if start is not None and end is not None
-            else adapter.verify_dataset(root)
+            else adapter.verify_dataset(root, external_source)
         )
     identity = adapter.dataset_identity(value)
     if not isinstance(identity, dict):
@@ -131,7 +134,9 @@ class SingleShardAdapter:
         self.preset = preset
         self.variant = variant
 
-    def verify_dataset(self, root: Path) -> SingleShardDataset:
+    def verify_dataset(self, root: Path, external_source: Path | None = None) -> SingleShardDataset:
+        if external_source is not None:
+            raise RunError("dataset does not accept an external source")
         from heatstressbench.app.data.adapters import wbgt_bundle
 
         preset, variant, bundle = wbgt_bundle(root)
@@ -139,8 +144,14 @@ class SingleShardAdapter:
             raise RunError("dataset run handler differs from its manifest")
         return SingleShardDataset(preset, variant, bundle)
 
-    def verify_selected_dataset(self, root: Path, start: date, end: date) -> SingleShardDataset:
-        return self.select_dataset(self.verify_dataset(root), start, end)
+    def verify_selected_dataset(
+        self,
+        root: Path,
+        start: date,
+        end: date,
+        external_source: Path | None = None,
+    ) -> SingleShardDataset:
+        return self.select_dataset(self.verify_dataset(root, external_source), start, end)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:
         value = self._dataset(dataset)

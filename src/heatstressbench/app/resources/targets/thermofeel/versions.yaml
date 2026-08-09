@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 default: 2.3.0
 versions:
   2.3.0:
@@ -6,6 +6,15 @@ versions:
       version: 2.3.0
     adapter_profile: thermofeel-wbgt-liljegren-v1
     tested:
-      providers: [generated, csv, nasa-power, era5]
-      modes: [comparison, performance]
-      presets: [generator-n, nasa-power-2025, era5-land-2025-pilot, era5-global-2025, decomposition-sweep]
+      - {dataset: generator-n, mode: comparison}
+      - {dataset: generator-n, mode: performance}
+      - {dataset: decomposition-sweep, mode: comparison}
+      - {dataset: decomposition-sweep, mode: performance}
+      - {dataset: csv, mode: comparison}
+      - {dataset: csv, mode: performance}
+      - {dataset: nasa-power-2025, mode: comparison}
+      - {dataset: nasa-power-2025, mode: performance}
+      - {dataset: era5-land-2025-pilot, mode: comparison}
+      - {dataset: era5-land-2025-pilot, mode: performance}
+      - {dataset: era5-global-2025, mode: comparison}
+      - {dataset: era5-global-2025, mode: performance}

@@ -25,6 +25,7 @@ from heatstressbench.app.run.common import (
 )
 from heatstressbench.app.run.common import (
     valid_image,
+    valid_reproduction,
 )
 from heatstressbench.app.run.state import read as _read_run_state
 from heatstressbench.app.run.state import unit as _load_unit_state
@@ -50,7 +51,7 @@ from heatstressbench.framework.records import (
     sha256_bytes,
 )
 
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_055_544
 DEFAULT_MAXIMUM_WORKERS = 1
 DEFAULT_MAXIMUM_MATERIALIZERS = 1
@@ -226,7 +227,7 @@ def _prepare(
     target_order: tuple[str, ...],
     input_bytes: bytes | None = None,
     pairwise: bool = False,
-    reproduction_classification: str | None = None,
+    dataset_availability: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
@@ -246,7 +247,7 @@ def _prepare(
         target_order=target_order,
         input_bytes=input_bytes,
         pairwise=pairwise,
-        reproduction_classification=reproduction_classification,
+        dataset_availability=dataset_availability,
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
@@ -465,7 +466,7 @@ def start(
     target_order: tuple[str, ...] = TARGETS,
     input_bytes: bytes | None = None,
     pairwise: bool = False,
-    reproduction_classification: str | None = None,
+    dataset_availability: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
 ) -> dict[str, object]:
@@ -485,7 +486,7 @@ def start(
         target_order=target_order,
         input_bytes=input_bytes,
         pairwise=pairwise,
-        reproduction_classification=reproduction_classification,
+        dataset_availability=dataset_availability,
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
         verification_workers=verification_workers,
@@ -526,6 +527,7 @@ def _load_run_manifest(root: Path, *, terminal: bool) -> dict[str, object]:
         }
         or run.get("manifest_type") != "run"
         or run.get("manifest_version") != MANIFEST_VERSION
+        or not valid_reproduction(run.get("reproduction"))
         or not validate_source_identity(run.get("heatstressbench"))
         or not isinstance(run.get("id"), str)
         or not str(run["id"]).startswith("run-")
@@ -547,7 +549,12 @@ def _load_run_manifest(root: Path, *, terminal: bool) -> dict[str, object]:
     }
 
 
-def _restore_dataset(root: Path, run: dict[str, object], override: Path | None) -> PreparedDataset:
+def _restore_dataset(
+    root: Path,
+    run: dict[str, object],
+    override: Path | None,
+    external_source: Path | None = None,
+) -> PreparedDataset:
     record = run.get("dataset")
     if (
         not isinstance(record, dict)
@@ -574,6 +581,7 @@ def _restore_dataset(root: Path, run: dict[str, object], override: Path | None) 
             path,
             start=selected[0] if selected is not None else None,
             end=selected[1] if selected is not None else None,
+            external_source=external_source,
         )
         if prepared.adapter.schema_id != schema_id:
             raise RunError("sharded run dataset identity differs")
@@ -703,12 +711,13 @@ def resume(
     root: Path,
     *,
     dataset: Path | None = None,
+    external_source: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     root = root.resolve()
     run = _load_run_manifest(root, terminal=False)
-    prepared = _restore_dataset(root, run, dataset)
+    prepared = _restore_dataset(root, run, dataset, external_source)
     shards = _run_shards(run, prepared)
     if run["status"] == "succeeded":
         return _verify_prepared(root, prepared, verification_workers)
@@ -726,13 +735,14 @@ def verify(
     root: Path,
     *,
     dataset: Path | None = None,
+    external_source: Path | None = None,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
     root = root.resolve()
     run = _load_run_manifest(root, terminal=True)
     return _verify_prepared(
         root,
-        _restore_dataset(root, run, dataset),
+        _restore_dataset(root, run, dataset, external_source),
         verification_workers,
     )
 

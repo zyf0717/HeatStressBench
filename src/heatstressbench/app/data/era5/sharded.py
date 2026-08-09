@@ -516,14 +516,29 @@ class Era5ShardedAdapter:
         self._verifier = verifier
         self._selected_verifier = selected_verifier
 
-    def verify_dataset(self, root: Path) -> Era5RunDataset:
-        dataset = self._verifier(root)
+    def verify_dataset(self, root: Path, external_source: Path | None = None) -> Era5RunDataset:
+        if external_source is not None:
+            if self._selected_verifier is None:
+                raise BundleError("ERA5 dataset does not accept an external source")
+            dataset = self._verifier(root, acquisition_root=external_source)
+        else:
+            dataset = self._verifier(root)
         return self._dataset(dataset)
 
-    def verify_selected_dataset(self, root: Path, start: date, end: date) -> Era5RunDataset:
+    def verify_selected_dataset(
+        self,
+        root: Path,
+        start: date,
+        end: date,
+        external_source: Path | None = None,
+    ) -> Era5RunDataset:
         if self._selected_verifier is None:
-            return self.select_dataset(self.verify_dataset(root), start, end)
-        dataset = self._dataset(self._selected_verifier(root, start, end))
+            return self.select_dataset(self.verify_dataset(root, external_source), start, end)
+        dataset = self._dataset(
+            self._selected_verifier(root, external_source, start, end)
+            if external_source is not None
+            else self._selected_verifier(root, start, end)
+        )
         return self.select_dataset(dataset, start, end)
 
     def dataset_identity(self, dataset: object) -> dict[str, object]:

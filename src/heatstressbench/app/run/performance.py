@@ -100,7 +100,7 @@ def prepare(
     timeout: int | None,
     maximum_rows_per_shard: int,
     input_bytes: bytes | None,
-    reproduction_classification: str,
+    dataset_availability: str,
     expected_targets: dict[str, object] | None = None,
     expected_workloads: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
@@ -190,7 +190,12 @@ def prepare(
                 "manifest_version": engine.MANIFEST_VERSION,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "performance",
-                "reproduction": {"classification": reproduction_classification},
+                "reproduction": {
+                    "dataset": dataset_availability,
+                    "format_version": 1,
+                    "runtime_images": "external-content-addressed",
+                    "upstream_sources": "external-identified",
+                },
                 "scheduler": {
                     "maximum_materializers": maximum_materializers,
                     "maximum_workers": maximum_workers,

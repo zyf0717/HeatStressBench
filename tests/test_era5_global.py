@@ -9,6 +9,7 @@ from heatstressbench.app.data.era5 import global_source
 from heatstressbench.app.data.era5.global_source import (
     Era5DownloadRequest,
     acquire_global_era5,
+    acquisition_content_id,
     acquisition_requests,
     expected_times,
     verify_global_era5_acquisition,
@@ -157,6 +158,27 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     )
     assert resumed.total_bytes == result.total_bytes
     assert resumed_client.counter == 0
+
+
+def test_acquisition_content_id_ignores_location_and_session_metadata() -> None:
+    artifact = {
+        "bytes": 17,
+        "completed_at_utc": "2025-01-01T00:00:00Z",
+        "job_id": "first-job",
+        "path": "raw/2025/01/instantaneous.nc",
+        "request_sha256": "a" * 64,
+        "sha256": "b" * 64,
+    }
+    relocated = {
+        **artifact,
+        "completed_at_utc": "2026-02-03T04:05:06Z",
+        "job_id": "second-job",
+    }
+
+    assert acquisition_content_id(2025, [artifact]) == acquisition_content_id(2025, [relocated])
+    assert acquisition_content_id(2025, [artifact]) != acquisition_content_id(
+        2025, [{**artifact, "sha256": "c" * 64}]
+    )
 
 
 def test_selected_month_verification_reads_only_required_payloads(

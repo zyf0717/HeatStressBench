@@ -27,11 +27,20 @@ Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated
 configuration, workload, and immutable image identities.
 
-Terminal bundles classify reproduction as:
+Terminal bundles make separate reproduction claims for each dependency class:
 
-- `self-contained`: all required source bytes are bundled;
-- `reacquirable`: immutable remote request/source identities permit acquisition;
-- `external-source-required`: rerun needs source bytes not bundled or acquirable.
+- `dataset` is `bundled`, `external-content-addressed`, or
+  `external-source-required`;
+- `runtime_images` is `external-content-addressed`: exact Docker image IDs are
+  recorded, but image layers are not included;
+- `upstream_sources` is `external-identified`: exact package, revision, and
+  available digest identities are recorded, but upstream source bytes are not
+  included.
+
+There is deliberately no overall `self-contained` classification. A bundled
+dataset does not imply that runtime images or upstream sources are bundled.
+Global ERA5 run directories contain a lightweight content-addressed descriptor,
+not the acquisition payload.
 
 Development checkouts record Git revision and dirty state. Dirty runs retain a
 binary-capable source patch and its digest under `diagnostics/`.
