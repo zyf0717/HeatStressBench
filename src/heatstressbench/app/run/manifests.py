@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from heatstressbench.app.run.common import now
-from heatstressbench.errors import RunError
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     atomic_write,
     canonical_json,
@@ -48,12 +48,23 @@ def write_bundle_manifest(
     *,
     verification: str,
 ) -> dict[str, object]:
-    """Inventory all durable artifacts exactly once after terminal processing."""
+    """Idempotently inventory all durable terminal artifacts."""
 
     root = root.resolve()
     destination = root / BUNDLE_MANIFEST_FILENAME
-    if destination.exists() or destination.is_symlink():
-        raise RunError(f"bundle manifest already exists: {destination}")
+    if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+        raise RunError(f"bundle manifest is unsafe: {destination}")
+    existing = None
+    if destination.is_file():
+        try:
+            existing = read_object(destination)
+        except RecordError as error:
+            raise RunError(f"bundle manifest is invalid: {destination}") from error
+        created_at = existing.get("created_at_utc")
+        if not isinstance(created_at, str) or not created_at:
+            raise RunError(f"bundle manifest is invalid: {destination}")
+    else:
+        created_at = now()
     run_manifest = load_run_manifest(root)
     input_record = run_manifest.get("input")
     input_digest = input_record.get("sha256") if isinstance(input_record, dict) else None
@@ -71,7 +82,7 @@ def write_bundle_manifest(
                 "targets",
             )
         },
-        "created_at_utc": now(),
+        "created_at_utc": created_at,
         "format_version": 1,
         "input_yaml_sha256": input_digest,
         "manifest_type": "bundle",
@@ -80,6 +91,11 @@ def write_bundle_manifest(
         "run_manifest_sha256": sha256_file(root / RUN_MANIFEST_FILENAME),
         "verification": verification,
     }
+    if existing is not None:
+        if canonical_json(value) != destination.read_bytes():
+            raise RunError(f"bundle manifest differs: {destination}")
+        return existing
+    destination.with_name(f".{destination.name}.tmp").unlink(missing_ok=True)
     atomic_write(destination, canonical_json(value))
     destination.chmod(0o444)
     return value

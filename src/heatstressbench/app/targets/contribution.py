@@ -11,7 +11,12 @@ import yaml
 from heatstressbench.app.run.manifests import load_run_manifest
 from heatstressbench.app.targets.versions import resolve_version
 from heatstressbench.errors import RunError
-from heatstressbench.framework.records import atomic_write, canonical_json, sha256_file
+from heatstressbench.framework.records import (
+    atomic_write,
+    canonical_json,
+    sha256_bytes,
+    sha256_file,
+)
 
 _REPOSITORY = "https://github.com/zyf0717/HeatStressBench"
 
@@ -76,12 +81,9 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
         if isinstance(artifact, dict) and isinstance(artifact.get("sha256"), str):
             entry["acquisition"] = {"source_sha256": artifact["sha256"]}
         catalogue["versions"][requested] = entry
-        destination = root / "contribution" / "targets" / target
-        destination.mkdir(parents=True, exist_ok=False)
-        replacement = destination / "versions.yaml"
-        replacement.write_text(
-            yaml.safe_dump(catalogue, sort_keys=False, allow_unicode=False), encoding="utf-8"
-        )
+        replacement_content = yaml.safe_dump(
+            catalogue, sort_keys=False, allow_unicode=False
+        ).encode("utf-8")
         evidence = {
             "adapter_build_sha256": record.get("adapter_build_sha256"),
             "dataset": {
@@ -98,7 +100,6 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
             "version": requested,
             "verification": "succeeded",
         }
-        atomic_write(destination / "evidence.json", canonical_json(evidence))
         title = f"Tested target version: {target} {requested}"
         body = (
             f"HeatStressBench verified `{target}` `{requested}`.\n\n"
@@ -106,9 +107,24 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
             f"- Mode: `{manifest.get('mode')}`\n"
             f"- Rows: `{dataset.get('accepted_rows')}`\n"
             f"- Run manifest SHA-256: `{evidence['run_manifest_sha256']}`\n"
-            f"- Replacement catalogue SHA-256: `{sha256_file(replacement)}`\n"
+            f"- Replacement catalogue SHA-256: `{sha256_bytes(replacement_content)}`\n"
         )
-        (destination / "issue.md").write_text(f"# {title}\n\n{body}", encoding="utf-8")
+        files = {
+            "evidence.json": canonical_json(evidence),
+            "issue.md": f"# {title}\n\n{body}".encode(),
+            "versions.yaml": replacement_content,
+        }
+        destination = root / "contribution" / "targets" / target
+        if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+            raise RunError(f"run contribution target is unsafe: {target}")
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            (destination / f".{name}.tmp").unlink(missing_ok=True)
+        existing = {path.name for path in destination.iterdir()}
+        if not existing <= set(files):
+            raise RunError(f"run contribution target differs: {target}")
+        for name, content in files.items():
+            atomic_write(destination / name, content)
         issue_url = f"{_REPOSITORY}/issues/new?{urlencode({'title': title, 'body': body})}"
         edit_url = (
             f"{_REPOSITORY}/edit/main/src/heatstressbench/app/resources/targets/"

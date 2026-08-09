@@ -580,6 +580,66 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     }
 
 
+def test_interrupted_unlisted_version_finalization_is_resumable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    config.write_text(
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        )
+        .replace("  output_root: .hsb/runs", "  output_root: result")
+        .replace("  pairwise: true", "  pairwise: false"),
+        encoding="utf-8",
+    )
+    checked = run_engine.check_target("meteor", "0.4-6")
+    version = dict(checked["version"])
+    version["source_artifact"] = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "b" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    image = {
+        **_images()["meteor"],
+        "target_version": "0.4-6",
+        "version_resolution": version,
+    }
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    write_bundle = run_service.write_bundle_manifest
+    interrupted = True
+
+    def interrupt_once(root: Path, *, verification: str) -> dict[str, object]:
+        nonlocal interrupted
+        if interrupted:
+            interrupted = False
+            raise OSError("interrupted after contribution publication")
+        return write_bundle(root, verification=verification)
+
+    monkeypatch.setattr(run_service, "write_bundle_manifest", interrupt_once)
+
+    with pytest.raises(OSError, match="interrupted"):
+        execute_config(config)
+
+    root = next((tmp_path / "result").iterdir())
+    assert read_object(root / "state.json")["phase"] == "analyzing"
+    assert (root / "contribution/targets/meteor/versions.yaml").is_file()
+    assert not (root / "bundle-manifest.json").exists()
+
+    result = resume_run(root)
+
+    assert result["state"]["phase"] == "succeeded"
+    assert len(result["contributions"]) == 1
+    assert run_service.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
+
+
 def test_unlisted_cran_image_records_downloaded_source_identity(
     tmp_path: Path, monkeypatch
 ) -> None:

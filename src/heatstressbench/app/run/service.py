@@ -265,7 +265,8 @@ def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
     if pairwise:
         set_phase(root, "analyzing", section="analysis", status="running")
         try:
-            write_pairwise_analysis(analyze_run(root), default_analysis_output(root))
+            output = default_analysis_output(root)
+            write_pairwise_analysis(analyze_run(root), output, overwrite=output.exists())
         except Exception as error:
             set_phase(
                 root,
@@ -277,17 +278,18 @@ def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
             )
             write_bundle_manifest(root, verification="succeeded")
             raise
-        set_phase(root, "succeeded", section="analysis", status="succeeded", terminal=True)
+        set_phase(root, "analyzing", section="analysis", status="succeeded")
     else:
-        set_phase(root, "succeeded", section="analysis", status="skipped", terminal=True)
+        set_phase(root, "analyzing", section="analysis", status="skipped")
     contributions = write_candidates(root)
     bundle = write_bundle_manifest(root, verification="succeeded")
+    state = set_phase(root, "succeeded", terminal=True)
     return {
         "bundle": bundle,
         "contributions": contributions,
         "manifest": load_run_manifest(root),
         "run": str(root.resolve()),
-        "state": read_state(root),
+        "state": state,
     }
 
 
@@ -304,6 +306,11 @@ def _archive_failure_bundle(root: Path) -> None:
     source = root / "bundle-manifest.json"
     if not source.is_file():
         return
+    try:
+        if read_object(source).get("verification") == "succeeded":
+            return
+    except Exception:
+        pass
     diagnostics = root / "diagnostics"
     diagnostics.mkdir(exist_ok=True)
     ordinal = 1
