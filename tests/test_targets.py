@@ -205,6 +205,14 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-era5" in dockerfile
 
 
+def test_heatstress_jl_image_title_is_version_agnostic() -> None:
+    dockerfile = (
+        Path(targets.__file__).parents[1] / "resources/targets/heatstress-jl/environment/Dockerfile"
+    ).read_text(encoding="utf-8")
+    assert 'org.opencontainers.image.title="HeatStressBench HeatStress.jl target"' in dockerfile
+    assert 'org.opencontainers.image.version="${TARGET_VERSION}"' in dockerfile
+
+
 def test_low_level_target_run_stages_config_for_non_root_container(
     monkeypatch, tmp_path: Path
 ) -> None:

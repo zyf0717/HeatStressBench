@@ -3,7 +3,7 @@ FROM ${BASE_IMAGE}
 
 ARG TARGET_PACKAGE
 ARG TARGET_VERSION
-LABEL org.opencontainers.image.title="HeatStressBench HeatStress.jl v0.3.2 target"
+LABEL org.opencontainers.image.title="HeatStressBench HeatStress.jl target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
 COPY Project.toml /opt/environment/
