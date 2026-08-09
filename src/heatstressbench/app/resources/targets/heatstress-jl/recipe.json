@@ -23,6 +23,7 @@
     "declared": "MIT",
     "redistribute_image": false
   },
+  "order": 3,
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [
@@ -33,17 +34,8 @@
     "canonical": "https://github.com/zyf0717/HeatStress.jl",
     "owner": "Yifei Zheng"
   },
-  "revision": {
-    "version": "0.3.2"
-  },
   "runtime": {
     "compatibility": "julia >=1.10",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-heatstress-jl",
-    "era5": "era5-heatstress-jl",
-    "generated": "generated-heatstress-jl",
-    "nasa-power": "nasa-power-heatstress-jl"
   }
 }

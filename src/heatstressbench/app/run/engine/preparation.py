@@ -1,0 +1,192 @@
+"""Preparation of immutable run definitions."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from heatstressbench.app.data.sharded import PreparedDataset
+from heatstressbench.app.provenance import capture_dirty_patch, capture_source_identity
+from heatstressbench.app.results import result_store
+from heatstressbench.app.run import engine as runtime
+from heatstressbench.app.run.common import write_manifest as _write
+from heatstressbench.app.run.engine import (
+    MANIFEST_VERSION,
+    TARGETS,
+    _configured_targets,
+    _date_range,
+    _execution_shards,
+    _now,
+)
+from heatstressbench.app.run.state import initialize as initialize_state
+from heatstressbench.app.run.timeout import timeout_for_rows
+from heatstressbench.errors import RunError
+from heatstressbench.framework.execution import remove_tree
+from heatstressbench.framework.records import sha256_file
+
+
+def _prepare(
+    prepared: PreparedDataset,
+    output: Path,
+    images: dict[str, dict[str, object]],
+    *,
+    cycles: int,
+    timeout: int | None,
+    maximum_rows_per_shard: int,
+    maximum_workers: int,
+    maximum_materializers: int,
+    diagnostics: bool,
+    target_order: tuple[str, ...],
+    input_bytes: bytes | None,
+    pairwise: bool,
+    reproduction_classification: str | None,
+    expected_targets: dict[str, object] | None,
+    dataset_metadata: dict[str, object] | None,
+    verification_workers: int,
+) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
+    source_identity = capture_source_identity(runtime.resolve_source_identity)
+    if output.exists() or output.is_symlink():
+        raise RunError(f"run output already exists: {output}")
+    if not isinstance(diagnostics, bool):
+        raise RunError("run diagnostics setting must be boolean")
+    if (
+        not target_order
+        or len(target_order) != len(set(target_order))
+        or not set(target_order) <= set(TARGETS)
+    ):
+        raise RunError("run target order must be a distinct nonempty subset")
+    if (
+        not isinstance(maximum_workers, int)
+        or isinstance(maximum_workers, bool)
+        or maximum_workers < 1
+    ):
+        raise RunError("run maximum workers must be positive")
+    if (
+        not isinstance(maximum_materializers, int)
+        or isinstance(maximum_materializers, bool)
+        or maximum_materializers < 1
+    ):
+        raise RunError("run maximum materializers must be positive")
+    if (
+        not isinstance(cycles, int)
+        or isinstance(cycles, bool)
+        or cycles < 1
+        or (
+            timeout is not None
+            and (not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1)
+        )
+    ):
+        raise RunError("run cycles and timeout must be positive")
+    selection = _date_range(prepared.start, prepared.end)
+    adapter = prepared.adapter
+    dataset = prepared.value
+    dataset_path = prepared.root
+    try:
+        shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
+        output_format = getattr(adapter, "result_format", "parquet")
+        result_store(output_format, shard_count=len(shards))
+    except Exception as error:
+        if isinstance(error, RunError):
+            raise
+        raise RunError(str(error)) from error
+    effective_timeout = timeout
+    if effective_timeout is None:
+        effective_timeout = timeout_for_rows(
+            max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
+        )
+    target_records, configurations = _configured_targets(
+        images, adapter.configuration_variant, target_order, expected_targets
+    )
+    classification = reproduction_classification or (
+        "self-contained"
+        if adapter.schema_id
+        in {
+            "hsb-generator-n-v1",
+            "hsb-wbgt-dataset-v1",
+            "hsb-wbgt-decomposition-sweep-v1",
+            "hsb-wbgt-decomposition-sweep-v2",
+        }
+        else "reacquirable"
+    )
+    if classification not in {"self-contained", "reacquirable", "external-source-required"}:
+        raise RunError("run reproduction classification differs")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.mkdir()
+    try:
+        source_identity = capture_dirty_patch(source_identity, output)
+        input_record = None
+        if input_bytes is not None:
+            input_path = output / "input.yaml"
+            input_path.write_bytes(input_bytes)
+            input_path.chmod(0o444)
+            input_record = {"path": "input.yaml", "sha256": sha256_file(input_path)}
+        for target, configuration in configurations.items():
+            destination = output / "targets" / f"{target}.json"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(configuration.content)
+            destination.chmod(0o444)
+        bundled_dataset = output / "dataset"
+        runtime.shutil.copytree(dataset_path, bundled_dataset)
+        dataset_record = dict(prepared.identity)
+        dataset_record.update(dataset_metadata or {})
+        dataset_record["source_path"] = "dataset"
+        dataset_record["verification"] = prepared.verification
+        supporting = getattr(adapter, "run_artifacts", lambda _dataset: {})(dataset)
+        if supporting:
+            records = []
+            for role, source in supporting.items():
+                destination = bundled_dataset / source.relative_to(dataset_path)
+                records.append(
+                    {
+                        "path": destination.relative_to(output).as_posix(),
+                        "role": role,
+                        "sha256": sha256_file(destination),
+                    }
+                )
+            dataset_record["analysis_artifacts"] = records
+        created = _now()
+        run: dict[str, object] = {
+            "analysis": {"pairwise": pairwise},
+            "created_at_utc": created,
+            "dataset": dataset_record,
+            "execution": {
+                "cycles": cycles,
+                "date_range": selection,
+                "diagnostics": diagnostics,
+                "maximum_rows_per_shard": maximum_rows_per_shard,
+                "result_format": output_format,
+                "result_schema_id": (
+                    "hsb-wbgt-result-csv-v1"
+                    if output_format == "csv"
+                    else "hsb-wbgt-result-parquet-v2"
+                ),
+                "shard_order": [adapter.shard_record(shard) for shard in shards],
+                "target_order": list(target_order),
+                "timeout_seconds": effective_timeout,
+            },
+            "heatstressbench": source_identity,
+            "id": f"run-{uuid.uuid4().hex}",
+            "input": input_record,
+            "manifest_type": "run",
+            "manifest_version": MANIFEST_VERSION,
+            "metric": {
+                "id": "wbgt",
+                "operation_id": "liljegren-outdoor-wbgt-v1",
+            },
+            "mode": "comparison",
+            "reproduction": {"classification": classification},
+            "scheduler": {
+                "maximum_materializers": maximum_materializers,
+                "maximum_workers": maximum_workers,
+                "mode": "shard-affine",
+                "timings": "operational-only",
+                "verification_workers": verification_workers,
+            },
+            "targets": target_records,
+        }
+        _write(output / "run-manifest.json", run)
+        initialize_state(output, str(run["id"]))
+        return run, prepared, shards
+    except BaseException:
+        remove_tree(output)
+        raise

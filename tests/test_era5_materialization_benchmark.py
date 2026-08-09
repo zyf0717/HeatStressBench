@@ -121,7 +121,7 @@ def test_benchmark_measures_four_physical_workloads_and_cleans(tmp_path: Path, m
     }
 
 
-def test_parser_uses_campaign_shard_bound_name() -> None:
+def test_parser_uses_run_shard_bound_name() -> None:
     arguments = benchmark_script.parser().parse_args(
         ["dataset", "--work-root", "work", "--max-rows-per-shard", "48"]
     )

@@ -1,1 +1,1 @@
-"""WBGT-specific calculations and comparison workflows."""
+"""WBGT-specific calculations and comparison semantics."""

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from heatstressbench.app.campaigns.analysis.decomposition import (
+from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
     analyze_metric_contrasts,
 )
@@ -11,7 +11,7 @@ from heatstressbench.app.wbgt.decomposition.mechanisms import (
     _ranked_findings,
     _status_pathologies,
 )
-from heatstressbench.errors import CampaignError
+from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
 
@@ -36,12 +36,114 @@ def _cases():
         "boundary_id",
     )
     rows = (
-        ("c0", "r0", "anchor", "baseline", "", "", "", "", "", "", "r0", "", "", "shared", "reference", ""),
-        ("c1", "r1", "anchor", "main", "air_temperature_c", "30", "reference", "", "", "", "r0", "r1", "", "shared", "humidity-vapour-pressure", ""),
-        ("c2", "r2", "anchor", "main", "wind_speed_m_s", "2", "reference", "", "", "", "r0", "r2", "", "shared", "wind-processing", ""),
-        ("c3", "r3", "anchor", "interaction", "air_temperature_c", "30", "reference", "wind_speed_m_s", "2", "reference", "r0", "r1", "r2", "tg", "wind-processing", ""),
-        ("c4", "r4", "anchor", "main", "pressure_hpa", "900", "reference", "", "", "", "r0", "r4", "", "shared", "pressure", ""),
-        ("c5", "r5", "anchor", "interaction", "air_temperature_c", "30", "reference", "pressure_hpa", "900", "reference", "r0", "r1", "r4", "tnwb", "pressure", ""),
+        (
+            "c0",
+            "r0",
+            "anchor",
+            "baseline",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "r0",
+            "",
+            "",
+            "shared",
+            "reference",
+            "",
+        ),
+        (
+            "c1",
+            "r1",
+            "anchor",
+            "main",
+            "air_temperature_c",
+            "30",
+            "reference",
+            "",
+            "",
+            "",
+            "r0",
+            "r1",
+            "",
+            "shared",
+            "humidity-vapour-pressure",
+            "",
+        ),
+        (
+            "c2",
+            "r2",
+            "anchor",
+            "main",
+            "wind_speed_m_s",
+            "2",
+            "reference",
+            "",
+            "",
+            "",
+            "r0",
+            "r2",
+            "",
+            "shared",
+            "wind-processing",
+            "",
+        ),
+        (
+            "c3",
+            "r3",
+            "anchor",
+            "interaction",
+            "air_temperature_c",
+            "30",
+            "reference",
+            "wind_speed_m_s",
+            "2",
+            "reference",
+            "r0",
+            "r1",
+            "r2",
+            "tg",
+            "wind-processing",
+            "",
+        ),
+        (
+            "c4",
+            "r4",
+            "anchor",
+            "main",
+            "pressure_hpa",
+            "900",
+            "reference",
+            "",
+            "",
+            "",
+            "r0",
+            "r4",
+            "",
+            "shared",
+            "pressure",
+            "",
+        ),
+        (
+            "c5",
+            "r5",
+            "anchor",
+            "interaction",
+            "air_temperature_c",
+            "30",
+            "reference",
+            "pressure_hpa",
+            "900",
+            "reference",
+            "r0",
+            "r1",
+            "r4",
+            "tnwb",
+            "pressure",
+            "",
+        ),
     )
     return pd.DataFrame(rows, columns=columns)
 
@@ -50,7 +152,14 @@ def _frames(*, fail_tg_joint: bool = False):
     frames = {}
     for target, offset in (("a", 0.0), ("b", 1.0)):
         statuses = ["ok"] * 6
-        values = [0.0 + offset, 2.0 + offset, 3.0 + offset, 8.0 + offset, 4.0 + offset, 10.0 + offset]
+        values = [
+            0.0 + offset,
+            2.0 + offset,
+            3.0 + offset,
+            8.0 + offset,
+            4.0 + offset,
+            10.0 + offset,
+        ]
         if fail_tg_joint and target == "b":
             statuses[3] = "non-convergent"
             values[3] = None
@@ -109,10 +218,8 @@ def test_contrast_status_failure_is_retained() -> None:
 def test_generic_contrast_rejects_duplicate_metric_identity() -> None:
     frames = _frames()
     frames["a"] = pd.concat([frames["a"], frames["a"].iloc[[0]]], ignore_index=True)
-    with pytest.raises(CampaignError, match="duplicated"):
-        analyze_metric_contrasts(
-            frames, _cases(), _policies(), metric="tg"
-        )
+    with pytest.raises(RunError, match="duplicated"):
+        analyze_metric_contrasts(frames, _cases(), _policies(), metric="tg")
 
 
 def test_precomponent_provenance_is_explicit() -> None:
@@ -124,13 +231,42 @@ def test_precomponent_provenance_is_explicit() -> None:
 
 def test_ranked_findings_include_main_interaction_and_status_counts() -> None:
     main = pd.DataFrame(
-        [{"target_a": "a", "target_b": "b", "mechanism": "wind-processing", "anchor_id": "anchor", "factor_a": "wind", "effect_on_delta_c": 2.0}]
+        [
+            {
+                "target_a": "a",
+                "target_b": "b",
+                "mechanism": "wind-processing",
+                "anchor_id": "anchor",
+                "factor_a": "wind",
+                "effect_on_delta_c": 2.0,
+            }
+        ]
     )
     interactions = pd.DataFrame(
-        [{"target_a": "a", "target_b": "b", "mechanism": "shortwave", "anchor_id": "anchor", "factor_a": "wind", "factor_b": "solar", "interaction_c": -3.0}]
+        [
+            {
+                "target_a": "a",
+                "target_b": "b",
+                "mechanism": "shortwave",
+                "anchor_id": "anchor",
+                "factor_a": "wind",
+                "factor_b": "solar",
+                "interaction_c": -3.0,
+            }
+        ]
     )
     statuses = pd.DataFrame(
-        [{"target_a": "a", "target_b": "b", "mechanism": "shortwave", "anchor_id": "anchor", "factor_a": "wind", "factor_b": "solar", "kind": "interaction"}]
+        [
+            {
+                "target_a": "a",
+                "target_b": "b",
+                "mechanism": "shortwave",
+                "anchor_id": "anchor",
+                "factor_a": "wind",
+                "factor_b": "solar",
+                "kind": "interaction",
+            }
+        ]
     )
     analysis = MetricContrastAnalysis(
         "tg", main, interactions, statuses, pd.DataFrame(), pd.DataFrame()
@@ -143,14 +279,40 @@ def test_ranked_findings_include_main_interaction_and_status_counts() -> None:
 
 def test_pathology_counts_deduplicate_pairwise_records_and_keep_pressure_pole() -> None:
     design = pd.DataFrame(
-        [{"case_id": "c1", "row_id": "r1", "kind": "boundary", "tier_a": "physical-stress", "tier_b": "", "mechanism": "solver-domain"}]
+        [
+            {
+                "case_id": "c1",
+                "row_id": "r1",
+                "kind": "boundary",
+                "tier_a": "physical-stress",
+                "tier_b": "",
+                "mechanism": "solver-domain",
+            }
+        ]
     )
     frame = pd.DataFrame(
-        [{"cycle_ordinal": 1, "row_id": "r1", "globe_status": "non-convergent", "natural_wet_bulb_status": "target-error", "wet_bulb_pressure_margin_hpa": -2.0}]
+        [
+            {
+                "cycle_ordinal": 1,
+                "row_id": "r1",
+                "globe_status": "non-convergent",
+                "natural_wet_bulb_status": "target-error",
+                "wet_bulb_pressure_margin_hpa": -2.0,
+            }
+        ]
     )
     statuses = pd.DataFrame(
         [
-            {"target_a": "a", "target_b": "b", "cycle_ordinal": 1, "row_id": "r1", "case_id": case_id, "mechanism": "solver-domain", "required_statuses": "current=target-error", "kind": "main"}
+            {
+                "target_a": "a",
+                "target_b": "b",
+                "cycle_ordinal": 1,
+                "row_id": "r1",
+                "case_id": case_id,
+                "mechanism": "solver-domain",
+                "required_statuses": "current=target-error",
+                "kind": "main",
+            }
             for case_id in ("c1", "c2")
         ]
     )
@@ -160,9 +322,7 @@ def test_pathology_counts_deduplicate_pairwise_records_and_keep_pressure_pole() 
     tnwb = MetricContrastAnalysis(
         "tnwb", pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
     )
-    detail, summary, _ = _status_pathologies(
-        {"a": frame}, contrast, tnwb, design, pd
-    )
+    detail, summary, _ = _status_pathologies({"a": frame}, contrast, tnwb, design, pd)
     counts = summary.iloc[0]
     assert counts["unique_source_rows_with_pathology"] == 1
     assert counts["target_component_pathology_records"] == 2

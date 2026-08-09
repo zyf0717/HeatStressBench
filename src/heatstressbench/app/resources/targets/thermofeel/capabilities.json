@@ -41,6 +41,7 @@
       "value": "1"
     }
   },
+  "execution": {"component_probe": "python", "projection": "base"},
   "format_version": 1,
   "implementation_observations": {
     "direct_fraction": "target clamps to [0,0.9] and zero below its solar threshold",

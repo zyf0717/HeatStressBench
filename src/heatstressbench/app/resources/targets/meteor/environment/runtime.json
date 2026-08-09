@@ -1,0 +1,10 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "R with Rcpp",
+  "tested": {
+    "base_image": "rocker/r-ver:latest",
+    "target_package": "meteor",
+    "target_versions": ["0.4-4", "0.4-5"]
+  }
+}

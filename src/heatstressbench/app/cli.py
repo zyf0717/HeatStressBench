@@ -4,32 +4,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import uuid
 from dataclasses import asdict, is_dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from heatstressbench import __version__
-from heatstressbench.app import campaigns, runs
+from heatstressbench.app import doctor
+from heatstressbench.app.analysis.performance import validate_wbgt_performance_output
 from heatstressbench.app.catalog import describe, ids, load
-from heatstressbench.app.data.bundle import verify_dataset_bundle
-from heatstressbench.app.data.decomposition import (
-    generate_decomposition_bundle,
-    verify_decomposition_bundle,
-)
-from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
-from heatstressbench.app.data.generator_n import generate_bundle, verify_bundle
-from heatstressbench.app.data.local_csv import build_local_csv_bundle
-from heatstressbench.app.data.nasa_power import (
-    acquire_nasa_power,
-    build_nasa_power_bundle,
-    verify_nasa_power_bundle,
-)
-from heatstressbench.app.targets import check as check_target
-from heatstressbench.app.targets import prepare as prepare_target
-from heatstressbench.app.wbgt.performance import validate_wbgt_performance_output
-from heatstressbench.errors import CampaignError, HeatStressBenchError, RecordError
+from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
+from heatstressbench.app.data.service import BuildInputs
+from heatstressbench.app.data.service import provider as data_provider
+from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError, render_diagnostics
+from heatstressbench.app.registry import manifest_provider
+from heatstressbench.app.targets.capabilities import resolve_target_configuration
+from heatstressbench.app.targets.service import check as check_target
+from heatstressbench.app.targets.service import prepare as prepare_target
+from heatstressbench.app.targets.versions import default_version, listed_versions, resolve_version
+from heatstressbench.errors import HeatStressBenchError, RecordError
 from heatstressbench.framework.execution import (
     container_command,
     remove_tree,
@@ -44,6 +39,8 @@ def _json(value: object) -> object:
         return _json(asdict(value))
     if isinstance(value, Path):
         return str(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
     if isinstance(value, dict):
         return {str(key): _json(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -55,138 +52,157 @@ def _emit(value: object) -> None:
     print(json.dumps(_json(value), sort_keys=True, separators=(",", ":")))
 
 
-def _response(result: object) -> dict[str, object]:
-    return {"exploratory": True, "result": _json(result)}
+def _init(args: argparse.Namespace) -> object:
+    output = Path(args.output).expanduser().resolve()
+    if output.exists():
+        raise DiagnosticError(
+            [
+                Diagnostic(
+                    "OUTPUT_EXISTS",
+                    "error",
+                    f"Configuration output already exists: {output}",
+                    path=str(output),
+                    hint="Choose a new path or remove the existing file explicitly.",
+                )
+            ]
+        )
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(template_yaml())
+    except OSError as error:
+        raise DiagnosticError(
+            [
+                Diagnostic(
+                    "CONFIG_SCHEMA",
+                    "Could not write the configuration template",
+                    detail=str(error),
+                    path=str(output),
+                    hint="Choose a writable output path.",
+                    cause_type=type(error).__name__,
+                )
+            ]
+        ) from error
+    result = {"config": str(output), "schema_version": 1}
+    if args.json_output:
+        _emit(result)
+    else:
+        print(f"Created configuration: {output}\nValidate it with:\n  hsb validate {output}")
+    return result
 
 
-def _profile(reference: str) -> tuple[str, Path]:
-    definition, path, _ = load("profiles", reference)
-    provider = definition.get("provider")
-    if provider is None and definition.get("profile_id") == "hsb-era5-land-2025-pilot-v1":
-        provider = "era5"
-    if provider not in {
-        "decomposition", "generated", "local-csv", "nasa-power", "era5", "era5-global"
-    }:
-        raise RecordError(f"data profile provider is unsupported: {reference}")
-    return str(provider), path
+def _validate_config(args: argparse.Namespace) -> object:
+    loaded = load_yaml(Path(args.config))
+    resolved = resolve_config(loaded)
+    result = {
+        "valid": True,
+        "config": str(loaded.path),
+        "schema_version": resolved.schema_version,
+        "metric": resolved.metric,
+        "operation": resolved.operation,
+        "dataset": {
+            "provider": resolved.dataset.provider,
+            "preset": resolved.dataset.preset,
+            "path": resolved.dataset.path,
+            "mapping": resolved.dataset.mapping,
+            "date_from": resolved.dataset.date_from,
+            "date_to": resolved.dataset.date_to,
+            "accepted_rows": resolved.dataset.accepted_rows,
+            "rejected_rows": resolved.dataset.rejected_rows,
+            "ignored_headers": resolved.dataset.ignored_headers,
+        },
+        "targets": [
+            {
+                "id": target.id,
+                "requested_version": target.requested_version,
+                "resolved_version": target.resolved_version,
+                "version_support": target.version_support,
+                "enabled": target.enabled,
+            }
+            for target in resolved.targets
+        ],
+        "run": {
+            "mode": resolved.mode,
+            "output_root": resolved.output_root,
+            "cycles": resolved.cycles,
+            "timeout": resolved.timeout,
+            "workers": resolved.scheduler.workers,
+            "materializers": resolved.scheduler.materializers,
+            "verification_workers": resolved.scheduler.verification_workers,
+        },
+        "analysis": {"pairwise": resolved.pairwise},
+        "performance": resolved.performance,
+        "diagnostics": [diagnostic.as_dict() for diagnostic in resolved.warnings],
+    }
+    if args.json_output:
+        _emit(result)
+    else:
+        if resolved.warnings:
+            print(render_diagnostics(resolved.warnings), file=sys.stderr)
+        print(
+            f"Configuration valid: {loaded.path}\n"
+            f"Metric: {resolved.metric}\n"
+            f"Dataset: {resolved.dataset.preset or resolved.dataset.provider}\n"
+            f"Mode: {resolved.mode}\n"
+            f"Targets: {len(resolved.enabled_targets)}/{len(resolved.targets)} enabled\n"
+            f"Output root: {resolved.output_root}"
+        )
+    return result
+
+
+def _preset(reference: str) -> tuple[str, Path]:
+    definition, path, _ = load("presets", reference)
+    provider_id = manifest_provider(definition)
+    data_provider(provider_id)
+    return provider_id, path
 
 
 def _data(args: argparse.Namespace) -> object:
-    if args.action == "list":
-        return {"exploratory": True, "profiles": ids("profiles")}
-    profile = args.profile
-    provider, profile_path = _profile(profile)
+    preset = args.preset
+    provider_id, preset_path = _preset(preset)
+    provider = data_provider(provider_id)
     if args.action == "acquire":
         output = Path(args.output)
-        if provider == "nasa-power":
-            result = acquire_nasa_power(output)
-        elif provider == "era5":
-            result = acquire_era5(profile_path, output)
-        elif provider == "era5-global":
-            from heatstressbench.app.data.era5.global_source import acquire_global_era5
-
-            definition, _, _ = load("profiles", profile)
-            year = definition.get("year")
-            if not isinstance(year, int) or isinstance(year, bool):
-                raise RecordError(f"global ERA5 profile year is invalid: {profile}")
-            result = acquire_global_era5(year, output)
-        else:
-            raise RecordError(f"profile does not acquire remote data: {profile}")
-        return _response(result)
+        if provider.acquire is None:
+            raise RecordError(f"preset does not acquire remote data: {preset}")
+        result = provider.acquire(preset_path, output)
+        return _json(result)
 
     bundle = Path(args.output if args.action == "build" else args.bundle)
     if args.action == "build":
-        source = Path(args.source) if args.source else None
-        if provider != "generated" and args.rows is not None:
+        if provider_id != "generated" and args.rows is not None:
             raise RecordError("--rows is supported only for Generator N")
-        if provider == "decomposition":
-            result = generate_decomposition_bundle(bundle)
-        elif provider == "generated":
-            result = (
-                generate_bundle(bundle) if args.rows is None else generate_bundle(bundle, args.rows)
-            )
-        elif provider == "local-csv":
-            if source is None or not args.mapping:
-                raise RecordError("local-csv build requires --source and --mapping")
-            result = build_local_csv_bundle(source, Path(args.mapping), bundle)
-        elif provider == "nasa-power":
-            if source is None:
-                raise RecordError("NASA POWER build requires --source")
-            result = build_nasa_power_bundle(
-                source, Path(args.source_notes) if args.source_notes else None, bundle
-            )
-        elif provider == "era5":
-            if source is None:
-                raise RecordError("ERA5 build requires --source")
-            result = build_era5_bundle(source, profile_path, bundle)
-        elif provider == "era5-global":
-            if source is None:
-                raise RecordError("global ERA5 build requires --source")
-            from heatstressbench.app.data.era5.monthly import (
-                build_monthly_era5_bundle,
-            )
-
-            result = build_monthly_era5_bundle(source, bundle)
-        else:
-            raise RecordError(f"unknown data profile: {profile}")
-        return _response(result)
-
-    if provider == "decomposition":
-        result = verify_decomposition_bundle(bundle)
-    elif provider == "generated":
-        result = verify_bundle(bundle)
-    elif provider == "nasa-power":
-        result = verify_nasa_power_bundle(bundle)
-    elif provider == "era5":
-        result = verify_era5_bundle(bundle)
-    elif provider == "era5-global":
-        from heatstressbench.app.data.era5.monthly import (
-            verify_monthly_era5_bundle,
+        result = provider.build(
+            bundle,
+            BuildInputs(
+                preset_path,
+                Path(args.source) if args.source else None,
+                Path(args.mapping) if args.mapping else None,
+                Path(args.source_notes) if args.source_notes else None,
+                args.rows,
+            ),
         )
-
-        result = verify_monthly_era5_bundle(bundle)
-    elif provider == "local-csv":
-        result = verify_dataset_bundle(bundle)
-    else:
-        raise RecordError(f"unknown data profile: {profile}")
-    return _response(result)
+        return _json(result)
+    return _json(provider.verify(bundle, preset_path))
 
 
 def _target(args: argparse.Namespace) -> object:
-    if args.action == "list":
-        return {"exploratory": True, "targets": ids("targets")}
-    if args.action == "show":
-        return {"exploratory": True, **describe("targets", args.target)}
-    if args.action == "prepare":
-        return _response(
+    if args.action == "inspect":
+        return _json(check_target(args.target, args.version))
+    if args.action == "build":
+        return _json(
             prepare_target(
                 args.target,
+                version=args.version,
                 source=Path(args.source).resolve() if args.source else None,
                 image=args.image,
                 build_args=args.build_arg,
-                variant=args.variant,
             )
         )
 
-    supplied = (args.image, args.workload, args.configuration)
-    if any(supplied) and not all(supplied):
-        raise RecordError(
-            "target execution check requires --image, --workload, and --configuration"
-        )
-    result = check_target(args.target)
-    if not all(supplied):
-        return _response(result)
-
-    assert args.image and args.workload and args.configuration
-    configuration, configuration_path, configuration_digest = load(
-        "configurations", args.configuration
-    )
+    result = check_target(args.target, args.version)
     target_id = result["target"]
-    configured_targets = configuration.get("targets")
-    if configuration.get("target_id") != target_id and not (
-        isinstance(configured_targets, dict) and target_id in configured_targets
-    ):
-        raise RecordError("run configuration does not identify the target")
+    configuration = resolve_target_configuration(str(target_id), args.variant, args.version)
     workload = Path(args.workload).resolve()
     try:
         row_count = sum(1 for _ in workload.open(encoding="ascii")) - 1
@@ -200,9 +216,10 @@ def _target(args: argparse.Namespace) -> object:
         output.mkdir(parents=True, mode=0o777)
         output.chmod(0o777)
         staged_workload = stage_container_input(workload, workspace / "input/workload.csv")
-        staged_configuration = stage_container_input(
-            configuration_path, workspace / "input/run-config.json"
-        )
+        staged_configuration = workspace / "input/run-config.json"
+        staged_configuration.parent.mkdir(parents=True, exist_ok=True)
+        staged_configuration.write_bytes(configuration.content)
+        staged_configuration.chmod(0o444)
         image_id = resolve_image_identity(args.image)
         name = f"hsb-check-{target_id}-{uuid.uuid4().hex[:8]}"
         measurement = run_process(
@@ -222,150 +239,196 @@ def _target(args: argparse.Namespace) -> object:
         if measurement.returncode or measurement.cleanup_returncode not in {None, 0}:
             raise RecordError(f"target execution check failed: {asdict(measurement)}")
         result["execution"] = {
-            "configuration_sha256": configuration_digest,
+            "configuration_sha256": configuration.sha256,
             "image_id": image_id,
             "measurement": asdict(measurement),
             "transport": validate_wbgt_performance_output(
                 output, str(target_id), row_count * args.cycles, args.cycles
             ),
         }
-        return _response(result)
+        return _json(result)
     finally:
         remove_tree(workspace)
 
 
-def _bindings(args: argparse.Namespace) -> dict[str, Path]:
-    values: dict[str, Path] = {}
-    for binding in args.input:
-        name, separator, reference = binding.partition("=")
-        if not separator or not name or name in values:
-            raise RecordError("run inputs must be distinct NAME=PATH bindings")
-        path = Path(reference).expanduser().resolve()
-        if not path.exists():
-            raise RecordError(f"input path is unavailable: {path}")
-        values[name] = path
-    return values
-
-
-def _run(args: argparse.Namespace) -> object:
+def _catalog(args: argparse.Namespace) -> object:
     if args.action == "list":
-        return {"exploratory": True, "runs": ids("runs")}
-    if args.action == "validate":
-        definition, path, digest = load("runs", args.definition)
-        runs.validate_definition(definition)
-        return {
-            "definition": definition,
-            "exploratory": True,
-            "sha256": digest,
-            "source": str(path),
-        }
-    if args.action == "report":
-        return _response(runs.report(Path(args.workspace), Path(args.output)))
-    if args.action == "resume":
-        return _response(runs.resume(Path(args.workspace)))
-
-    definition, _, _ = load("runs", args.definition)
-    inputs = _bindings(args)
-    workspace = (
-        Path(args.workspace) if args.workspace else Path(".hsb/runs") / f"run-{uuid.uuid4().hex}"
-    )
-    return _response(runs.start(definition, inputs, workspace))
+        return {"ids": ids(args.kind), "kind": args.kind}
+    return describe(args.kind, args.reference)
 
 
-def _campaign(args: argparse.Namespace) -> object:
-    if args.action == "analyze-decomposition":
-        from heatstressbench.app.wbgt.decomposition import (
-            analyze_decomposition,
-            default_decomposition_output,
-            write_decomposition_analysis,
-        )
-
-        campaign = Path(args.campaign)
-        output = (
-            Path(args.output)
-            if args.output
-            else default_decomposition_output(campaign)
-        )
-        return _response(
-            write_decomposition_analysis(
-                analyze_decomposition(
-                    campaign,
-                    docker=Path(args.docker) if args.docker else None,
-                ),
-                output,
-                overwrite=bool(args.overwrite),
-            )
-        )
-    if args.action == "analyze":
-        from heatstressbench.app.campaigns.analysis import (
-            analyze_campaign,
-            default_analysis_output,
-            write_campaign_analysis,
-        )
-
-        campaign = Path(args.campaign)
-        output = Path(args.output) if args.output else default_analysis_output(campaign)
-        return _response(
-            write_campaign_analysis(
-                analyze_campaign(campaign), output, overwrite=bool(args.overwrite)
-            )
-        )
-    output = Path(args.output)
-    if args.verification_workers is not None and args.verification_workers < 1:
-        raise CampaignError("--verification-workers must be a positive integer")
-    if args.action == "start":
-        if args.workers is not None and args.workers < 1:
-            raise CampaignError("--workers must be a positive integer")
-        if args.materializers is not None and args.materializers < 1:
-            raise CampaignError("--materializers must be a positive integer")
-        target_order = campaigns.resolve_targets(args.target)
-        images = (
-            campaigns.resolve_images(args.image)
-            if args.target is None
-            else campaigns.resolve_images(args.image, targets=target_order)
-        )
-        options = {"cycles": args.cycles, "timeout": args.timeout}
-        if args.target is not None:
-            options["target_order"] = target_order
-        if args.diagnostics:
-            options["diagnostics"] = True
-        if args.max_rows_per_shard is not None:
-            options["maximum_rows_per_shard"] = args.max_rows_per_shard
-        if args.workers is not None:
-            options["maximum_workers"] = args.workers
-        if args.materializers is not None:
-            options["maximum_materializers"] = args.materializers
-        if args.verification_workers is not None:
-            options["verification_workers"] = args.verification_workers
-        if args.date_from is not None:
-            options["date_from"] = args.date_from
-        if args.date_to is not None:
-            options["date_to"] = args.date_to
-        result = campaigns.start(Path(args.dataset), output, images, **options)
+def _public_catalog(args: argparse.Namespace) -> object:
+    kind = "presets" if args.command == "datasets" else args.command
+    records = []
+    for reference in ids(kind):
+        definition, _, digest = load(kind, reference)
+        record = {"id": reference, "sha256": digest}
+        if kind == "presets":
+            record["provider"] = definition.get("provider")
+            compatible = []
+            for target_id in ids("targets"):
+                for version in listed_versions(target_id):
+                    resolved = resolve_version(target_id, version)
+                    if definition.get("provider") in resolved.tested["providers"] and (
+                        not resolved.tested["presets"] or reference in resolved.tested["presets"]
+                    ):
+                        compatible.append({"target": target_id, "version": version})
+            record["tested_targets"] = compatible
+        elif kind == "targets":
+            record["display_name"] = definition.get("display_name", reference)
+            record["default_version"] = default_version(reference)
+            record["versions"] = [
+                {
+                    "version": version,
+                    "tested": resolve_version(reference, version).tested,
+                }
+                for version in listed_versions(reference)
+            ]
+        elif kind == "metrics":
+            record["operations"] = definition.get("operations", [])
+        records.append(record)
+    result = {args.command: records}
+    if args.json_output:
+        _emit(result)
     else:
-        options = {}
-        if args.dataset:
-            options["dataset"] = Path(args.dataset)
-        if args.verification_workers is not None:
-            options["verification_workers"] = args.verification_workers
-        operation = campaigns.resume if args.action == "resume" else campaigns.verify
-        result = operation(output, **options)
-    return _response(result)
+        for record in records:
+            suffix = (
+                record.get("provider")
+                or record.get("display_name")
+                or ", ".join(str(value) for value in record.get("operations", []))
+            )
+            print(f"{record['id']}" + (f"\t{suffix}" if suffix else ""))
+    return result
+
+
+def _analyze(args: argparse.Namespace) -> object:
+    from heatstressbench.app.run.service import analyze
+
+    result = analyze(Path(args.run), overwrite=bool(args.overwrite))
+    if args.json_output:
+        _emit(result)
+    else:
+        print(
+            f"Pairwise analysis complete: {result['run']}/analysis/pairwise\n"
+            f"Manifest: {result['manifest']}"
+        )
+    return result
+
+
+def _run_config(args: argparse.Namespace) -> object:
+    from heatstressbench.app.run.service import execute
+
+    result = execute(Path(args.config))
+    manifest = result["manifest"]
+    state = result["state"]
+    assert isinstance(manifest, dict) and isinstance(state, dict)
+    if args.json_output:
+        _emit(result)
+    else:
+        run = result["run"]
+        targets = manifest["execution"]["target_order"]
+        analysis = state["analysis"]
+        dataset = manifest.get("dataset")
+        rows = dataset.get("accepted_rows") if isinstance(dataset, dict) else None
+        analysis_label = (
+            "Performance summary" if manifest.get("mode") == "performance" else "Pairwise analysis"
+        )
+        print(
+            f"Run succeeded: {run}\n"
+            f"Targets: {len(targets)}/{len(targets)} succeeded\n"
+            + (f"Rows: {rows}\n" if isinstance(rows, int) else "")
+            + f"{analysis_label}: {analysis['status']}\n"
+            f"Manifest: {run}/run-manifest.json\n"
+            f"Results: {run}/results\n"
+            f"Bundle: {run}/bundle-manifest.json"
+        )
+        for contribution in result.get("contributions", []):
+            print(
+                f"\n{contribution['target']} {contribution['version']} verified but is not catalogued.\n"
+                f"Contribution candidate: {contribution['directory']}\n"
+                f"Open an issue: {contribution['issue_url']}\n"
+                f"Or propose the replacement catalogue: {contribution['pr_url']}"
+            )
+    return result
+
+
+def _resume_run(args: argparse.Namespace) -> object:
+    from heatstressbench.app.run.service import resume_run
+
+    result = resume_run(Path(args.run))
+    if args.json_output:
+        _emit(result)
+    else:
+        print(f"Run resumed successfully: {Path(args.run).resolve()}")
+    return result
+
+
+def _status_run(args: argparse.Namespace) -> object:
+    from heatstressbench.app.run.service import status
+
+    result = status(Path(args.run))
+    if args.json_output:
+        _emit(result)
+    else:
+        units = result["units"]
+        print(
+            f"Run: {result['run']}\n"
+            f"Phase: {result['phase']}\n"
+            f"Units: {units['succeeded']} succeeded, {units['failed']} failed, "
+            f"{units['running']} running\n"
+            f"Reproduction: {result['reproduction']['classification']}"
+        )
+        for contribution in result.get("contributions", []):
+            print(f"Contribution candidate: {contribution}")
+    return result
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="hsb")
     root.add_argument("--work-root", default=".hsb/work", metavar="PATH")
+    root.add_argument("--debug", action="store_true")
     commands = root.add_subparsers(dest="command", required=True)
+    init_command = commands.add_parser("init")
+    init_command.add_argument("output", nargs="?", default="run.yaml")
+    init_command.add_argument("--json", action="store_true", dest="json_output")
+    validate_command = commands.add_parser("validate")
+    validate_command.add_argument("config")
+    validate_command.add_argument("--json", action="store_true", dest="json_output")
+    run_command = commands.add_parser("run")
+    run_command.add_argument("config")
+    run_command.add_argument("--json", action="store_true", dest="json_output")
+    resume_command = commands.add_parser("resume")
+    resume_command.add_argument("run")
+    resume_command.add_argument("--json", action="store_true", dest="json_output")
+    status_command = commands.add_parser("status")
+    status_command.add_argument("run")
+    status_command.add_argument("--json", action="store_true", dest="json_output")
+    analyze_command = commands.add_parser("analyze")
+    analyze_command.add_argument("run")
+    analyze_command.add_argument("--overwrite", action="store_true")
+    analyze_command.add_argument("--json", action="store_true", dest="json_output")
     commands.add_parser("info")
+    doctor_command = commands.add_parser("doctor")
+    doctor_command.add_argument("config", nargs="?")
+    doctor_command.add_argument("--json", action="store_true", dest="json_output")
+
+    for name in ("datasets", "targets", "metrics"):
+        public_catalog = commands.add_parser(name)
+        public_catalog.add_argument("--json", action="store_true", dest="json_output")
+
+    catalog = commands.add_parser("catalog").add_subparsers(dest="action", required=True)
+    catalog_list = catalog.add_parser("list")
+    catalog_list.add_argument("kind", choices=("metrics", "presets", "targets"))
+    catalog_show = catalog.add_parser("show")
+    catalog_show.add_argument("kind", choices=("metrics", "presets", "targets"))
+    catalog_show.add_argument("reference")
 
     data = commands.add_parser("data").add_subparsers(dest="action", required=True)
-    data.add_parser("list")
     acquire = data.add_parser("acquire")
-    acquire.add_argument("profile")
+    acquire.add_argument("preset")
     acquire.add_argument("output")
     build = data.add_parser("build")
-    build.add_argument("profile")
+    build.add_argument("preset")
     build.add_argument("output")
     build.add_argument("--source")
     build.add_argument("--mapping")
@@ -376,108 +439,113 @@ def parser() -> argparse.ArgumentParser:
         help="Generator N row count (default: 4096)",
     )
     verify = data.add_parser("verify")
-    verify.add_argument("profile")
+    verify.add_argument("preset")
     verify.add_argument("bundle")
 
     target = commands.add_parser("target").add_subparsers(dest="action", required=True)
-    target.add_parser("list")
-    show = target.add_parser("show")
-    show.add_argument("target")
-    check = target.add_parser("check")
-    check.add_argument("target")
-    check.add_argument("--configuration")
-    check.add_argument("--cycles", type=int, default=1)
-    check.add_argument("--image")
-    check.add_argument("--timeout", type=int, default=300)
-    check.add_argument("--workload")
-    prepare = target.add_parser("prepare")
-    prepare.add_argument("target")
-    prepare.add_argument("--source")
-    prepare.add_argument("--image", required=True)
-    prepare.add_argument(
+    inspect = target.add_parser("inspect")
+    inspect.add_argument("target")
+    inspect.add_argument("--version")
+    build_target = target.add_parser("build")
+    build_target.add_argument("target")
+    build_target.add_argument("image")
+    build_target.add_argument("--version")
+    build_target.add_argument("--source")
+    build_target.add_argument("--build-arg", action="append", default=[])
+    run_target = target.add_parser("run")
+    run_target.add_argument("target")
+    run_target.add_argument("image")
+    run_target.add_argument("workload")
+    run_target.add_argument("--version")
+    run_target.add_argument(
         "--variant",
         choices=("decomposition", "generated", "nasa-power", "era5"),
         default="generated",
     )
-    prepare.add_argument("--build-arg", action="append", default=[])
+    run_target.add_argument("--cycles", type=int, default=1)
+    run_target.add_argument("--timeout", type=int, default=300)
 
-    run = commands.add_parser("run").add_subparsers(dest="action", required=True)
-    run.add_parser("list")
-    validate = run.add_parser("validate")
-    validate.add_argument("definition")
-    start = run.add_parser("start")
-    start.add_argument("definition")
-    start.add_argument("--input", action="append", default=[], metavar="NAME=PATH")
-    start.add_argument("--workspace")
-    resume = run.add_parser("resume")
-    resume.add_argument("workspace")
-    report = run.add_parser("report")
-    report.add_argument("workspace")
-    report.add_argument("output")
-
-    campaign = commands.add_parser("campaign").add_subparsers(dest="action", required=True)
-    campaign_start = campaign.add_parser("start")
-    campaign_start.add_argument("dataset")
-    campaign_start.add_argument("output")
-    campaign_start.add_argument("--image", action="append", required=True, metavar="TARGET=IMAGE")
-    campaign_start.add_argument("--target", action="append", choices=campaigns.TARGETS)
-    campaign_start.add_argument("--cycles", type=int, default=1)
-    campaign_start.add_argument(
-        "--timeout",
-        type=int,
-        help="per-target override in seconds (default: 240 per 100,000 rows or part thereof)",
-    )
-    campaign_start.add_argument(
-        "--max-rows-per-shard",
-        type=int,
-        help="maximum candidate rows per shard (default: 1,055,544)",
-    )
-    campaign_start.add_argument("--workers", type=int, default=None)
-    campaign_start.add_argument("--materializers", type=int, default=None)
-    campaign_start.add_argument("--verification-workers", type=int, default=None)
-    campaign_start.add_argument("--diagnostics", action="store_true")
-    campaign_start.add_argument("--date-from", type=date.fromisoformat)
-    campaign_start.add_argument("--date-to", type=date.fromisoformat)
-    campaign_resume = campaign.add_parser("resume")
-    campaign_resume.add_argument("output")
-    campaign_resume.add_argument("--dataset")
-    campaign_resume.add_argument("--verification-workers", type=int, default=None)
-    campaign_verify = campaign.add_parser("verify")
-    campaign_verify.add_argument("output")
-    campaign_verify.add_argument("--dataset")
-    campaign_verify.add_argument("--verification-workers", type=int, default=None)
-    campaign_analyze = campaign.add_parser("analyze")
-    campaign_analyze.add_argument("campaign")
-    campaign_analyze.add_argument("--output")
-    campaign_analyze.add_argument("--overwrite", action="store_true")
-    campaign_decomposition = campaign.add_parser("analyze-decomposition")
-    campaign_decomposition.add_argument("campaign")
-    campaign_decomposition.add_argument("--output")
-    campaign_decomposition.add_argument("--overwrite", action="store_true")
-    campaign_decomposition.add_argument("--docker")
     return root
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
+        if args.command == "init":
+            _init(args)
+            return 0
+        if args.command == "validate":
+            _validate_config(args)
+            return 0
+        if args.command == "run":
+            _run_config(args)
+            return 0
+        if args.command == "resume":
+            _resume_run(args)
+            return 0
+        if args.command == "status":
+            _status_run(args)
+            return 0
+        if args.command in {"datasets", "targets", "metrics"}:
+            _public_catalog(args)
+            return 0
+        if args.command == "analyze":
+            _analyze(args)
+            return 0
         if args.command == "info":
             result: Any = {
                 "application": "heatstressbench",
-                "exploratory": True,
                 "version": __version__,
                 "work_root": str(Path(args.work_root)),
             }
+        elif args.command == "doctor":
+            preset = None
+            provider = None
+            if args.config:
+                resolved = resolve_config(load_yaml(Path(args.config)))
+                preset = resolved.dataset.preset
+                provider = resolved.dataset.provider
+            report = doctor.diagnose(
+                Path(args.work_root),
+                preset,
+                provider=provider,
+                require_docker=args.config is not None,
+            )
+            if args.json_output:
+                _emit(report)
+            else:
+                for check in report["checks"]:
+                    print(f"{str(check['status']).upper():7} {check['summary']}")
+            return 0 if report["ready"] else 2
+        elif args.command == "catalog":
+            result = _catalog(args)
         elif args.command == "data":
             result = _data(args)
         elif args.command == "target":
             result = _target(args)
-        elif args.command == "run":
-            result = _run(args)
         else:
-            result = _campaign(args)
+            raise AssertionError(f"unhandled command: {args.command}")
         _emit(result)
         return 0
+    except DiagnosticError as error:
+        if getattr(args, "json_output", False):
+            _emit(
+                {
+                    "valid": False,
+                    "diagnostics": [diagnostic.as_dict() for diagnostic in error.diagnostics],
+                }
+            )
+        else:
+            print(render_diagnostics(error.diagnostics), file=sys.stderr)
+        return 2
     except (HeatStressBenchError, OSError, ValueError) as error:
-        _emit({"error": str(error), "exploratory": True, "type": type(error).__name__})
+        if args.debug:
+            raise
+        if getattr(args, "json_output", False):
+            _emit({"error": str(error), "type": type(error).__name__})
+        else:
+            print(
+                f"{type(error).__name__}: {error}\nRerun with --debug for a traceback.",
+                file=sys.stderr,
+            )
         return 2

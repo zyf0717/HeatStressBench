@@ -3,35 +3,21 @@ from __future__ import annotations
 import hashlib
 import json
 from decimal import Decimal
+from itertools import combinations
 from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.wbgt.comparison import (
+from heatstressbench.app.analysis.results import (
     ResultRow,
     compare_results,
     matched_success_coverage,
     read_results,
 )
+from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
 
-PAIR_ORDERS = (
-    ("pywbgt", "heatstress-jl"),
-    ("pywbgt", "thermofeel"),
-    ("pywbgt", "liljegren-c"),
-    ("pywbgt", "heatstress-r"),
-    ("pywbgt", "heatstress"),
-    ("heatstress-jl", "thermofeel"),
-    ("heatstress-jl", "liljegren-c"),
-    ("heatstress-jl", "heatstress-r"),
-    ("heatstress-jl", "heatstress"),
-    ("thermofeel", "liljegren-c"),
-    ("thermofeel", "heatstress-r"),
-    ("thermofeel", "heatstress"),
-    ("liljegren-c", "heatstress-r"),
-    ("liljegren-c", "heatstress"),
-    ("heatstress-r", "heatstress"),
-)
+PAIR_ORDERS = tuple(combinations(reversed(TARGETS), 2))
 
 
 def _row(
@@ -116,7 +102,7 @@ def test_partial_and_all_row_failure_never_gain_success_eligibility() -> None:
     ("left_target_id", "right_target_id"),
     PAIR_ORDERS,
 )
-def test_six_target_operand_orders(left_target_id: str, right_target_id: str) -> None:
+def test_target_operand_orders(left_target_id: str, right_target_id: str) -> None:
     result = _compare(
         [_row("2")],
         [_row("1")],

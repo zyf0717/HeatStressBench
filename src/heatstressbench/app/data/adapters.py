@@ -8,8 +8,8 @@ from heatstressbench.app.data.bundle import DatasetBundle, verify_dataset_bundle
 from heatstressbench.app.data.era5 import SCHEMA_ID as ERA5_SCHEMA_ID
 from heatstressbench.app.data.era5 import verify_era5_bundle
 from heatstressbench.app.data.generator_n.bundle import verify_bundle
-from heatstressbench.app.data.local_csv import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.app.data.nasa_power import verify_nasa_power_bundle
+from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import read_object, safe_relative
 
@@ -96,7 +96,7 @@ def decomposition_bundle(root: Path) -> DatasetBundle:
 
 
 def wbgt_bundle(root: Path) -> tuple[str, str, DatasetBundle]:
-    """Verify and expose one built-in WBGT bundle for campaign execution."""
+    """Verify and expose one built-in WBGT bundle for run execution."""
 
     root = root.resolve()
     try:
@@ -122,7 +122,7 @@ def wbgt_bundle(root: Path) -> tuple[str, str, DatasetBundle]:
         bundle = verify_dataset_bundle(root)
         executable = _declared_artifact(root, _data_artifact_path(manifest))
         return "local-csv", "generated", _with_executable(bundle, executable)
-    raise BundleError("dataset bundle schema is unsupported for campaigns")
+    raise BundleError("dataset bundle schema is unsupported for runs")
 
 
 def _data_artifact_path(manifest: dict[str, object]) -> object:

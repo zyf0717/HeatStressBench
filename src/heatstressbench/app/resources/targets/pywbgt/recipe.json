@@ -25,6 +25,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
+  "order": 6,
   "provenance": {
     "canonical_repository": "https://github.com/kwodzicki/pywbgt",
     "publisher": "Kyle R. Wodzicki",
@@ -40,17 +41,8 @@
     "owner": "kwodzicki",
     "url": "https://github.com/kwodzicki/pywbgt"
   },
-  "revision": {
-    "version": "3.0.7"
-  },
   "runtime": {
     "compatibility": "cpython >=3.10,<3.13",
     "resolution": "runtime-resolved"
-  },
-  "configurations": {
-    "decomposition": "decomposition-v2-pywbgt",
-    "era5": "era5-pywbgt",
-    "generated": "generated-pywbgt",
-    "nasa-power": "nasa-power-pywbgt"
   }
 }

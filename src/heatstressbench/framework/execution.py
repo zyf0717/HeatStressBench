@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -183,16 +183,26 @@ def container_command(
     return command
 
 
-def run_process(command: list[str], timeout_seconds: int, container_name: str) -> Measurement:
+def run_process(
+    command: list[str],
+    timeout_seconds: int,
+    container_name: str,
+    *,
+    log_path: Path | None = None,
+) -> Measurement:
     started = time.monotonic_ns()
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+    context = log_path.open("ab") if log_path is not None else nullcontext(sys.stderr)
     try:
-        result = subprocess.run(
-            command,
-            check=False,
-            timeout=timeout_seconds,
-            stdout=sys.stderr,
-            stderr=sys.stderr,
-        )
+        with context as output:
+            result = subprocess.run(
+                command,
+                check=False,
+                timeout=timeout_seconds,
+                stdout=output,
+                stderr=output,
+            )
         return Measurement(time.monotonic_ns() - started, result.returncode, False)
     except subprocess.TimeoutExpired:
         cleanup = subprocess.run(

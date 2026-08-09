@@ -1,0 +1,66 @@
+{
+  "controls": {
+    "direct_fraction": {
+      "mode": "fixed",
+      "value": "0.8"
+    },
+    "globe_diameter_m": {
+      "mode": "fixed",
+      "value": "0.0508"
+    },
+    "humidity_method": {
+      "mapping": "100 * meteor::SVP(dew_point_c) / meteor::SVP(air_temperature_c)",
+      "mode": "transformed",
+      "value": "meteor-svp-ratio-v1"
+    },
+    "minimum_wind_speed_m_s": {
+      "mode": "fixed",
+      "value": "0.1"
+    },
+    "pressure_hpa": {
+      "mode": "fixed",
+      "value": "1010"
+    },
+    "solar_geometry": {
+      "mode": "fixed",
+      "value": "calendar-date-latitude-1200-utc"
+    },
+    "solver_tolerance_c": {
+      "mode": "fixed",
+      "value": "0.1"
+    },
+    "surface_albedo": {
+      "mode": "fixed",
+      "value": "0.4"
+    },
+    "workers": {
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "execution": {
+    "component_probe": "r",
+    "projection": "base"
+  },
+  "format_version": 1,
+  "implementation_observations": {
+    "ignored_transport_fields": ["longitude_deg_east", "pressure_hpa", "direct_fraction"],
+    "timestamp_time_of_day": "ignored; package uses the UTC calendar date",
+    "wbgt_composition": "0.7*Tnwb + 0.2*Tg + 0.1*air_temperature_c"
+  },
+  "input": {
+    "batching": "public vector calls grouped by exact latitude",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "latitude_deg_north"
+    ],
+    "timestamp_precision": "UTC instant reduced to calendar date"
+  },
+  "mapping_revision": "meteor-wbgt-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_id": "meteor"
+}

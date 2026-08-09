@@ -166,6 +166,9 @@ def main(arguments: list[str]) -> None:
         fail("cycles must be a positive integer")
     if not output_dir.is_dir() or not config_path.is_file():
         fail("output directory or run configuration is missing")
+    image_id = os.environ.get("HSB_IMAGE_ID", "")
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None:
+        fail("image identity differs")
     if any(os.environ.get(name) != value for name, value in THREAD_ENVIRONMENT.items()):
         fail("thread environment differs")
     try:
@@ -211,9 +214,10 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "pywbgt-3.0.7-liljegren-v1",
+        "adapter_revision": "pywbgt-3.0.7-liljegren-v2",
         "cycles": cycles,
         "format_version": 1,
+        "image_id": image_id,
         "operation_id": "liljegren-outdoor-wbgt-v1",
         "pywbgt_version": target_version,
         "result_rows": len(row_ids) * cycles,

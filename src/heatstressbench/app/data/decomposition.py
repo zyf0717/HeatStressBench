@@ -33,72 +33,164 @@ ROW_DIGEST_FILENAME = "row-digests.csv"
 MANIFEST_FILENAME = "manifest.json"
 
 FACTORS: dict[str, tuple[str, ...]] = {
-    "air_temperature_c": (
-        "-80", "-50", "-20", "0", "20", "25", "30", "35", "40", "50", "60", "80"
-    ),
+    "air_temperature_c": ("-80", "-50", "-20", "0", "20", "25", "30", "35", "40", "50", "60", "80"),
     "dew_point_depression_c": (
-        "0", "0.0001", "0.01", "1", "2", "5", "10", "15", "30", "60", "100", "150"
+        "0",
+        "0.0001",
+        "0.01",
+        "1",
+        "2",
+        "5",
+        "10",
+        "15",
+        "30",
+        "60",
+        "100",
+        "150",
     ),
     "wind_speed_m_s": (
-        "0", "0.01", "0.099", "0.1", "0.101", "0.13", "0.5", "1", "2", "5", "10", "25", "50", "100"
+        "0",
+        "0.01",
+        "0.099",
+        "0.1",
+        "0.101",
+        "0.13",
+        "0.5",
+        "1",
+        "2",
+        "5",
+        "10",
+        "25",
+        "50",
+        "100",
     ),
     "solar_radiation_w_m2": (
-        "0", "0.1", "1", "10", "100", "200", "500", "800", "1000", "1100", "1361", "1600", "2000"
+        "0",
+        "0.1",
+        "1",
+        "10",
+        "100",
+        "200",
+        "500",
+        "800",
+        "1000",
+        "1100",
+        "1361",
+        "1600",
+        "2000",
     ),
     "pressure_hpa": (
-        "100", "300", "500", "700", "800", "850", "1010", "1013.25", "1050", "1100", "1200"
+        "100",
+        "300",
+        "500",
+        "700",
+        "800",
+        "850",
+        "1010",
+        "1013.25",
+        "1050",
+        "1100",
+        "1200",
     ),
     "direct_fraction": (
-        "0", "0.01", "0.05", "0.5", "0.8", "0.899", "0.9", "0.901", "0.95", "0.99", "1"
+        "0",
+        "0.01",
+        "0.05",
+        "0.5",
+        "0.8",
+        "0.899",
+        "0.9",
+        "0.901",
+        "0.95",
+        "0.99",
+        "1",
     ),
-    "latitude_deg_north": (
-        "-90", "-66.56", "-45", "-23.44", "0", "23.44", "45", "66.56", "90"
-    ),
+    "latitude_deg_north": ("-90", "-66.56", "-45", "-23.44", "0", "23.44", "45", "66.56", "90"),
     "longitude_deg_east": (
-        "-180", "-179.999", "-120", "-15", "-0.001", "0", "0.001", "15", "120", "179.999", "180"
+        "-180",
+        "-179.999",
+        "-120",
+        "-15",
+        "-0.001",
+        "0",
+        "0.001",
+        "15",
+        "120",
+        "179.999",
+        "180",
     ),
     "date": (
-        "1950-01-01", "2024-02-29", "2024-03-20", "2024-06-21", "2024-09-22",
-        "2024-12-21", "2049-12-31",
+        "1950-01-01",
+        "2024-02-29",
+        "2024-03-20",
+        "2024-06-21",
+        "2024-09-22",
+        "2024-12-21",
+        "2049-12-31",
     ),
     "utc_hour": ("0", "1", "5", "6", "8", "12", "15", "16", "18", "19", "23"),
 }
 
 ANCHORS: dict[str, dict[str, str]] = {
     "mild-daytime": {
-        "air_temperature_c": "25", "dew_point_depression_c": "10",
-        "wind_speed_m_s": "1", "solar_radiation_w_m2": "500",
-        "pressure_hpa": "1010", "direct_fraction": "0.8",
-        "latitude_deg_north": "0", "longitude_deg_east": "0",
-        "date": "2024-03-20", "utc_hour": "12",
+        "air_temperature_c": "25",
+        "dew_point_depression_c": "10",
+        "wind_speed_m_s": "1",
+        "solar_radiation_w_m2": "500",
+        "pressure_hpa": "1010",
+        "direct_fraction": "0.8",
+        "latitude_deg_north": "0",
+        "longitude_deg_east": "0",
+        "date": "2024-03-20",
+        "utc_hour": "12",
     },
     "hot-humid": {
-        "air_temperature_c": "40", "dew_point_depression_c": "2",
-        "wind_speed_m_s": "0.5", "solar_radiation_w_m2": "1000",
-        "pressure_hpa": "1010", "direct_fraction": "0.8",
-        "latitude_deg_north": "23.44", "longitude_deg_east": "0",
-        "date": "2024-06-21", "utc_hour": "12",
+        "air_temperature_c": "40",
+        "dew_point_depression_c": "2",
+        "wind_speed_m_s": "0.5",
+        "solar_radiation_w_m2": "1000",
+        "pressure_hpa": "1010",
+        "direct_fraction": "0.8",
+        "latitude_deg_north": "23.44",
+        "longitude_deg_east": "0",
+        "date": "2024-06-21",
+        "utc_hour": "12",
     },
     "hot-dry": {
-        "air_temperature_c": "50", "dew_point_depression_c": "30",
-        "wind_speed_m_s": "5", "solar_radiation_w_m2": "1000",
-        "pressure_hpa": "850", "direct_fraction": "0.9",
-        "latitude_deg_north": "23.44", "longitude_deg_east": "0",
-        "date": "2024-06-21", "utc_hour": "15",
+        "air_temperature_c": "50",
+        "dew_point_depression_c": "30",
+        "wind_speed_m_s": "5",
+        "solar_radiation_w_m2": "1000",
+        "pressure_hpa": "850",
+        "direct_fraction": "0.9",
+        "latitude_deg_north": "23.44",
+        "longitude_deg_east": "0",
+        "date": "2024-06-21",
+        "utc_hour": "15",
     },
     "cold-windy": {
-        "air_temperature_c": "-20", "dew_point_depression_c": "5",
-        "wind_speed_m_s": "10", "solar_radiation_w_m2": "100",
-        "pressure_hpa": "1010", "direct_fraction": "0.5",
-        "latitude_deg_north": "66.56", "longitude_deg_east": "0",
-        "date": "2024-12-21", "utc_hour": "12",
+        "air_temperature_c": "-20",
+        "dew_point_depression_c": "5",
+        "wind_speed_m_s": "10",
+        "solar_radiation_w_m2": "100",
+        "pressure_hpa": "1010",
+        "direct_fraction": "0.5",
+        "latitude_deg_north": "66.56",
+        "longitude_deg_east": "0",
+        "date": "2024-12-21",
+        "utc_hour": "12",
     },
     "hot-night": {
-        "air_temperature_c": "35", "dew_point_depression_c": "2",
-        "wind_speed_m_s": "0.5", "solar_radiation_w_m2": "0",
-        "pressure_hpa": "1010", "direct_fraction": "0",
-        "latitude_deg_north": "23.44", "longitude_deg_east": "0",
-        "date": "2024-06-21", "utc_hour": "0",
+        "air_temperature_c": "35",
+        "dew_point_depression_c": "2",
+        "wind_speed_m_s": "0.5",
+        "solar_radiation_w_m2": "0",
+        "pressure_hpa": "1010",
+        "direct_fraction": "0",
+        "latitude_deg_north": "23.44",
+        "longitude_deg_east": "0",
+        "date": "2024-06-21",
+        "utc_hour": "0",
     },
 }
 
@@ -139,6 +231,10 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "derived", "value": "0.8"},
     },
+    "meteor": {
+        "pressure_hpa": {"policy": "fixed", "value": "1010"},
+        "direct_fraction": {"policy": "fixed", "value": "0.8"},
+    },
     "thermofeel": {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "transformed"},
@@ -150,8 +246,18 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
 }
 
 V1_CASE_HEADER = (
-    "case_id", "row_id", "anchor_id", "kind", "factor_a", "level_a", "tier_a",
-    "factor_b", "level_b", "tier_b", "baseline_row_id", "factor_a_row_id",
+    "case_id",
+    "row_id",
+    "anchor_id",
+    "kind",
+    "factor_a",
+    "level_a",
+    "tier_a",
+    "factor_b",
+    "level_b",
+    "tier_b",
+    "baseline_row_id",
+    "factor_a_row_id",
     "factor_b_row_id",
 )
 CASE_HEADER = (*V1_CASE_HEADER, "outcome_scope", "mechanism", "boundary_id")
@@ -276,9 +382,19 @@ def _design_v1() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], 
         identifier = f"case-{len(cases) + 1:08d}"
         cases.append(
             (
-                identifier, row_id(values), anchor, kind, factor_a, level_a,
-                _tier(factor_a, level_a) if factor_a else "", factor_b, level_b,
-                _tier(factor_b, level_b) if factor_b else "", baseline, single_a, single_b,
+                identifier,
+                row_id(values),
+                anchor,
+                kind,
+                factor_a,
+                level_a,
+                _tier(factor_a, level_a) if factor_a else "",
+                factor_b,
+                level_b,
+                _tier(factor_b, level_b) if factor_b else "",
+                baseline,
+                single_a,
+                single_b,
             )
         )
 
@@ -297,8 +413,13 @@ def _design_v1() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], 
                 single_id = row_id(values)
                 singles[factor, level] = single_id
                 add_case(
-                    anchor_id, "main", values, factor, level,
-                    baseline=baseline_id, single_a=single_id,
+                    anchor_id,
+                    "main",
+                    values,
+                    factor,
+                    level,
+                    baseline=baseline_id,
+                    single_a=single_id,
                 )
         names = tuple(FACTORS)
         for left_index, left in enumerate(names):
@@ -314,8 +435,15 @@ def _design_v1() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], 
                             omitted += 1
                             continue
                         add_case(
-                            anchor_id, "interaction", values, left, left_level, right,
-                            right_level, baseline_id, singles.get((left, left_level), ""),
+                            anchor_id,
+                            "interaction",
+                            values,
+                            left,
+                            left_level,
+                            right,
+                            right_level,
+                            baseline_id,
+                            singles.get((left, left_level), ""),
                             singles.get((right, right_level), ""),
                         )
     return tuple(rows), tuple(cases), omitted
@@ -379,13 +507,29 @@ def _boundary_specs() -> tuple[dict[str, object], ...]:
         )
 
     for value in ("0.099", "0.1", "0.101", "0.129", "0.13", "0.131"):
-        add(f"wind-floor-{value}", {"wind_speed_m_s": value}, "wind_speed_m_s", "shared", "wind-processing")
+        add(
+            f"wind-floor-{value}",
+            {"wind_speed_m_s": value},
+            "wind_speed_m_s",
+            "shared",
+            "wind-processing",
+        )
     for value in ("0.899", "0.9", "0.901"):
-        add(f"direct-clamp-{value}", {"direct_fraction": value}, "direct_fraction", "tg", "radiation-partition")
-    for value in (
-        "9.999", "10", "10.001", "14.999", "15", "15.001", "899.999", "900", "900.001"
-    ):
-        add(f"legacy-radiation-{value}", {"solar_radiation_w_m2": value}, "solar_radiation_w_m2", "shared", "shortwave")
+        add(
+            f"direct-clamp-{value}",
+            {"direct_fraction": value},
+            "direct_fraction",
+            "tg",
+            "radiation-partition",
+        )
+    for value in ("9.999", "10", "10.001", "14.999", "15", "15.001", "899.999", "900", "900.001"):
+        add(
+            f"legacy-radiation-{value}",
+            {"solar_radiation_w_m2": value},
+            "solar_radiation_w_m2",
+            "shared",
+            "shortwave",
+        )
     zenith_degrees = (
         ("1.57", "89.9543738355"),
         ("1.54", "88.2355009252"),
@@ -423,11 +567,29 @@ def _boundary_specs() -> tuple[dict[str, object], ...]:
             "solar-geometry",
         )
     for longitude in ("-180", "-179.999", "179.999", "180"):
-        add(f"longitude-seam-{longitude}", {"longitude_deg_east": longitude}, "longitude_deg_east", "shared", "solar-geometry")
+        add(
+            f"longitude-seam-{longitude}",
+            {"longitude_deg_east": longitude},
+            "longitude_deg_east",
+            "shared",
+            "solar-geometry",
+        )
     for value in ("1950-01-01", "2024-02-29", "2049-12-31"):
         add(f"date-seam-{value}", {"date": value}, "date", "shared", "solar-geometry")
-    add("time-seam-before", {"date": "2024-03-20", "utc_hour": "23"}, "utc_hour", "shared", "solar-geometry")
-    add("time-seam-after", {"date": "2024-03-21", "utc_hour": "0"}, "utc_hour", "shared", "solar-geometry")
+    add(
+        "time-seam-before",
+        {"date": "2024-03-20", "utc_hour": "23"},
+        "utc_hour",
+        "shared",
+        "solar-geometry",
+    )
+    add(
+        "time-seam-after",
+        {"date": "2024-03-21", "utc_hour": "0"},
+        "utc_hour",
+        "shared",
+        "solar-geometry",
+    )
     pressure_states = (
         ("60", "0", "225", "0.099"),
         ("60", "0.0001", "225", "0.101"),
@@ -646,8 +808,13 @@ def generate_decomposition_bundle(output: Path, *, version: int = 2) -> Decompos
     manifest_bytes = canonical_json_bytes(manifest)
     (output / MANIFEST_FILENAME).write_bytes(manifest_bytes)
     return DecompositionBundle(
-        output.resolve(), counts["rows"], counts["cases"], counts["omitted"],
-        sha256_hex(manifest_bytes), schema_id, recipe_id,
+        output.resolve(),
+        counts["rows"],
+        counts["cases"],
+        counts["omitted"],
+        sha256_hex(manifest_bytes),
+        schema_id,
+        recipe_id,
     )
 
 
@@ -675,7 +842,9 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
         "recipe": recipe_id,
         "schema_id": schema_id,
     }
-    if manifest != expected or manifest_bytes != canonical_json_bytes(expected):
+    if any(
+        manifest.get(key) != value for key, value in expected.items()
+    ) or manifest_bytes != canonical_json_bytes(manifest):
         raise BundleError("decomposition bundle manifest differs")
     if {path.name for path in root.iterdir()} != {*artifacts, MANIFEST_FILENAME}:
         raise BundleError("decomposition bundle file inventory differs")

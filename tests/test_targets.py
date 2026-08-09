@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import copy
 import subprocess
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from heatstressbench.app import targets
+from heatstressbench.app import cli
+from heatstressbench.app.data.generator_n import generate_bundle
+from heatstressbench.app.targets import service as targets
 from heatstressbench.errors import TargetError
+from heatstressbench.framework.execution import Measurement
 
 
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
@@ -107,9 +112,7 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    result = targets.prepare(
-        "pywbgt", source=None, image="hsb/pywbgt:test", build_args=[], variant="generated"
-    )
+    result = targets.prepare("pywbgt", source=None, image="hsb/pywbgt:test", build_args=[])
     build = next(command for command in commands if command[:2] == ["docker", "build"])
     recipe = targets.check("pywbgt")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
@@ -118,7 +121,7 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     assert not any("TARGET_SHA256=" in argument for argument in build)
     assert not any("PYTHON_IMAGE=" in argument for argument in build)
     assert f"{targets.TARGET_LABEL}=pywbgt" in build
-    assert f"{targets.VARIANT_LABEL}=generated" in build
+    assert f"{targets.IMAGE_KIND_LABEL}=normal" in build
     assert result["image_id"] == "sha256:" + "a" * 64
 
 
@@ -133,9 +136,7 @@ def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
 
     monkeypatch.setattr(targets.subprocess, "run", run)
     for target in ("heatstress", "heatstress-r", "heatstress-jl"):
-        targets.prepare(
-            target, source=None, image=f"hsb/{target}:test", build_args=[], variant="generated"
-        )
+        targets.prepare(target, source=None, image=f"hsb/{target}:test", build_args=[])
 
     builds = [command for command in commands if command[:2] == ["docker", "build"]]
     assert len(builds) == 3
@@ -143,6 +144,11 @@ def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
 
 def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
     commands: list[list[str]] = []
+    checked = copy.deepcopy(targets.check("heatstress-r"))
+    recipe = checked["recipe"]
+    recipe["acquisition"]["source_url"] = (  # type: ignore[index]
+        "https://github.com/zyf0717/HeatStressR/releases/download/v2.2.1/HeatStressR_2.2.1.tar.gz"
+    )
 
     def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         commands.append(command)
@@ -151,17 +157,19 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
+    monkeypatch.setattr(targets, "check", lambda *args: checked)
     targets.prepare(
         "heatstress-r",
         source=None,
         image="hsb/heatstress-r:test",
         build_args=[],
-        variant="generated",
     )
     build = next(command for command in commands if command[:2] == ["docker", "build"])
-    recipe = targets.check("heatstress-r")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
     assert f"TARGET_VERSION={recipe['revision']['version']}" in build
+    assert f"TARGET_SOURCE_SHA256={recipe['acquisition']['source_sha256']}" in build
+    assert f"TARGET_SOURCE_URL={recipe['acquisition']['source_url']}" in build
+    assert ("TARGET_REPOSITORIES=" + ",".join(recipe["acquisition"]["repositories"])) in build
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_REPOSITORY=" in argument for argument in build)
 
@@ -169,7 +177,7 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit"}
-    for target in ("heatstress-r", "heatstress-jl", "pywbgt", "thermofeel"):
+    for target in ("heatstress-r", "heatstress-jl", "meteor", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
 
 
@@ -179,70 +187,71 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
         "liljegren-c": "source-file-sha256",
+        "meteor": "package-version",
         "pywbgt": "package-version",
         "thermofeel": "package-version",
     }
     assert {target: targets.check(target)["upstream"]["kind"] for target in expected} == expected
 
 
-def test_derived_prepare_verifies_upstream_identity(monkeypatch) -> None:
-    commands: list[list[str]] = []
-    recipe = targets.check("heatstress-r")["recipe"]
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        commands.append(command)
-        if command[:3] == ["docker", "image", "inspect"]:
-            if "index .Config.Labels" in command[-1]:
-                output = (
-                    f"sha256:{'b' * 64} {recipe['revision']['version']} heatstress-r generated\n"
-                )
-            else:
-                output = "sha256:" + "a" * 64 + "\n"
-            return subprocess.CompletedProcess(command, 0, output, "")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(targets.subprocess, "run", run)
-    targets.prepare(
+def test_normal_image_contains_all_dataset_adapters() -> None:
+    targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
+    for target in (
+        "heatstress",
         "heatstress-r",
-        source=None,
-        image="hsb/heatstress-r:test-realistic",
-        build_args=["BASE_IMAGE=hsb/heatstress-r:test"],
-        variant="nasa-power",
-    )
-    build = next(command for command in commands if command[:2] == ["docker", "build"])
-    inspect = next(
-        command
-        for command in commands
-        if command[:3] == ["docker", "image", "inspect"] and "index .Config.Labels" in command[-1]
-    )
-    assert "org.opencontainers.image.version" in inspect[-1]
-    assert targets.TARGET_LABEL in inspect[-1]
-    assert targets.VARIANT_LABEL in inspect[-1]
-    assert "BASE_IMAGE=hsb/heatstress-r:test" in build
+        "heatstress-jl",
+        "liljegren-c",
+        "meteor",
+        "pywbgt",
+        "thermofeel",
+    ):
+        environment = targets_root / target / "environment"
+        assert sorted(path.name for path in environment.glob("Dockerfile*")) == ["Dockerfile"]
+        dockerfile = (environment / "Dockerfile").read_text(encoding="utf-8")
+        assert "adapter-dispatch.sh" in dockerfile
+        assert "adapter-realistic" in dockerfile
+        assert "adapter-era5" in dockerfile
 
 
-@pytest.mark.parametrize(
-    ("base_target", "base_variant", "message"),
-    [
-        ("pywbgt", "generated", "different target"),
-        ("heatstress-r", "nasa-power", "variant must be generated"),
-    ],
-)
-def test_derived_prepare_rejects_incompatible_base_contract(
-    monkeypatch, base_target: str, base_variant: str, message: str
+def test_heatstress_jl_image_title_is_version_agnostic() -> None:
+    dockerfile = (
+        Path(targets.__file__).parents[1] / "resources/targets/heatstress-jl/environment/Dockerfile"
+    ).read_text(encoding="utf-8")
+    assert 'org.opencontainers.image.title="HeatStressBench HeatStress.jl target"' in dockerfile
+    assert 'org.opencontainers.image.version="${TARGET_VERSION}"' in dockerfile
+
+
+def test_low_level_target_run_stages_config_for_non_root_container(
+    monkeypatch, tmp_path: Path
 ) -> None:
-    recipe = targets.check("heatstress-r")["recipe"]
+    bundle = tmp_path / "dataset"
+    generate_bundle(bundle, row_count=1)
+    observed: list[int] = []
 
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        output = f"sha256:{'b' * 64} {recipe['revision']['version']} {base_target} {base_variant}\n"
-        return subprocess.CompletedProcess(command, 0, output, "")
+    def execute(command: list[str], *args: object, **kwargs: object) -> Measurement:
+        mount = next(item for item in command if ",dst=/input/run-config.json" in item)
+        source = Path(mount.split(",src=", 1)[1].split(",dst=", 1)[0])
+        observed.append(source.stat().st_mode & 0o777)
+        return Measurement(1, 0, False, None)
 
-    monkeypatch.setattr(targets.subprocess, "run", run)
-    with pytest.raises(TargetError, match=message):
-        targets.prepare(
-            "heatstress-r",
+    monkeypatch.setattr(cli, "resolve_image_identity", lambda image: "sha256:" + "a" * 64)
+    monkeypatch.setattr(cli, "run_process", execute)
+    monkeypatch.setattr(cli, "validate_wbgt_performance_output", lambda *args: {})
+
+    cli._target(
+        SimpleNamespace(
+            action="run",
+            build_arg=[],
+            cycles=1,
+            image="hsb/meteor:test",
             source=None,
-            image="hsb/heatstress-r:test-realistic",
-            build_args=["BASE_IMAGE=hsb/heatstress-r:test"],
-            variant="nasa-power",
+            target="meteor",
+            timeout=5,
+            variant="generated",
+            version="0.4-5",
+            workload=str(bundle / "workload.csv"),
+            work_root=str(tmp_path / "work"),
         )
+    )
+
+    assert observed == [0o444]

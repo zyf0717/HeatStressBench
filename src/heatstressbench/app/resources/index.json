@@ -1,60 +1,22 @@
 {
   "format_version": 1,
-  "configurations": {
-    "decomposition-heatstress": "configurations/hsb-wbgt-decomposition-heatstress-v1.json",
-    "decomposition-heatstress-jl": "configurations/hsb-wbgt-decomposition-heatstress-jl-v1.json",
-    "decomposition-heatstress-r": "configurations/hsb-wbgt-decomposition-heatstress-r-v1.json",
-    "decomposition-liljegren-c": "configurations/hsb-wbgt-decomposition-liljegren-c-v1.json",
-    "decomposition-pywbgt": "configurations/hsb-wbgt-decomposition-pywbgt-v1.json",
-    "decomposition-thermofeel": "configurations/hsb-wbgt-decomposition-thermofeel-v1.json",
-    "decomposition-v2-heatstress": "configurations/hsb-wbgt-decomposition-heatstress-v2.json",
-    "decomposition-v2-heatstress-jl": "configurations/hsb-wbgt-decomposition-heatstress-jl-v2.json",
-    "decomposition-v2-heatstress-r": "configurations/hsb-wbgt-decomposition-heatstress-r-v2.json",
-    "decomposition-v2-liljegren-c": "configurations/hsb-wbgt-decomposition-liljegren-c-v2.json",
-    "decomposition-v2-pywbgt": "configurations/hsb-wbgt-decomposition-pywbgt-v2.json",
-    "decomposition-v2-thermofeel": "configurations/hsb-wbgt-decomposition-thermofeel-v2.json",
-    "era5-heatstress": "configurations/hsb-wbgt-era5-land-2025-pilot-native-heatstress-v1.json",
-    "era5-heatstress-jl": "configurations/hsb-wbgt-era5-land-2025-pilot-native-heatstress-jl-v0.3.2-v1.json",
-    "era5-heatstress-r": "configurations/hsb-wbgt-era5-land-2025-pilot-native-heatstress-r-v1.json",
-    "era5-liljegren-c": "configurations/hsb-wbgt-era5-land-2025-pilot-native-liljegren-c-v1.json",
-    "era5-pywbgt": "configurations/hsb-wbgt-era5-land-2025-pilot-native-pywbgt-v1.json",
-    "era5-thermofeel": "configurations/hsb-wbgt-era5-land-2025-pilot-native-thermofeel-v1.json",
-    "generated-common": "configurations/hsb-wbgt-legacy-common-run-v1.json",
-    "generated-heatstress-jl": "configurations/hsb-wbgt-heatstress-jl-v0.3.2-clearness-run-v1.json",
-    "generated-liljegren-c": "configurations/hsb-wbgt-liljegren-c-native-run-v1.json",
-    "generated-pywbgt": "configurations/hsb-wbgt-pywbgt-native-run-v1.json",
-    "generated-thermofeel": "configurations/hsb-wbgt-thermofeel-native-run-v1.json",
-    "nasa-power-heatstress": "configurations/hsb-wbgt-nasa-power-2025-native-heatstress-v2.json",
-    "nasa-power-heatstress-jl": "configurations/hsb-wbgt-nasa-power-2025-native-heatstress-jl-v0.3.2-v1.json",
-    "nasa-power-heatstress-r": "configurations/hsb-wbgt-nasa-power-2025-native-heatstress-r-v2.json",
-    "nasa-power-liljegren-c": "configurations/hsb-wbgt-nasa-power-2025-native-liljegren-c-v2.json",
-    "nasa-power-pywbgt": "configurations/hsb-wbgt-nasa-power-2025-native-pywbgt-v2.json",
-    "nasa-power-thermofeel": "configurations/hsb-wbgt-nasa-power-2025-native-thermofeel-v2.json"
+  "metrics": {
+    "wbgt": "metrics/wbgt.json"
   },
-  "profiles": {
-    "decomposition-sweep": "profiles/decomposition-sweep.json",
-    "era5-global-2025": "profiles/era5-global-2025.json",
-    "era5-land-2025-pilot": "profiles/era5-land-2025-pilot.json",
-    "generator-n": "profiles/generator-n.json",
-    "local-csv": "profiles/local-csv.json",
-    "nasa-power-2025": "profiles/nasa-power-2025.json"
-  },
-  "runs": {
-    "consequence-analysis": "runs/consequence-analysis.json",
-    "numeric-comparison": "runs/numeric-comparison.json",
-    "performance": "runs/performance.json",
-    "realistic-comparison": "runs/realistic-comparison.json"
+  "presets": {
+    "decomposition-sweep": "presets/decomposition-sweep.json",
+    "era5-global-2025": "presets/era5-global-2025.json",
+    "era5-land-2025-pilot": "presets/era5-land-2025-pilot.json",
+    "generator-n": "presets/generator-n.json",
+    "nasa-power-2025": "presets/nasa-power-2025.json"
   },
   "targets": {
     "heatstress": "targets/heatstress/recipe.json",
     "heatstress-jl": "targets/heatstress-jl/recipe.json",
     "heatstress-r": "targets/heatstress-r/recipe.json",
     "liljegren-c": "targets/liljegren-c/recipe.json",
+    "meteor": "targets/meteor/recipe.json",
     "pywbgt": "targets/pywbgt/recipe.json",
     "thermofeel": "targets/thermofeel/recipe.json"
-  },
-  "wbgt": {
-    "era5-capabilities": "wbgt/era5-capabilities.json",
-    "nasa-power-capabilities": "wbgt/nasa-power-capabilities.json"
   }
 }

@@ -269,4 +269,3 @@ def verify_acquisition(root: Path, profile: Era5Profile) -> tuple[dict[str, obje
     if actual != declared:
         raise BundleError("ERA5 raw artifact inventory differs")
     return acquisition, acquisition_bytes
-

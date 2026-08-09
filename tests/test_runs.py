@@ -1,237 +1,1090 @@
 from __future__ import annotations
 
+import csv
 import hashlib
-import json
+import io
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import yaml
 
-from heatstressbench.app import runs
-from heatstressbench.errors import RunError
+from heatstressbench.app import provenance
+from heatstressbench.app.audit import audit_run
+from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
+from heatstressbench.app.data.adapters import wbgt_bundle
+from heatstressbench.app.data.bundle import DatasetBundle
+from heatstressbench.app.data.decomposition import generate_decomposition_bundle
+from heatstressbench.app.data.generator_n import generate_bundle
+from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_dataset
+from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
+from heatstressbench.app.results import result_store
+from heatstressbench.app.run import engine as run_engine
+from heatstressbench.app.run import engine as runs
+from heatstressbench.app.run import service as run_service
+from heatstressbench.app.run import state as run_state
+from heatstressbench.app.run.manifests import load_run_manifest
+from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
+from heatstressbench.app.run.timeout import timeout_for_rows
+from heatstressbench.app.targets.versions import resolve_version
+from heatstressbench.app.wbgt import realistic
+from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
+from heatstressbench.errors import BundleError, ExecutionError, RunError
+from heatstressbench.framework.execution import Measurement
+from heatstressbench.framework.records import canonical_json, read_object, sha256_file
+
+SOURCE_IDENTITY = {
+    "version": "1.0.0.dev0",
+    "git_commit": "a" * 40,
+    "source_state": "clean",
+    "source": "environment",
+}
+PLATFORM = {"os": "linux", "architecture": "amd64", "variant": None}
 
 
-def _result_bundle(root: Path, target: str, values: list[str]) -> Path:
-    root.mkdir()
-    lines = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
-    for ordinal, value in enumerate(values, 1):
-        lines.append(f"1,row-{ordinal},{ordinal},ok,{value}\n")
-    content = "".join(lines).encode()
-    (root / "results.csv").write_bytes(content)
-    (root / "result-manifest.json").write_text(
-        json.dumps(
-            {
-                "result_rows": len(values),
-                "results_sha256": hashlib.sha256(content).hexdigest(),
-                "target_id": target,
-            }
+@pytest.fixture(autouse=True)
+def _stable_provenance(monkeypatch) -> None:
+    monkeypatch.setattr(run_engine, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
+
+    def inspect(reference: str) -> dict[str, object]:
+        return {"reference": reference, "resolved_id": reference, "platform": dict(PLATFORM)}
+
+    monkeypatch.setattr(run_engine, "inspect_image", inspect)
+
+
+def _images() -> dict[str, dict[str, str]]:
+    return {
+        target: {
+            "reference": f"hsb/{target}:test",
+            "resolved_id": f"sha256:{index:064x}",
+            "platform": dict(PLATFORM),
+        }
+        for index, target in enumerate(TARGETS, start=1)
+    }
+
+
+def _mount(command: list[str], destination: str) -> Path:
+    value = next(item for item in command if f",dst={destination}" in item)
+    return Path(value.split(",src=", 1)[1].split(",dst=", 1)[0])
+
+
+def _fake_process(
+    fail: set[str] | None = None,
+    calls: list[str] | None = None,
+    omit_image_id: set[str] | None = None,
+):
+    failures = fail if fail is not None else set()
+    omitted_image_ids = omit_image_id if omit_image_id is not None else set()
+
+    def execute(command: list[str], timeout: int, name: str, **kwargs: object) -> Measurement:
+        del timeout
+        target = next(
+            target
+            for target in sorted(TARGETS, key=len, reverse=True)
+            if name.startswith(f"hsb-run-{target}-")
         )
-        + "\n",
-        encoding="utf-8",
-    )
-    return root
+        if calls is not None:
+            calls.append(target)
+        if target in failures:
+            return Measurement(1, 1, False, 0)
+        output = _mount(command, "/output")
+        workload = _mount(command, "/input/workload.csv")
+        configuration = _mount(command, "/input/run-config.json")
+        output.mkdir(parents=True, exist_ok=True)
+        cycles = int(command[-2])
+        row_count = sum(1 for _ in workload.open(encoding="ascii")) - 1
+        lines = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
+        for cycle in range(1, cycles + 1):
+            for ordinal in range(1, row_count + 1):
+                lines.append(f"{cycle},wbgt-row-{ordinal:08d},{ordinal},ok,30\n")
+        results = "".join(lines).encode("ascii")
+        (output / "results.csv").write_bytes(results)
+        image_id = next(
+            item.removeprefix("HSB_IMAGE_ID=")
+            for item in command
+            if item.startswith("HSB_IMAGE_ID=")
+        )
+        manifest = {
+            "cycles": cycles,
+            "image_id": image_id,
+            "result_rows": row_count * cycles,
+            "results_sha256": hashlib.sha256(results).hexdigest(),
+            "run_configuration_sha256": sha256_file(configuration),
+            "target_id": target,
+        }
+        if target in omitted_image_ids:
+            del manifest["image_id"]
+        (output / "result-manifest.json").write_bytes(canonical_json(manifest))
+        return Measurement(1, 0, False, 0)
+
+    return execute
 
 
-def test_numeric_workflow_and_direct_report(tmp_path: Path) -> None:
-    definition = {
-        "format_version": 1,
-        "id": "test",
-        "inputs": ["left", "right"],
-        "targets": ["heatstress", "heatstress-r"],
-        "workflow": "numeric-comparison",
-    }
-    workspace = tmp_path / "run"
-    state = runs.start(
-        definition,
-        {
-            "left": _result_bundle(tmp_path / "left", "heatstress", ["30", "31"]),
-            "right": _result_bundle(tmp_path / "right", "heatstress-r", ["29", "33"]),
-        },
-        workspace,
-    )
-    assert state["status"] == "succeeded"
-    result = json.loads((workspace / "artifacts/result.json").read_text())
-    assert result["exploratory"] is True
-    assert result["summary"]["maximum_absolute_difference_c"] == "2"
-    report = tmp_path / "report.md"
-    runs.report(workspace, report)
-    assert "exploratory" in report.read_text().lower()
-
-
-def test_performance_workflow_uses_balanced_cyclic_schedule(tmp_path: Path) -> None:
-    measurements = {
-        "targets": ["a", "b", "c"],
-        "rounds": 3,
-        "observations": [
-            {"target": target, "duration_ns": index + 1}
-            for index, target in enumerate(("a", "b", "c", "b", "c", "a", "c", "a", "b"))
-        ],
-    }
-    path = tmp_path / "measurements.json"
-    path.write_text(json.dumps(measurements), encoding="utf-8")
-    state = runs.start(
-        {"format_version": 1, "id": "perf", "inputs": ["measurements"], "workflow": "performance"},
-        {"measurements": path},
-        tmp_path / "performance",
-    )
-    assert state["status"] == "succeeded"
-
-
-def _realistic_definition() -> dict[str, object]:
+def _canonical_row(row_id: str = "source-1") -> dict[str, str]:
     return {
+        "row_id": row_id,
+        "air_temperature_c": "30",
+        "dew_point_c": "24",
+        "wind_speed_m_s": "2",
+        "solar_radiation_w_m2": "600",
+        "timestamp_utc": "2025-03-01T00:00:00Z",
+        "longitude_deg_east": "103.8",
+        "latitude_deg_north": "1.3",
+        "pressure_hpa": "999",
+        "direct_fraction": "0.2",
+    }
+
+
+def _write_rows(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="ascii", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _synthetic_bundle(root: Path, profile: str) -> tuple[str, str, DatasetBundle]:
+    canonical = _canonical_row()
+    if profile in {"generator-n", "local-csv"}:
+        variant = "generated"
+        row = canonical
+        schema = "hsb-wbgt-input-v1" if profile == "generator-n" else "hsb-wbgt-dataset-v1"
+    elif profile == "nasa-power":
+        variant = "nasa-power"
+        schema = "hsb-wbgt-realistic-input-v1"
+        row = {
+            **canonical,
+            "wind_speed_10m_m_s": canonical["wind_speed_m_s"],
+            "ghi_w_m2": canonical["solar_radiation_w_m2"],
+            "interval_start_utc": canonical["timestamp_utc"],
+            "solar_geometry_time_utc": canonical["timestamp_utc"],
+            "normalized_dhi_w_m2": "120",
+            "location_id": "singapore",
+            "window_id": "march",
+        }
+    else:
+        variant = "era5"
+        schema = "hsb-era5-land-hourly-v1"
+        row = {
+            **canonical,
+            "wind_speed_10m_m_s": canonical["wind_speed_m_s"],
+            "ghi_w_m2": canonical["solar_radiation_w_m2"],
+            "interval_start_utc": canonical["timestamp_utc"],
+            "interval_end_utc": "2025-03-01T01:00:00Z",
+            "solar_geometry_time_utc": canonical["timestamp_utc"],
+            "normalized_dhi_w_m2": "120",
+            "region_id": "singapore",
+            "grid_cell_id": "cell-1",
+        }
+    source = root / "data.csv"
+    _write_rows(source, [row])
+    (root / "manifest.json").write_bytes(canonical_json({"schema": schema}))
+    bundle = DatasetBundle(root, "sha256:" + "a" * 64, schema, "generated", 1, 0, {"data": source})
+    return profile, variant, bundle
+
+
+def _generic_bundle(root: Path, artifacts: object) -> None:
+    root.mkdir()
+    data = ",".join(_canonical_row().values()).encode("ascii") + b"\n"
+    (root / "data.csv").write_bytes(data)
+    manifest = {
+        "artifacts": artifacts,
+        "bundle_id": "sha256:" + "a" * 64,
+        "classification": "generated",
+        "counts": {"accepted_rows": 1, "rejected_rows": 0},
         "format_version": 1,
-        "id": "realistic",
-        "inputs": ["dataset", "left", "right"],
-        "targets": ["heatstress", "heatstress-r"],
-        "workflow": "realistic-comparison",
+        "immutable_inputs": {},
+        "schema_id": LOCAL_CSV_SCHEMA_ID,
+        "source": {},
+        "transformation": {},
     }
+    (root / "manifest.json").write_bytes(canonical_json(manifest))
 
 
-def _realistic_inputs(tmp_path: Path, dataset: Path) -> dict[str, Path]:
-    return {
-        "dataset": dataset,
-        "left": _result_bundle(tmp_path / "real-left", "heatstress", ["30"]),
-        "right": _result_bundle(tmp_path / "real-right", "heatstress-r", ["31"]),
+def test_source_identity_from_clean_environment(monkeypatch) -> None:
+    monkeypatch.setenv("HEATSTRESSBENCH_GIT_COMMIT", "b" * 40)
+    monkeypatch.setenv("HEATSTRESSBENCH_SOURCE_STATE", "clean")
+    monkeypatch.setattr(provenance.metadata, "version", lambda name: "1.2.3")
+    assert provenance.resolve_source_identity() == {
+        "version": "1.2.3",
+        "git_commit": "b" * 40,
+        "source_state": "clean",
+        "source": "environment",
     }
-
-
-def _assert_all_realistic_projections(result: dict[str, object], profile: str) -> None:
-    harmonization = result["harmonization"]
-    assert isinstance(harmonization, dict)
-    assert harmonization["profile"] == profile
-    assert harmonization["cohorts"]
-    assert set(harmonization["projections"]) == {
-        "heatstress",
-        "heatstress-jl",
-        "heatstress-r",
-        "liljegren-c",
-        "pywbgt",
-        "thermofeel",
-    }
-
-
-def test_realistic_workflow_projects_nasa_manifest_workload(tmp_path: Path) -> None:
-    dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    (dataset / "manifest.json").write_text(
-        json.dumps(
-            {
-                "artifacts": {"workload": {"path": "workload.csv"}},
-                "schema": {"id": "hsb-wbgt-realistic-input-v1"},
-            }
-        ),
-        encoding="ascii",
-    )
-    (dataset / "workload.csv").write_text(
-        "row_id,location_id,window_id,interval_start_utc,solar_geometry_time_utc,"
-        "longitude_deg_east,latitude_deg_north,air_temperature_c,dew_point_c,"
-        "source_relative_humidity_pct,derived_relative_humidity_pct,"
-        "wind_speed_10m_m_s,pressure_hpa,ghi_w_m2,dhi_w_m2,"
-        "direct_horizontal_w_m2,normalized_dhi_w_m2,direct_fraction\n"
-        "source-1,singapore,march,2025-03-15T00:00:00Z,2025-03-15T00:30:00Z,"
-        "103.8,1.3,30,25,70,70,2,1005,800,200,600,200,0.75\n",
-        encoding="ascii",
-    )
-    workspace = tmp_path / "realistic"
-    runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), workspace)
-    result = json.loads((workspace / "artifacts/result.json").read_text())
-    _assert_all_realistic_projections(result, "nasa-power")
-
-
-def test_realistic_workflow_projects_era5_manifest_data(tmp_path: Path) -> None:
-    dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    (dataset / "manifest.json").write_text(
-        json.dumps(
-            {
-                "artifacts": [{"path": "data.csv", "role": "data"}],
-                "schema_id": "hsb-wbgt-era5-land-hourly-v1",
-            }
-        ),
-        encoding="ascii",
-    )
-    (dataset / "data.csv").write_text(
-        "row_id,region_id,grid_cell_id,interval_start_utc,interval_end_utc,"
-        "solar_geometry_time_utc,longitude_deg_east,latitude_deg_north,"
-        "air_temperature_c,dew_point_c,wind_speed_10m_m_s,pressure_hpa,"
-        "ghi_w_m2,direct_horizontal_w_m2,normalized_dhi_w_m2,direct_fraction\n"
-        "source-1,singapore-coastal,latp013000-lonp1038000,2025-12-15T00:00:00Z,"
-        "2025-12-15T01:00:00Z,2025-12-15T00:30:00Z,103.8,1.3,30,25,2,1005,"
-        "800,600,200,0.75\n",
-        encoding="ascii",
-    )
-    workspace = tmp_path / "realistic"
-    runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), workspace)
-    result = json.loads((workspace / "artifacts/result.json").read_text())
-    _assert_all_realistic_projections(result, "era5")
 
 
 @pytest.mark.parametrize(
-    ("manifest", "error"),
-    [
-        ({"schema_id": "unknown"}, "schema is unsupported"),
-        (
-            {"artifacts": [], "schema_id": "hsb-wbgt-era5-land-hourly-v1"},
-            "exactly one data artifact",
-        ),
-        (
-            {
-                "artifacts": [
-                    {"path": "first.csv", "role": "data"},
-                    {"path": "second.csv", "role": "data"},
-                ],
-                "schema_id": "hsb-wbgt-era5-land-hourly-v1",
-            },
-            "exactly one data artifact",
-        ),
-        (
-            {
-                "artifacts": {"workload": {}},
-                "schema": {"id": "hsb-wbgt-realistic-input-v1"},
-            },
-            "declaration is malformed",
-        ),
-        (
-            {
-                "artifacts": {"workload": {"path": "../workload.csv"}},
-                "schema": {"id": "hsb-wbgt-realistic-input-v1"},
-            },
-            "path is unsafe",
-        ),
-        (
-            {
-                "artifacts": {"workload": {"path": "missing.csv"}},
-                "schema": {"id": "hsb-wbgt-realistic-input-v1"},
-            },
-            "artifact is unavailable",
-        ),
-    ],
+    ("commit", "state"),
+    [("B" * 40, "clean"), ("b" * 39, "clean"), ("b" * 40, None)],
 )
-def test_realistic_workflow_rejects_invalid_manifest_artifacts(
-    tmp_path: Path, manifest: dict[str, object], error: str
+def test_source_identity_rejects_malformed_environment(
+    monkeypatch, commit: str, state: str | None
 ) -> None:
-    dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    (dataset / "manifest.json").write_text(json.dumps(manifest), encoding="ascii")
-    with pytest.raises(RunError, match=error):
-        runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), tmp_path / "run")
+    monkeypatch.setenv("HEATSTRESSBENCH_GIT_COMMIT", commit)
+    if state is None:
+        monkeypatch.delenv("HEATSTRESSBENCH_SOURCE_STATE", raising=False)
+    else:
+        monkeypatch.setenv("HEATSTRESSBENCH_SOURCE_STATE", state)
+    with pytest.raises(RunError, match="source revision is unavailable"):
+        provenance.resolve_source_identity()
 
 
-def test_realistic_workflow_rejects_artifact_symlink_escape(
-    tmp_path: Path, symlink_or_skip
-) -> None:
-    dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    (dataset / "manifest.json").write_text(
-        json.dumps(
-            {
-                "artifacts": {"workload": {"path": "workload.csv"}},
-                "schema": {"id": "hsb-wbgt-realistic-input-v1"},
-            }
-        ),
-        encoding="ascii",
+@pytest.mark.parametrize(("status", "state"), [("", "clean"), ("?? new.py\n", "dirty")])
+def test_source_identity_from_git(monkeypatch, status: str, state: str) -> None:
+    monkeypatch.delenv("HEATSTRESSBENCH_GIT_COMMIT", raising=False)
+    results = iter(
+        [
+            subprocess.CompletedProcess([], 0, "c" * 40 + "\n", ""),
+            subprocess.CompletedProcess([], 0, status, ""),
+        ]
     )
-    outside = tmp_path / "outside.csv"
-    outside.write_text("outside\n", encoding="ascii")
-    symlink_or_skip(dataset / "workload.csv", outside)
-    with pytest.raises(RunError, match="path escapes its bundle"):
-        runs.start(_realistic_definition(), _realistic_inputs(tmp_path, dataset), tmp_path / "run")
+    monkeypatch.setattr(provenance.subprocess, "run", lambda *args, **kwargs: next(results))
+    identity = provenance.resolve_source_identity()
+    assert identity["git_commit"] == "c" * 40
+    assert identity["source_state"] == state
+    assert identity["source"] == "git"
+
+
+def test_source_identity_rejects_unavailable_git(monkeypatch) -> None:
+    monkeypatch.delenv("HEATSTRESSBENCH_GIT_COMMIT", raising=False)
+
+    def unavailable(*args: object, **kwargs: object) -> object:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(provenance.subprocess, "run", unavailable)
+    with pytest.raises(RunError, match="source revision is unavailable"):
+        provenance.resolve_source_identity()
+
+
+def test_run_creation_records_unavailable_source_without_gating(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(
+        run_engine,
+        "resolve_source_identity",
+        lambda: (_ for _ in ()).throw(RunError("source unavailable")),
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
+
+    assert result["heatstressbench"]["source"] == "unavailable"  # type: ignore[index]
+    assert result["heatstressbench"]["source_state"] == "unknown"  # type: ignore[index]
+
+
+def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    adapter = adapter_for_manifest(dataset / "manifest.json")
+    assert adapter is not None
+    prepared = prepare_dataset(dataset)
+    monkeypatch.setattr(
+        type(adapter),
+        "verify_dataset",
+        lambda *_args: pytest.fail("prepared dataset must not be verified twice"),
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = runs.start(
+        prepared,
+        tmp_path / "run",
+        _images(),
+        cycles=1,
+        timeout=5,
+    )
+
+    assert result["status"] == "succeeded"
+
+
+@pytest.mark.parametrize("case", ["absolute", "duplicate", "traversal", "missing", "malformed"])
+def test_bundle_resolver_rejects_unsafe_executable_declarations(tmp_path: Path, case: str) -> None:
+    digest = hashlib.sha256(",".join(_canonical_row().values()).encode("ascii") + b"\n").hexdigest()
+    artifact: object = {"path": "data.csv", "role": "data", "sha256": digest}
+    artifacts: object = [artifact]
+    if case == "absolute":
+        artifacts = [
+            {"path": str((tmp_path / "outside.csv").resolve()), "role": "data", "sha256": digest}
+        ]
+    elif case == "duplicate":
+        artifacts = [artifact, {"path": "other.csv", "role": "data", "sha256": digest}]
+    elif case == "traversal":
+        artifacts = [{"path": "../outside.csv", "role": "data", "sha256": digest}]
+    elif case == "missing":
+        artifacts = [{"path": "missing.csv", "role": "data", "sha256": digest}]
+    elif case == "malformed":
+        artifacts = {"data": artifact}
+    root = tmp_path / case
+    _generic_bundle(root, artifacts)
+    if case == "duplicate":
+        (root / "other.csv").write_bytes((root / "data.csv").read_bytes())
+    with pytest.raises(BundleError):
+        wbgt_bundle(root)
+
+
+def test_bundle_resolver_rejects_symlinked_executable(tmp_path: Path, symlink_or_skip) -> None:
+    content = ",".join(_canonical_row().values()).encode("ascii") + b"\n"
+    root = tmp_path / "bundle"
+    digest = hashlib.sha256(content).hexdigest()
+    _generic_bundle(root, [{"path": "data.csv", "role": "data", "sha256": digest}])
+    (root / "data.csv").unlink()
+    (root / "real.csv").write_bytes(content)
+    symlink_or_skip(root / "data.csv", root / "real.csv")
+    with pytest.raises(BundleError, match="unsafe"):
+        wbgt_bundle(root)
+
+
+def test_bundle_resolver_rejects_unsupported_schema(tmp_path: Path) -> None:
+    root = tmp_path / "unsupported"
+    root.mkdir()
+    (root / "manifest.json").write_bytes(canonical_json({"schema_id": "unknown-v1"}))
+    with pytest.raises(BundleError, match="unsupported"):
+        wbgt_bundle(root)
+
+
+def test_non_era5_bundle_selects_single_shard_csv_results(tmp_path: Path) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+
+    adapter = adapter_for_manifest(dataset / "manifest.json")
+
+    assert adapter is not None
+    assert adapter.result_format == "csv"
+    assert len(adapter.execution_shards(adapter.verify_dataset(dataset), 1)) == 1
+
+
+def test_multiple_shards_require_parquet_results() -> None:
+    assert result_store("csv", shard_count=1).id == "csv"
+    assert result_store("parquet", shard_count=2).id == "parquet"
+    with pytest.raises(RunError, match="multi-shard runs require"):
+        result_store("csv", shard_count=2)
+
+
+@pytest.mark.parametrize(
+    ("row_count", "expected"),
+    [(1, 240), (100_000, 240), (100_001, 480), (200_000, 480), (200_001, 720)],
+)
+def test_run_target_timeout_scales_by_row_count(row_count: int, expected: int) -> None:
+    assert timeout_for_rows(row_count) == expected
+
+
+def test_run_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    run = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=None)
+
+    assert run["execution"]["timeout_seconds"] == 240  # type: ignore[index]
+
+
+def test_execution_makes_projected_workloads_container_readable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    original_projector = realistic.project_canonical_workload
+
+    def restrictive_projector(source: Path, output: Path, row_map: Path, target: str) -> object:
+        projected = original_projector(source, output, row_map, target)
+        output.chmod(0o600)
+        return projected
+
+    modes: list[int] = []
+    execute = _fake_process()
+
+    def inspect_mode(command: list[str], timeout: int, name: str, **kwargs: object) -> Measurement:
+        modes.append(_mount(command, "/input/workload.csv").stat().st_mode & 0o777)
+        return execute(command, timeout, name, **kwargs)
+
+    monkeypatch.setattr(realistic, "project_canonical_workload", restrictive_projector)
+    monkeypatch.setattr(run_engine, "run_process", inspect_mode)
+
+    runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
+
+    assert modes == [0o444] * len(TARGETS)
+
+
+def test_run_success_resume_verify_and_closed_inventory(
+    tmp_path: Path, monkeypatch, symlink_or_skip
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    output = tmp_path / "run"
+    result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    assert result["status"] == "succeeded"
+    assert runs.resume(output)["status"] == "succeeded"
+    assert runs.verify(output)["status"] == "succeeded"
+    assert result["manifest_type"] == "run"
+    assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
+    assert result["dataset"]["verification"] == {  # type: ignore[index]
+        "method": "adapter-schema-and-content-v1",
+        "scope": {"kind": "complete"},
+    }
+    assert result["heatstressbench"] == SOURCE_IDENTITY
+    assert all(record["upstream"] for record in result["targets"].values())  # type: ignore[union-attr]
+    assert all(record["image"]["platform"] == PLATFORM for record in result["targets"].values())  # type: ignore[union-attr,index]
+    assert not any(
+        Path(value).is_absolute()
+        for value in result["heatstressbench"].values()  # type: ignore[union-attr]
+        if isinstance(value, str)
+    )
+
+    manifest_path = output / "run-manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    state_path = output / "state.json"
+    state = read_object(state_path)
+    state["research_note"] = "extension fields are advisory"
+    state_path.write_bytes(canonical_json(state))
+    assert runs.verify(output)["status"] == "succeeded"
+    assert manifest_path.read_bytes() == manifest_bytes
+
+    extra = output / "unowned.txt"
+    extra.write_text("unexpected", encoding="ascii")
+    assert runs.verify(output)["status"] == "succeeded"
+    extra.unlink()
+
+    link = output / "linked-results.csv"
+    symlink_or_skip(link, output / "results" / "all" / "0001" / TARGETS[0] / "results.csv")
+    assert runs.verify(output)["status"] == "succeeded"
+    link.unlink()
+
+    results = output / "results" / "all" / "0001" / TARGETS[0] / "results.csv"
+    original = results.read_bytes()
+    results.chmod(0o644)
+    results.write_bytes(original + b"tamper")
+    with pytest.raises(RunError, match="result"):
+        runs.verify(output)
+    results.write_bytes(original)
+    results.chmod(0o444)
+    assert runs.verify(output)["status"] == "succeeded"
+
+
+def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / "run.yaml"
+    original = (
+        template_yaml()
+        .replace("  output_root: .hsb/runs", "  output_root: result")
+        .replace("  pairwise: true", "  pairwise: false")
+    ).encode()
+    config.write_bytes(original)
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images", lambda config, workspace: _images()
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = execute_config(config)
+
+    root = Path(result["run"])
+    assert root.parent == tmp_path / "result"
+    assert root.name.startswith("wbgt-comparison-")
+    manifest = load_run_manifest(root)
+    state = read_object(root / "state.json")
+    bundle = read_object(root / "bundle-manifest.json")
+    assert result["run"] == str(root)
+    assert (root / "input.yaml").read_bytes() == original
+    assert "status" not in manifest
+    assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
+    assert manifest["reproduction"]["classification"] == "self-contained"
+    assert state["phase"] == "succeeded"
+    assert state["analysis"]["status"] == "skipped"
+    assert not (root / "state").exists()
+    assert bundle["run_manifest_sha256"] == sha256_file(root / "run-manifest.json")
+    assert bundle["input_yaml_sha256"] == sha256_file(root / "input.yaml")
+    assert len(bundle["artifacts"]["targets"]) == len(TARGETS)
+    assert not (root / "run.json").exists()
+
+    original_bundle = (root / "bundle-manifest.json").read_bytes()
+    second = execute_config(config)
+    second_root = Path(second["run"])
+    assert second_root.parent == root.parent
+    assert second_root != root
+    assert (root / "bundle-manifest.json").read_bytes() == original_bundle
+
+    rerun = execute_manifest(root / "run-manifest.json")
+    rerun_root = Path(rerun["run"])
+    rerun_manifest = load_run_manifest(rerun_root)
+    assert (rerun_root / "input.yaml").read_bytes() == original
+    assert rerun_manifest["execution"] == manifest["execution"]
+    assert rerun_manifest["scheduler"] == manifest["scheduler"]
+    assert [sha256_file(rerun_root / "targets" / f"{target}.json") for target in TARGETS] == [
+        sha256_file(root / "targets" / f"{target}.json") for target in TARGETS
+    ]
+
+
+def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    content = (
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        )
+        .replace("  output_root: .hsb/runs", "  output_root: result")
+        .replace("  pairwise: true", "  pairwise: false")
+    )
+    config.write_text(content, encoding="utf-8")
+    checked = run_engine.check_target("meteor", "0.4-6")
+    version = dict(checked["version"])
+    version["source_artifact"] = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "b" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    image = {
+        **_images()["meteor"],
+        "target_version": "0.4-6",
+        "version_resolution": version,
+    }
+    catalogue_path = resolve_version("meteor").catalogue_path
+    packaged_catalogue = catalogue_path.read_bytes()
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+
+    result = execute_config(config)
+
+    assert catalogue_path.read_bytes() == packaged_catalogue
+    assert len(result["contributions"]) == 1
+    contribution = result["contributions"][0]
+    root = Path(result["run"])
+    replacement = root / "contribution/targets/meteor/versions.yaml"
+    candidate = yaml.safe_load(replacement.read_bytes())
+    assert candidate["versions"]["0.4-6"] == {
+        "revision": {"version": "0.4-6"},
+        "adapter_profile": "meteor-wbgt-v1",
+        "tested": {
+            "providers": ["generated"],
+            "modes": ["comparison"],
+            "presets": ["generator-n"],
+        },
+        "acquisition": {
+            "source_sha256": "b" * 64,
+            "source_url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+        },
+    }
+    assert contribution["issue_url"].startswith("https://github.com/")
+    assert contribution["pr_url"].endswith("/meteor/versions.yaml")
+    assert "contribution/targets/meteor/versions.yaml" in {
+        item["path"]
+        for item in read_object(root / "bundle-manifest.json")["artifacts"]["contribution"]
+    }
+
+
+def test_interrupted_unlisted_version_finalization_is_resumable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    config.write_text(
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        )
+        .replace("  output_root: .hsb/runs", "  output_root: result")
+        .replace("  pairwise: true", "  pairwise: false"),
+        encoding="utf-8",
+    )
+    checked = run_engine.check_target("meteor", "0.4-6")
+    version = dict(checked["version"])
+    version["source_artifact"] = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "b" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    image = {
+        **_images()["meteor"],
+        "target_version": "0.4-6",
+        "version_resolution": version,
+    }
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    write_bundle = run_service.write_bundle_manifest
+    interrupted = True
+
+    def interrupt_once(root: Path, *, verification: str) -> dict[str, object]:
+        nonlocal interrupted
+        if interrupted:
+            interrupted = False
+            raise OSError("interrupted after contribution publication")
+        return write_bundle(root, verification=verification)
+
+    monkeypatch.setattr(run_service, "write_bundle_manifest", interrupt_once)
+
+    with pytest.raises(OSError, match="interrupted"):
+        execute_config(config)
+
+    root = next((tmp_path / "result").iterdir())
+    assert read_object(root / "state.json")["phase"] == "analyzing"
+    assert (root / "contribution/targets/meteor/versions.yaml").is_file()
+    assert not (root / "bundle-manifest.json").exists()
+
+    result = resume_run(root)
+
+    assert result["state"]["phase"] == "succeeded"
+    assert len(result["contributions"]) == 1
+    assert run_service.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
+
+
+def test_unlisted_cran_image_records_downloaded_source_identity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_path = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    config_path.write_text(
+        content.replace(
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+        ),
+        encoding="utf-8",
+    )
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    artifact = {
+        "filename": "meteor_0.4-6.tar.gz",
+        "sha256": "c" * 64,
+        "url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+    }
+    builds: list[dict[str, object]] = []
+    inspections = 0
+
+    def inspect(reference: str) -> dict[str, object]:
+        nonlocal inspections
+        inspections += 1
+        if inspections == 1:
+            raise ExecutionError("not built")
+        return {"reference": reference, "resolved_id": "sha256:" + "d" * 64, "platform": PLATFORM}
+
+    monkeypatch.setattr(run_service, "_r_source_identity", lambda *args: artifact)
+    monkeypatch.setattr(run_service, "inspect_image", inspect)
+    monkeypatch.setattr(
+        run_service, "prepare_target", lambda *args, **kwargs: builds.append(kwargs)
+    )
+    monkeypatch.setattr(run_service, "_target_source", lambda *args: None)
+
+    images = run_service._images(config, tmp_path)
+
+    checked = run_engine.check_target("meteor", "0.4-6")
+    adapter_build_sha256 = hashlib.sha256(canonical_json(checked["files"])).hexdigest()
+    expected_tag = hashlib.sha256(
+        canonical_json(
+            {
+                "adapter_build_sha256": adapter_build_sha256,
+                "recipe": checked["recipe"],
+                "source_artifact": artifact,
+            }
+        )
+    ).hexdigest()[:12]
+    assert builds == [
+        {
+            "version": "0.4-6",
+            "source": None,
+            "image": images["meteor"]["reference"],
+            "build_args": [
+                "TARGET_SOURCE_SHA256=" + "c" * 64,
+                "TARGET_SOURCE_URL=https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
+            ],
+        }
+    ]
+    assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
+    assert images["meteor"]["target_version"] == "0.4-6"
+    assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
+
+
+def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:
+    content = b"source archive bytes"
+    calls: list[str] = []
+
+    def open_url(url: str, timeout: int):
+        calls.append(url)
+        if "/src/contrib/meteor_0.4-4" in url:
+            raise OSError("not current")
+        assert timeout == 30
+        return io.BytesIO(content)
+
+    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+
+    result = run_service._r_source_identity("meteor", "0.4-4", ["https://cloud.r-project.org"])
+
+    assert calls == [
+        "https://cloud.r-project.org/src/contrib/meteor_0.4-4.tar.gz",
+        "https://cloud.r-project.org/src/contrib/Archive/meteor/meteor_0.4-4.tar.gz",
+    ]
+    assert result == {
+        "filename": "meteor_0.4-4.tar.gz",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "url": calls[-1],
+    }
+
+
+def test_r_source_identity_uses_r_universe_after_cran_archive(monkeypatch) -> None:
+    content = b"source archive bytes"
+    calls: list[str] = []
+
+    def open_url(url: str, timeout: int):
+        calls.append(url)
+        if "cloud.r-project.org" in url:
+            raise OSError("not current")
+        assert timeout == 30
+        return io.BytesIO(content)
+
+    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+
+    result = run_service._r_source_identity(
+        "HeatStressR",
+        "2.3.0",
+        ["https://cloud.r-project.org", "https://zyf0717.r-universe.dev"],
+    )
+
+    assert calls == [
+        "https://cloud.r-project.org/src/contrib/HeatStressR_2.3.0.tar.gz",
+        "https://cloud.r-project.org/src/contrib/Archive/HeatStressR/HeatStressR_2.3.0.tar.gz",
+        "https://zyf0717.r-universe.dev/src/contrib/HeatStressR_2.3.0.tar.gz",
+    ]
+    assert result == {
+        "filename": "HeatStressR_2.3.0.tar.gz",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "url": calls[-1],
+    }
+
+
+def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(template_yaml(), encoding="utf-8")
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    monkeypatch.setattr(run_service, "_run_timestamp", lambda: "20250102-030405")
+
+    first, first_reservation = run_service._new_run_output(config)
+    second, second_reservation = run_service._new_run_output(config)
+
+    assert first.name == "wbgt-comparison-20250102-030405"
+    assert second.name == "wbgt-comparison-20250102-030405-1"
+    first.mkdir()
+    first_reservation.unlink()
+    second_reservation.unlink()
+    third, third_reservation = run_service._new_run_output(config)
+    assert third.name == "wbgt-comparison-20250102-030405-1"
+    third_reservation.unlink()
+
+
+def test_state_read_validates_one_atomic_snapshot(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "run"
+    root.mkdir()
+    expected = run_state.initialize(root, "run-test")
+    original_read_text = Path.read_text
+
+    def replace_after_read(path: Path, *args, **kwargs) -> str:
+        content = original_read_text(path, *args, **kwargs)
+        changed = dict(expected)
+        changed["phase"] = "running"
+        path.write_bytes(canonical_json(changed))
+        return content
+
+    monkeypatch.setattr(Path, "read_text", replace_after_read)
+
+    assert run_state.read(root) == expected
+
+
+def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
+    acquisition = tmp_path / "acquired"
+    nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
+    nested.parent.mkdir(parents=True)
+    nested.touch()
+    (acquisition / "acquisition.json").write_text("{}\n", encoding="ascii")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        template_yaml().replace(
+            "dataset:\n  preset: generator-n",
+            "dataset:\n"
+            "  preset: era5-global-2025\n"
+            "  path: acquired/raw/2025/01/instantaneous.nc\n"
+            "  date_from: 2025-01-01\n"
+            "  date_to: 2025-01-07",
+        ),
+        encoding="utf-8",
+    )
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+    sources: list[Path | None] = []
+    prepared_values: list[object] = []
+
+    def prepare(output: Path, inputs, start, end) -> object:
+        sources.append(inputs.source)
+        assert start.isoformat() == "2025-01-01"
+        assert end.isoformat() == "2025-01-07"
+        generate_bundle(output, row_count=1)
+        adapter = adapter_for_manifest(output / "manifest.json")
+        assert adapter is not None
+        value = adapter.verify_dataset(output)
+        prepared_values.append(value)
+        return value
+
+    provider = SimpleNamespace(
+        acquire=None,
+        build=lambda *_args: pytest.fail("run preparation must use the verified handoff"),
+        prepare=prepare,
+    )
+    monkeypatch.setattr(run_service, "data_provider", lambda provider_id: provider)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    prepared, classification, metadata = run_service._dataset(config, workspace)
+
+    assert prepared.root == (workspace / "dataset").resolve()
+    assert classification == "reacquirable"
+    assert sources == [acquisition]
+    assert metadata["input_source"] == {
+        "kind": "acquisition",
+        "path": str(acquisition.resolve()),
+    }
+    assert prepared.value is prepared_values[0]
+
+
+def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / "run.yaml"
+    content = template_yaml().replace("enabled: true", "enabled: false")
+    content = (
+        content.replace("enabled: false", "enabled: true", 1)
+        .replace("  output_root: .hsb/runs", "  output_root: resumable")
+        .replace("  pairwise: true", "  pairwise: false")
+    )
+    config.write_text(content, encoding="utf-8")
+    failures = {"heatstress"}
+    monkeypatch.setattr(
+        "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.run.service._images",
+        lambda config, workspace: {"heatstress": _images()["heatstress"]},
+    )
+    monkeypatch.setattr(run_engine, "run_process", _fake_process(failures))
+
+    with pytest.raises(RunError, match="failed execution units"):
+        execute_config(config)
+
+    roots = tuple((tmp_path / "resumable").iterdir())
+    assert len(roots) == 1
+    root = roots[0]
+    failed_bundle = (root / "bundle-manifest.json").read_bytes()
+    failures.clear()
+    result = resume_run(root)
+    assert result["state"]["phase"] == "succeeded"
+    assert (root / "diagnostics/failed-bundle-001.json").read_bytes() == failed_bundle
+    assert (root / "bundle-manifest.json").is_file()
+
+
+def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "decomposition"
+    generate_decomposition_bundle(dataset)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_engine,
+        "run_process",
+        _fake_process(calls=calls, omit_image_id={"heatstress"}),
+    )
+
+    result = runs.start(
+        prepare_dataset(dataset),
+        tmp_path / "run",
+        _images(),
+        cycles=1,
+        timeout=5,
+    )
+
+    assert result["manifest_version"] == 1
+    assert calls == list(TARGETS)
+    assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
+    assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]
+    assert {
+        artifact["path"]
+        for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
+    } == {"dataset/design-cases.csv", "dataset/design.json"}
+
+
+def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    calls: list[str] = []
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(run_engine, "run_process", _fake_process(failures, calls))
+    output = tmp_path / "run"
+    with pytest.raises(RunError, match="failed execution units"):
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    assert calls == list(TARGETS)
+    partial = runs.verify(output)
+    assert partial["status"] == "failed"
+    failed_state = read_object(output / "state.json")["units"]["generator-n-all::heatstress-jl"]
+    assert failed_state["status"] == "failed"
+
+    failures.clear()
+    calls.clear()
+    resumed = runs.resume(output)
+    assert calls == ["heatstress-jl"]
+    assert resumed["status"] == "succeeded"
+    retried_state = read_object(output / "state.json")["units"]["generator-n-all::heatstress-jl"]
+    assert len(retried_state["attempts"]) == 2
+
+
+def test_resume_allows_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    calls: list[str] = []
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(run_engine, "run_process", _fake_process(failures, calls))
+    output = tmp_path / "run"
+    with pytest.raises(RunError):
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    failures.clear()
+    calls.clear()
+
+    def current() -> dict[str, str]:
+        return {**SOURCE_IDENTITY, "git_commit": "d" * 40}
+
+    assert runs.resume(output)["status"] == "succeeded"
+    assert calls == ["heatstress-jl"]
+    codes = {item["code"] for item in audit_run(output, source_resolver=current)["findings"]}
+    assert "source-identity-differs" in codes
+
+
+def test_verify_ignores_stale_source(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    output = tmp_path / "run"
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    assert runs.verify(output)["status"] == "succeeded"
+    audit = audit_run(
+        output,
+        source_resolver=lambda: {**SOURCE_IDENTITY, "git_commit": "e" * 40},
+    )
+    assert audit["findings"][0]["code"] == "source-identity-differs"  # type: ignore[index]
+
+
+def test_verify_ignores_changed_upstream_identity_but_audit_reports_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    output = tmp_path / "run"
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    original = run_engine.check_target
+
+    def changed(target: str) -> dict[str, object]:
+        checked = original(target)
+        if target == "pywbgt":
+            checked["upstream"] = {"kind": "package-version", "name": "pywbgt", "value": "9.9.9"}
+        return checked
+
+    assert runs.verify(output)["status"] == "succeeded"
+    findings = audit_run(output, target_checker=changed)["findings"]
+    assert any(item["code"] == "target-upstream-differs" for item in findings)  # type: ignore[index]
+
+
+@pytest.mark.parametrize(("mode", "blocked"), [("absent", True), ("platform", False)])
+def test_resume_requires_image_availability_but_not_recorded_platform(
+    tmp_path: Path, monkeypatch, mode: str, blocked: bool
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(run_engine, "run_process", _fake_process(failures))
+    output = tmp_path / "run"
+    with pytest.raises(RunError):
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+
+    def inspect(reference: str) -> dict[str, object]:
+        if mode == "absent":
+            raise ExecutionError("missing")
+        return {
+            "reference": reference,
+            "resolved_id": reference,
+            "platform": {**PLATFORM, "architecture": "arm64"},
+        }
+
+    monkeypatch.setattr(run_engine, "inspect_image", inspect)
+    failures.clear()
+    if blocked:
+        with pytest.raises(RunError, match="unavailable"):
+            runs.resume(output)
+    else:
+        assert runs.resume(output)["status"] == "succeeded"
+
+
+def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(run_engine, "run_process", _fake_process(failures))
+    output = tmp_path / "run"
+    with pytest.raises(RunError):
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    failures.clear()
+    inspected: list[str] = []
+
+    def inspect(reference: str) -> dict[str, object]:
+        inspected.append(reference)
+        return {"reference": reference, "resolved_id": reference, "platform": dict(PLATFORM)}
+
+    monkeypatch.setattr(run_engine, "inspect_image", inspect)
+    runs.resume(output)
+    assert inspected == ["sha256:" + f"{3:064x}"]
+
+
+def test_canonical_projection_is_deterministic_and_normalizes_fixed_controls(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.csv"
+    _write_rows(source, [_canonical_row("original")])
+    left = project_canonical_workload(
+        source, tmp_path / "left.csv", tmp_path / "left-map.csv", TARGETS[0]
+    )
+    right = project_canonical_workload(
+        source, tmp_path / "right.csv", tmp_path / "right-map.csv", TARGETS[1]
+    )
+    assert left.input_sha256 == right.input_sha256
+    row = next(csv.DictReader((tmp_path / "left.csv").open(encoding="ascii")))
+    assert row["row_id"] == "wbgt-row-00000001"
+    assert row["pressure_hpa"] == "1010" and row["direct_fraction"] == "0.8"
+    assert (tmp_path / "left-map.csv").read_text() == (
+        "projected_row_id,source_row_id\nwbgt-row-00000001,original\n"
+    )
+
+
+def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> None:
+    workload = tmp_path / "workload.csv"
+    _write_rows(workload, [_canonical_row("row-1")])
+    output = tmp_path / "output"
+    output.mkdir()
+    results = b"cycle_ordinal,row_id,row_ordinal,status,value_c\n1,row-1,1,non-convergent,\n"
+    (output / "results.csv").write_bytes(results)
+    configuration_digest = "b" * 64
+    manifest = {
+        "cycles": 1,
+        "result_rows": 1,
+        "results_sha256": hashlib.sha256(results).hexdigest(),
+        "run_configuration_sha256": configuration_digest,
+        "target_id": "pywbgt",
+    }
+    (output / "result-manifest.json").write_bytes(canonical_json(manifest))
+    identity = result_store("csv").verify(output, workload=workload, cycles=1)
+    assert identity["statuses"] == {"non-convergent": 1}

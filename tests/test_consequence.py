@@ -1,7 +1,7 @@
 from decimal import Decimal
 from pathlib import Path
 
-from heatstressbench.app.wbgt.analyses.niosh import (
+from heatstressbench.app.analysis.consequences import (
     WORK_RATES_W,
     WorkloadIdentity,
     analyze_consequences,
@@ -11,7 +11,7 @@ from heatstressbench.app.wbgt.analyses.niosh import (
     read_projection_identities,
     summarize_consequences,
 )
-from heatstressbench.app.wbgt.comparison import ResultRow
+from heatstressbench.app.analysis.results import ResultRow
 
 
 def test_projection_identities_use_projected_row_keys(tmp_path: Path) -> None:

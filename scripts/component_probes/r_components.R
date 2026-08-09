@@ -12,7 +12,7 @@ output_path <- args[[2L]]
 cycles <- suppressWarnings(as.integer(args[[3L]]))
 target <- args[[4L]]
 if (is.na(cycles) || cycles <= 0L) fail("cycles must be a positive integer")
-if (!target %in% c("heatstress", "heatstress-r")) fail("unsupported target")
+if (!target %in% c("heatstress", "heatstress-r", "meteor")) fail("unsupported target")
 
 expected <- c(
   "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -151,7 +151,7 @@ if (target == "heatstress") {
       }
     }
   }
-} else {
+} else if (target == "heatstress-r") {
   suppressPackageStartupMessages(library(HeatStressR))
   namespace <- asNamespace("HeatStressR")
   humidity <- dewp2hurs(input$air_temperature_c, input$dew_point_c)
@@ -216,6 +216,73 @@ if (target == "heatstress") {
         stream, cycle, ordinal,
         result$Tg[[ordinal]], result$Tnwb[[ordinal]], result$data[[ordinal]]
       )
+    }
+  }
+} else {
+  suppressPackageStartupMessages(library(meteor))
+  dates <- as.Date(timestamps, tz = "UTC")
+  humidity <- 100 * meteor::SVP(input$dew_point_c) / meteor::SVP(input$air_temperature_c)
+  years <- as.integer(format(dates, "%Y"))
+  days <- as.integer(format(dates, "%j"))
+  zenith <- vapply(seq_len(nrow(input)), function(ordinal) {
+    year <- years[[ordinal]]
+    doy <- days[[ordinal]]
+    days_per_year <- if ((year %% 400L == 0L) || (year %% 4L == 0L)) 366 else 365
+    gamma <- 2 * pi * ((doy - 1 + 12 / 24) / days_per_year)
+    declination <- 0.006918 - 0.399912 * cos(gamma) + 0.070257 * sin(gamma) -
+      0.006758 * cos(2 * gamma) + 0.000907 * sin(2 * gamma) -
+      0.002697 * cos(3 * gamma) + 0.00148 * sin(3 * gamma)
+    latitude <- input$latitude_deg_north[[ordinal]] * pi / 180
+    acos(max(-1, min(1, sin(latitude) * sin(declination) + cos(latitude) * cos(declination))))
+  }, numeric(1L))
+  sanitized <- lapply(seq_len(nrow(input)), function(ordinal) {
+    angle <- zenith[[ordinal]]
+    radiation <- input$solar_radiation_w_m2[[ordinal]]
+    if (radiation > 0 && angle > 1.57) angle <- 1.57
+    if (radiation > 15 && angle > 1.54) angle <- 1.54
+    if (radiation > 900 && angle > 1.52) angle <- 1.52
+    if (radiation < 10 && angle == 1.57) radiation <- 0
+    c(angle, radiation)
+  })
+  esat <- function(value_c) {
+    1.004 * 6.1121 * exp(17.502 * value_c / (value_c + 240.97))
+  }
+  preprocess <- function(ordinal, wet) {
+    rh <- humidity[[ordinal]]
+    air_vapour <- rh / 100 * esat(input$air_temperature_c[[ordinal]])
+    c(
+      rh,
+      air_vapour,
+      cos(sanitized[[ordinal]][[1L]]),
+      sanitized[[ordinal]][[2L]],
+      0.8,
+      max(input$wind_speed_m_s[[ordinal]], 0.1),
+      1010,
+      0.575 * air_vapour^0.143,
+      if (is.na(wet)) NA_real_ else esat(wet)
+    )
+  }
+  compute <- function(operation) {
+    values <- rep(NA_real_, nrow(input))
+    for (latitude in unique(input$latitude_deg_north)) {
+      indices <- which(input$latitude_deg_north == latitude)
+      workload <- data.frame(
+        date = dates[indices],
+        temp = input$air_temperature_c[indices],
+        rhum = humidity[indices],
+        wind = input$wind_speed_m_s[indices],
+        srad = input$solar_radiation_w_m2[indices]
+      )
+      values[indices] <- operation(workload, latitude = latitude)
+    }
+    values
+  }
+  for (cycle in seq_len(cycles)) {
+    globe <- compute(meteor::Tg)
+    wet <- compute(meteor::Tnwb)
+    wbgt <- compute(meteor::WBGT)
+    for (ordinal in seq_len(nrow(input))) {
+      write_row(stream, cycle, ordinal, globe[[ordinal]], wet[[ordinal]], wbgt[[ordinal]])
     }
   }
 }
