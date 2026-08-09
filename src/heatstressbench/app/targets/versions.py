@@ -9,17 +9,23 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from packaging.version import InvalidVersion, Version
 
 from heatstressbench.app.catalog import load
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json, sha256_bytes, sha256_file
 
-PACKAGE_VERSION = re.compile(r"[0-9][A-Za-z0-9._+-]*\Z")
 PACKAGE_MODES = {
     "julia-general-exact-version",
     "pypi-exact-version",
     "r-cran-exact-version-verify-source",
 }
+JULIA_VERSION = re.compile(
+    r"[0-9]+(?:\.[0-9]+){2}"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z"
+)
+CRAN_VERSION = re.compile(r"[0-9]+(?:[.-][0-9]+)+\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +86,22 @@ def _tested(entry: dict[str, Any]) -> dict[str, tuple[str, ...]]:
     return result
 
 
+def _valid_package_version(acquisition_mode: object, value: str) -> bool:
+    if acquisition_mode == "pypi-exact-version":
+        if not value.isascii() or any(character.isspace() for character in value):
+            return False
+        try:
+            Version(value)
+        except InvalidVersion:
+            return False
+        return True
+    if acquisition_mode == "julia-general-exact-version":
+        return JULIA_VERSION.fullmatch(value) is not None
+    if acquisition_mode == "r-cran-exact-version-verify-source":
+        return CRAN_VERSION.fullmatch(value) is not None
+    return False
+
+
 def resolve_version(
     target: str,
     requested: str | None = None,
@@ -98,7 +120,9 @@ def resolve_version(
     acquisition = base_recipe.get("acquisition")
     acquisition_mode = acquisition.get("mode") if isinstance(acquisition, dict) else None
     if entry is None:
-        if acquisition_mode not in PACKAGE_MODES or PACKAGE_VERSION.fullmatch(selector) is None:
+        if acquisition_mode not in PACKAGE_MODES or not _valid_package_version(
+            acquisition_mode, selector
+        ):
             raise TargetError(f"target version is not resolvable: {target}/{selector}")
         revision = {"version": selector}
         tested = {"providers": (), "modes": (), "presets": ()}

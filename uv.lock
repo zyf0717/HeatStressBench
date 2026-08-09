@@ -177,6 +177,7 @@ name = "heatstressbench"
 version = "1.0.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "packaging" },
     { name = "pyyaml" },
 ]
 
@@ -211,6 +212,7 @@ requires-dist = [
     { name = "netcdf4", marker = "extra == 'era5'", specifier = ">=1.7.2,<2" },
     { name = "numpy", marker = "extra == 'analysis'", specifier = ">=2,<3" },
     { name = "numpy", marker = "extra == 'era5'", specifier = ">=2,<3" },
+    { name = "packaging", specifier = ">=24,<27" },
     { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.2,<3" },
     { name = "pyarrow", marker = "extra == 'analysis'", specifier = ">=25,<26" },
     { name = "pyarrow", marker = "extra == 'era5'", specifier = "==25.0.0" },

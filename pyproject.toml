@@ -12,6 +12,7 @@ license = "Apache-2.0 AND GPL-3.0-only"
 license-files = ["LICENSES/*"]
 authors = [{ name = "HeatStressBench contributors" }]
 dependencies = [
+  "packaging>=24,<27",
   "PyYAML>=6.0.2,<7",
 ]
 

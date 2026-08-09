@@ -45,6 +45,34 @@ def test_unlisted_package_version_is_optimistically_resolved() -> None:
     assert resolved.adapter_profile == "meteor-wbgt-v1"
 
 
+@pytest.mark.parametrize(
+    ("target", "version"),
+    [
+        ("pywbgt", "1!2.0"),
+        ("heatstress-jl", "0.4.0-rc1+build.2"),
+        ("meteor", "0.4-6"),
+    ],
+)
+def test_unlisted_package_version_uses_ecosystem_syntax(target: str, version: str) -> None:
+    assert resolve_version(target, version).support == "untested-version"
+
+
+@pytest.mark.parametrize(
+    ("target", "version"),
+    [
+        ("pywbgt", "3.0.7+"),
+        ("pywbgt", "3..0"),
+        ("heatstress-jl", "0.4"),
+        ("heatstress-jl", "1!2.0"),
+        ("meteor", "3.0+"),
+        ("meteor", "3.0rc1"),
+    ],
+)
+def test_invalid_ecosystem_package_version_is_rejected(target: str, version: str) -> None:
+    with pytest.raises(TargetError, match="not resolvable"):
+        resolve_version(target, version)
+
+
 def test_listed_version_with_new_combination_warns_without_losing_identity() -> None:
     resolved = resolve_version("meteor", "0.4-5", provider="netcdf", mode="comparison")
     assert resolved.support == "untested-combination"
