@@ -13,6 +13,7 @@ from hashlib import sha256
 from itertools import count
 from pathlib import Path
 
+from heatstressbench.app import provenance
 from heatstressbench.app.analysis.pairwise import (
     analyze_run,
     default_analysis_output,
@@ -25,11 +26,11 @@ from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
 from heatstressbench.app.data.sharded import PreparedDataset, adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.csv import build_csv_bundle
-from heatstressbench.app.provenance import require_execution_source
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.run import engine
 from heatstressbench.app.run import performance as performance_run
-from heatstressbench.app.run.common import require_audit_workers, valid_image
+from heatstressbench.app.run.common import now, require_audit_workers, valid_image
+from heatstressbench.app.run.engine.recovery import restore_dataset
 from heatstressbench.app.run.manifests import (
     load_bundle_manifest,
     load_run_manifest,
@@ -360,8 +361,8 @@ def _r_source_identity(package: str, version: str, repositories: object) -> dict
 
 def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
     manifest = load_run_manifest(root)
-    require_execution_source(
-        manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+    provenance.require_execution_source(
+        manifest.get("heatstressbench"), root=root, resolver=provenance.resolve_source_identity
     )
     if pairwise:
         set_phase(root, "analyzing", section="analysis", status="running")
@@ -501,8 +502,10 @@ def execute_manifest(
     path = path.expanduser().resolve()
     source_root = path.parent
     manifest = load_run_manifest(source_root)
-    require_execution_source(
-        manifest.get("heatstressbench"), root=source_root, resolver=engine.resolve_source_identity
+    provenance.require_execution_source(
+        manifest.get("heatstressbench"),
+        root=source_root,
+        resolver=provenance.resolve_source_identity,
     )
     execution = manifest.get("execution")
     scheduler = manifest.get("scheduler")
@@ -543,7 +546,7 @@ def execute_manifest(
     output = source_root.with_name(f"{source_root.name}-rerun-{uuid.uuid4().hex[:8]}")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
     external_source = _external_dataset_source(source_root, manifest, dataset_source)
-    prepared_dataset = engine._restore_dataset(source_root, manifest, None, external_source)
+    prepared_dataset = restore_dataset(source_root, manifest, None, external_source)
     if manifest.get("mode") == "performance":
         performance = execution.get("performance")
         workloads = execution.get("workloads")
@@ -631,10 +634,10 @@ def resume_run(
             "run": str(root.resolve()),
             "state": existing_state,
         }
-    require_execution_source(
+    provenance.require_execution_source(
         manifest.get("heatstressbench"),
         root=root.resolve(),
-        resolver=engine.resolve_source_identity,
+        resolver=provenance.resolve_source_identity,
     )
     _archive_failure_bundle(root)
     _archive_recovery_state(root)
@@ -644,7 +647,7 @@ def resume_run(
             performance_run.execute(
                 root,
                 manifest,
-                engine._restore_dataset(root, manifest, None, external_source),
+                restore_dataset(root, manifest, None, external_source),
             )
         else:
             engine.resume(root, external_source=external_source)
@@ -698,8 +701,10 @@ def verify_run(
     root = root.expanduser().resolve()
     manifest = load_run_manifest(root)
     try:
-        require_execution_source(
-            manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+        provenance.require_execution_source(
+            manifest.get("heatstressbench"),
+            root=root,
+            resolver=provenance.resolve_source_identity,
         )
     except RunError:
         persist = False
@@ -725,8 +730,8 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
 
     root = root.expanduser().resolve()
     manifest = load_run_manifest(root)
-    require_execution_source(
-        manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+    provenance.require_execution_source(
+        manifest.get("heatstressbench"), root=root, resolver=provenance.resolve_source_identity
     )
     if manifest.get("mode") != "comparison":
         raise RunError("pairwise analysis requires a comparison run")
@@ -752,7 +757,7 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
         ]
         extension = {
             "artifacts": artifacts,
-            "created_at_utc": engine._now(),
+            "created_at_utc": now(),
             "format_version": 1,
             "manifest_type": "run-analysis",
             "root_bundle_sha256": (

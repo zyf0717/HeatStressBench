@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import uuid
 from concurrent.futures import (
     FIRST_COMPLETED,
@@ -10,7 +11,7 @@ from concurrent.futures import (
     ThreadPoolExecutor,
     wait,
 )
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -20,17 +21,15 @@ from heatstressbench.app.data.sharded import (
     ShardedDatasetAdapter,
 )
 from heatstressbench.app.results import result_store
-from heatstressbench.app.run import engine as runtime
-from heatstressbench.app.run.engine import (
+from heatstressbench.app.run.common import now
+from heatstressbench.app.run.engine.attempts import adopt_orphan, attempt_state
+from heatstressbench.app.run.engine.planning import (
     TARGETS,
-    _adopt_orphan,
-    _attempt_state,
-    _now,
-    _owned_configuration,
-    _PreparedShard,
-    _projection_record,
-    _result_path,
-    _state_key,
+    owned_configuration,
+    projection_record,
+    result_path,
+    scheduler_limits,
+    state_key,
 )
 from heatstressbench.app.run.evidence import (
     cached_artifacts_present,
@@ -40,10 +39,33 @@ from heatstressbench.app.run.evidence import (
 )
 from heatstressbench.app.run.state import set_phase, unit, write_unit
 from heatstressbench.errors import RunError
-from heatstressbench.framework.execution import container_command, remove_tree
+from heatstressbench.framework.execution import container_command, remove_tree, run_process
 
 
-def _execute_unit(
+@dataclass(frozen=True, slots=True)
+class PreparedShard:
+    shard: object
+    materialized: MaterializedShard
+    temporary: Path
+
+
+_PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
+_PROCESS_DATASET: object | None = None
+
+
+def initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
+    global _PROCESS_ADAPTER, _PROCESS_DATASET
+    _PROCESS_ADAPTER = adapter
+    _PROCESS_DATASET = dataset
+
+
+def materialize_shard_in_process(root: Path, shard: object) -> PreparedShard:
+    if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
+        raise RunError("materializer process is not initialized")
+    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard)
+
+
+def execute_unit(
     root: Path,
     run: dict[str, object],
     adapter: ShardedDatasetAdapter,
@@ -60,9 +82,9 @@ def _execute_unit(
     image = target_record["image"]
     configuration = target_record["configuration"]
     assert isinstance(image, dict) and isinstance(configuration, dict)
-    state_key = _state_key(adapter, shard, target)
-    destination = _result_path(root, adapter, shard, target)
-    previous = unit(root, state_key)
+    key = state_key(adapter, shard, target)
+    destination = result_path(root, adapter, shard, target)
+    previous = unit(root, key)
     store = result_store(execution.get("result_format", "parquet"))
     projected = materialized.targets.get(target)
     if (
@@ -78,9 +100,9 @@ def _execute_unit(
     adoption_state = previous
     adoption_attempt = None
     if previous is None or previous.get("status") != "running":
-        adoption_state, adoption_attempt = _attempt_state(previous, adapter, shard, target)
-        adoption_state["projection"] = _projection_record(materialized, projected)
-    adopted = _adopt_orphan(
+        adoption_state, adoption_attempt = attempt_state(previous, adapter, shard, target)
+        adoption_state["projection"] = projection_record(materialized, projected)
+    adopted = adopt_orphan(
         destination,
         adoption_state,
         projected,
@@ -91,20 +113,20 @@ def _execute_unit(
         result_format=store.id,
     )
     if adopted is not None:
-        adopted["projection"] = _projection_record(materialized, projected)
+        adopted["projection"] = projection_record(materialized, projected)
         for artifact in destination.rglob("*"):
             if artifact.is_file() and not artifact.is_symlink():
                 artifact.chmod(0o444)
         record_unit_verification(run, adopted)
-        write_unit(root, state_key, adopted)
+        write_unit(root, key, adopted)
         return True
     if adoption_attempt is not None:
         assert isinstance(adoption_state, dict)
         state, attempt = adoption_state, adoption_attempt
     else:
-        state, attempt = _attempt_state(previous, adapter, shard, target)
-    state["projection"] = _projection_record(materialized, projected)
-    write_unit(root, state_key, state)
+        state, attempt = attempt_state(previous, adapter, shard, target)
+    state["projection"] = projection_record(materialized, projected)
+    write_unit(root, key, state)
     adapter_output = temporary / f"adapter-{target}"
     adapter_output.mkdir(mode=0o777)
     adapter_output.chmod(0o777)
@@ -119,16 +141,16 @@ def _execute_unit(
         / f"attempt-{attempt['ordinal']}.log"
     )
     attempt["log_path"] = log_path.relative_to(root).as_posix()
-    write_unit(root, state_key, state)
+    write_unit(root, key, state)
     try:
         workload.chmod(0o444)
-        measurement = runtime.run_process(
+        measurement = run_process(
             container_command(
                 image=str(image["resolved_id"]),
                 image_id=str(image["resolved_id"]),
                 workload=workload,
                 output=adapter_output,
-                run_config=_owned_configuration(root, target_record),
+                run_config=owned_configuration(root, target_record),
                 cycles=int(execution["cycles"]),
                 name=name,
                 cpu=None,
@@ -182,20 +204,20 @@ def _execute_unit(
         state.update({"failure": str(error), "result": None, "status": "failed"})
         return False
     finally:
-        attempt["completed_at_utc"] = _now()
+        attempt["completed_at_utc"] = now()
         remove_tree(adapter_output)
         remove_tree(converted)
-        write_unit(root, state_key, state)
+        write_unit(root, key, state)
 
 
-def _materialize_shard(
+def materialize_shard(
     root: Path,
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
-) -> _PreparedShard:
+) -> PreparedShard:
     shard_id = adapter.shard_id(shard)
-    temporary = Path(runtime.tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
+    temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
     temporary.chmod(0o777)
     try:
         materialized = adapter.materialize_target_shards(dataset, shard, temporary / "workloads")
@@ -206,17 +228,17 @@ def _materialize_shard(
             != adapter.shard_record(shard).get("candidate_rows")
         ):
             raise RunError("target shard materialization coverage differs")
-        return _PreparedShard(shard, materialized, temporary)
+        return PreparedShard(shard, materialized, temporary)
     except BaseException:
         remove_tree(temporary)
         raise
 
 
-def _execute_prepared_shard(
+def execute_prepared_shard(
     root: Path,
     run: dict[str, object],
     adapter: ShardedDatasetAdapter,
-    prepared: _PreparedShard,
+    prepared: PreparedShard,
 ) -> bool:
     succeeded = True
     execution = run.get("execution")
@@ -225,7 +247,7 @@ def _execute_prepared_shard(
         target_order = list(TARGETS)
     try:
         for target in target_order:
-            if not runtime._execute_unit(
+            if not execute_unit(
                 root,
                 run,
                 adapter,
@@ -240,25 +262,7 @@ def _execute_prepared_shard(
         remove_tree(prepared.temporary)
 
 
-def _scheduler_limits(run: dict[str, object]) -> tuple[int, int]:
-    scheduler = run.get("scheduler")
-    if (
-        not isinstance(scheduler, dict)
-        or set(scheduler) != {"maximum_materializers", "maximum_workers", "mode", "timings"}
-        or scheduler.get("mode") != "shard-affine"
-        or scheduler.get("timings") != "operational-only"
-        or not isinstance(scheduler.get("maximum_materializers"), int)
-        or isinstance(scheduler.get("maximum_materializers"), bool)
-        or int(scheduler["maximum_materializers"]) < 1
-        or not isinstance(scheduler.get("maximum_workers"), int)
-        or isinstance(scheduler.get("maximum_workers"), bool)
-        or int(scheduler["maximum_workers"]) < 1
-    ):
-        raise RunError("sharded run scheduler definition differs")
-    return int(scheduler["maximum_materializers"]), int(scheduler["maximum_workers"])
-
-
-def _execute(
+def execute(
     root: Path,
     run: dict[str, object],
     prepared_dataset: PreparedDataset,
@@ -280,23 +284,23 @@ def _execute(
         for shard in shards
         if any(
             not (
-                cached_verified(run, unit(root, _state_key(adapter, shard, target)))
+                cached_verified(run, unit(root, state_key(adapter, shard, target)))
                 and cached_artifacts_present(
-                    runtime._result_path(root, adapter, shard, target),
-                    unit(root, _state_key(adapter, shard, target)),
+                    result_path(root, adapter, shard, target),
+                    unit(root, state_key(adapter, shard, target)),
                 )
             )
             for target in target_order
         )
     )
-    maximum_materializers, maximum_workers = _scheduler_limits(run)
+    maximum_materializers, maximum_workers = scheduler_limits(run)
     process_materialization = maximum_materializers > 1 and bool(
         getattr(adapter, "process_safe_materialization", False)
     )
     materializer = (
         ProcessPoolExecutor(
             max_workers=maximum_materializers,
-            initializer=runtime._initialize_materializer_process,
+            initializer=initialize_materializer_process,
             initargs=(adapter, dataset),
             mp_context=get_context("spawn"),
         )
@@ -304,8 +308,8 @@ def _execute(
         else ThreadPoolExecutor(max_workers=maximum_materializers)
     )
     executor = ThreadPoolExecutor(max_workers=maximum_workers)
-    materializing: dict[Future[_PreparedShard], object] = {}
-    executing: dict[Future[bool], _PreparedShard] = {}
+    materializing: dict[Future[PreparedShard], object] = {}
+    executing: dict[Future[bool], PreparedShard] = {}
     next_shard = 0
 
     def fill_materializers() -> None:
@@ -314,9 +318,9 @@ def _execute(
             shard = shards[next_shard]
             next_shard += 1
             future = (
-                materializer.submit(runtime._materialize_shard_in_process, root, shard)
+                materializer.submit(materialize_shard_in_process, root, shard)
                 if process_materialization
-                else materializer.submit(runtime._materialize_shard, root, adapter, dataset, shard)
+                else materializer.submit(materialize_shard, root, adapter, dataset, shard)
             )
             materializing[future] = shard
 
@@ -336,9 +340,7 @@ def _execute(
                     continue
                 materializing.pop(future)
                 prepared = future.result()
-                execution = executor.submit(
-                    runtime._execute_prepared_shard, root, run, adapter, prepared
-                )
+                execution = executor.submit(execute_prepared_shard, root, run, adapter, prepared)
                 executing[execution] = prepared
                 fill_materializers()
                 progressed = True

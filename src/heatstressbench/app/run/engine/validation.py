@@ -11,27 +11,25 @@ from pathlib import Path
 
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
 from heatstressbench.app.results import result_store
-from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.common import require_audit_workers, valid_image
-from heatstressbench.app.run.engine import (
+from heatstressbench.app.run.engine.planning import (
     MANIFEST_VERSION,
     TARGETS,
-    _initialize_materializer_process,
-    _load_run_manifest,
-    _owned_configuration,
-    _projection_record,
-    _result_path,
-    _run_shards,
-    _state_key,
+    owned_configuration,
+    projection_record,
+    result_path,
+    state_key,
 )
+from heatstressbench.app.run.engine.recovery import load_manifest, run_shards
 from heatstressbench.app.run.evidence import record_unit_verification, seal_verification_coverage
+from heatstressbench.app.run.state import read as read_run_state
 from heatstressbench.app.run.state import set_phase, unit, write_unit
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import safe_relative, sha256_file
 
 
-def _validate_attempts(
+def validate_attempts(
     state: dict[str, object], adapter: ShardedDatasetAdapter, shard: object, target: str
 ) -> None:
     shard_id = adapter.shard_id(shard)
@@ -98,17 +96,17 @@ def _validate_attempts(
 
 
 @dataclass(frozen=True, slots=True)
-class _VerifiedShard:
+class VerifiedShard:
     succeeded: int
 
 
-def _verify_shard(
+def verify_shard(
     root: Path,
     run: dict[str, object],
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
-) -> _VerifiedShard:
+) -> VerifiedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-verify-{shard_id}-", dir=root.parent))
     succeeded = 0
@@ -123,8 +121,8 @@ def _verify_shard(
         if set(materialized.targets) != set(TARGETS):
             raise RunError(f"run shard materialization differs: {shard_id}")
         for target in target_order:
-            state_key = _state_key(adapter, shard, target)
-            state = unit(root, state_key)
+            key = state_key(adapter, shard, target)
+            state = unit(root, key)
             if state is None:
                 raise RunError(f"run shard state is unavailable: {shard_id}/{target}")
             if (
@@ -148,13 +146,13 @@ def _verify_shard(
                 or state.get("status") not in {"failed", "succeeded"}
             ):
                 raise RunError(f"run shard state differs: {shard_id}/{target}")
-            _validate_attempts(state, adapter, shard, target)
+            validate_attempts(state, adapter, shard, target)
             attempts = state["attempts"]
             assert isinstance(attempts, list) and isinstance(attempts[-1], dict)
             projected = materialized.targets[target]
-            if state.get("projection") != _projection_record(materialized, projected):
+            if state.get("projection") != projection_record(materialized, projected):
                 raise RunError(f"run shard projection differs: {shard_id}/{target}")
-            result_path = _result_path(root, adapter, shard, target)
+            destination = result_path(root, adapter, shard, target)
             if state["status"] == "succeeded":
                 if state.get("failure") is not None or attempts[-1].get("failure") is not None:
                     raise RunError(f"run shard failure differs: {shard_id}/{target}")
@@ -165,7 +163,7 @@ def _verify_shard(
                 assert isinstance(image, dict) and isinstance(configuration, dict)
                 store = result_store(execution.get("result_format", "parquet"))
                 result = store.verify(
-                    result_path,
+                    destination,
                     workload=projected.path,
                     cycles=int(execution["cycles"]),
                 )
@@ -185,41 +183,51 @@ def _verify_shard(
                 state.get("result") is not None
                 or not isinstance(state.get("failure"), str)
                 or attempts[-1].get("failure") != state.get("failure")
-                or result_path.exists()
+                or destination.exists()
             ):
                 raise RunError(f"failed run shard state differs: {shard_id}/{target}")
-        return _VerifiedShard(succeeded)
+        return VerifiedShard(succeeded)
     finally:
         remove_tree(temporary)
 
 
-def _verify_shard_in_process(root: Path, run: dict[str, object], shard: object) -> _VerifiedShard:
-    if runtime._PROCESS_ADAPTER is None or runtime._PROCESS_DATASET is None:
+_PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
+_PROCESS_DATASET: object | None = None
+
+
+def initialize_verifier_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
+    global _PROCESS_ADAPTER, _PROCESS_DATASET
+    _PROCESS_ADAPTER = adapter
+    _PROCESS_DATASET = dataset
+
+
+def verify_shard_in_process(root: Path, run: dict[str, object], shard: object) -> VerifiedShard:
+    if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
         raise RunError("verification process is not initialized")
-    return runtime._verify_shard(
+    return verify_shard(
         root,
         run,
-        runtime._PROCESS_ADAPTER,
-        runtime._PROCESS_DATASET,
+        _PROCESS_ADAPTER,
+        _PROCESS_DATASET,
         shard,
     )
 
 
-def _verify_shards(
+def verify_shards(
     root: Path,
     run: dict[str, object],
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shards: tuple[object, ...],
     workers: int,
-) -> tuple[_VerifiedShard, ...]:
+) -> tuple[VerifiedShard, ...]:
     if workers == 1:
-        return tuple(runtime._verify_shard(root, run, adapter, dataset, shard) for shard in shards)
+        return tuple(verify_shard(root, run, adapter, dataset, shard) for shard in shards)
     process_verification = bool(getattr(adapter, "process_safe_materialization", False))
     executor = (
         ProcessPoolExecutor(
             max_workers=workers,
-            initializer=_initialize_materializer_process,
+            initializer=initialize_verifier_process,
             initargs=(adapter, dataset),
             mp_context=get_context("spawn"),
         )
@@ -228,9 +236,9 @@ def _verify_shards(
     )
     futures = [
         (
-            executor.submit(_verify_shard_in_process, root, run, shard)
+            executor.submit(verify_shard_in_process, root, run, shard)
             if process_verification
-            else executor.submit(runtime._verify_shard, root, run, adapter, dataset, shard)
+            else executor.submit(verify_shard, root, run, adapter, dataset, shard)
         )
         for shard in shards
     ]
@@ -251,7 +259,7 @@ def _resolve_workers(requested: int | None, shard_count: int) -> int:
     return requested or max(1, min(os.cpu_count() or 1, shard_count))
 
 
-def verify(
+def verify_prepared(
     root: Path,
     prepared: PreparedDataset,
     *,
@@ -260,13 +268,13 @@ def verify(
 ) -> dict[str, object]:
     _resolve_workers(workers, 1)
     root = root.resolve()
-    previous_phase = runtime._read_run_state(root).get("phase")
+    previous_phase = read_run_state(root).get("phase")
     if persist:
         set_phase(root, "verifying", section="verification", status="running")
-    run = _load_run_manifest(root, terminal=True)
+    run = load_manifest(root, terminal=True)
     adapter = prepared.adapter
     verified = prepared.value
-    shards = _run_shards(run, prepared)
+    shards = run_shards(run, prepared)
     resolved_workers = _resolve_workers(workers, len(shards))
     targets = run.get("targets")
     execution = run.get("execution")
@@ -311,20 +319,20 @@ def verify(
         configuration = record.get("configuration")
         if not isinstance(configuration, dict):
             raise RunError(f"sharded run target configuration differs: {target}")
-        configuration_path = _owned_configuration(root, record)
+        configuration_path = owned_configuration(root, record)
         if (
             configuration.get("path") != f"targets/{target}.json"
             or not isinstance(configuration.get("sha256"), str)
             or sha256_file(configuration_path) != configuration.get("sha256")
         ):
             raise RunError(f"sharded run configuration digest differs: {target}")
-    for result in _verify_shards(root, run, adapter, verified, shards, resolved_workers):
+    for result in verify_shards(root, run, adapter, verified, shards, resolved_workers):
         succeeded += result.succeeded
     expected_status = "succeeded" if succeeded == len(shards) * len(target_order) else "failed"
     if expected_status == "succeeded" and persist:
         for shard in shards:
             for target in target_order:
-                key = _state_key(adapter, shard, target)
+                key = state_key(adapter, shard, target)
                 state = unit(root, key)
                 if not isinstance(state, dict):
                     raise RunError(f"run shard state is unavailable: {key}")

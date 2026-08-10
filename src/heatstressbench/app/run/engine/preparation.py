@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from pathlib import Path
 
+from heatstressbench.app import provenance
 from heatstressbench.app.data.sharded import PreparedDataset
 from heatstressbench.app.provenance import (
     capture_dirty_patch,
@@ -12,15 +14,14 @@ from heatstressbench.app.provenance import (
     require_execution_source,
 )
 from heatstressbench.app.results import result_store
-from heatstressbench.app.run import engine as runtime
+from heatstressbench.app.run.common import now
 from heatstressbench.app.run.common import write_manifest as _write
-from heatstressbench.app.run.engine import (
+from heatstressbench.app.run.engine.planning import (
     MANIFEST_VERSION,
     TARGETS,
-    _configured_targets,
-    _date_range,
-    _execution_shards,
-    _now,
+    configured_targets,
+    date_range,
+    execution_shards,
 )
 from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.run.timeout import timeout_for_rows
@@ -29,7 +30,7 @@ from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import sha256_file
 
 
-def _prepare(
+def prepare(
     prepared: PreparedDataset,
     output: Path,
     images: dict[str, dict[str, object]],
@@ -47,7 +48,7 @@ def _prepare(
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
 ) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
-    source_identity = capture_source_identity(runtime.resolve_source_identity)
+    source_identity = capture_source_identity(provenance.resolve_source_identity)
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
     if not isinstance(diagnostics, bool):
@@ -80,12 +81,12 @@ def _prepare(
         )
     ):
         raise RunError("run cycles and timeout must be positive")
-    selection = _date_range(prepared.start, prepared.end)
+    selection = date_range(prepared.start, prepared.end)
     adapter = prepared.adapter
     dataset = prepared.value
     dataset_path = prepared.root
     try:
-        shards = _execution_shards(adapter, dataset, maximum_rows_per_shard)
+        shards = execution_shards(adapter, dataset, maximum_rows_per_shard)
         output_format = getattr(adapter, "result_format", "parquet")
         result_store(output_format, shard_count=len(shards))
     except Exception as error:
@@ -97,7 +98,7 @@ def _prepare(
         effective_timeout = timeout_for_rows(
             max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
         )
-    target_records, configurations = _configured_targets(
+    target_records, configurations = configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
     )
     dataset_availability = dataset_availability or (
@@ -122,7 +123,7 @@ def _prepare(
     try:
         source_identity = capture_dirty_patch(source_identity, output)
         require_execution_source(
-            source_identity, root=output, resolver=runtime.resolve_source_identity
+            source_identity, root=output, resolver=provenance.resolve_source_identity
         )
         input_record = None
         if input_bytes is not None:
@@ -136,7 +137,7 @@ def _prepare(
             destination.write_bytes(configuration.content)
             destination.chmod(0o444)
         bundled_dataset = output / "dataset"
-        runtime.shutil.copytree(dataset_path, bundled_dataset)
+        shutil.copytree(dataset_path, bundled_dataset)
         dataset_record = dict(prepared.identity)
         dataset_record.update(dataset_metadata or {})
         dataset_record["source_path"] = "dataset"
@@ -154,7 +155,7 @@ def _prepare(
                     }
                 )
             dataset_record["analysis_artifacts"] = records
-        created = _now()
+        created = now()
         run: dict[str, object] = {
             "analysis": {"pairwise": pairwise},
             "created_at_utc": created,

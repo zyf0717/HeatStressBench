@@ -8,6 +8,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from heatstressbench.app import provenance
 from heatstressbench.app.analysis.performance import (
     summarize_performance,
     validate_wbgt_performance_output,
@@ -18,8 +19,14 @@ from heatstressbench.app.provenance import (
     capture_source_identity,
     require_execution_source,
 )
-from heatstressbench.app.run import engine
 from heatstressbench.app.run.common import now, write_manifest
+from heatstressbench.app.run.engine.planning import (
+    DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+    MANIFEST_VERSION,
+    configured_targets,
+    date_range,
+    execution_shards,
+)
 from heatstressbench.app.run.state import initialize, read, set_phase, unit, write_unit
 from heatstressbench.app.targets.capabilities import ResolvedTargetConfiguration
 from heatstressbench.errors import RunError
@@ -56,7 +63,7 @@ def _materialize_workloads(
     target_order: tuple[str, ...],
     output: Path,
 ) -> tuple[dict[str, dict[str, object]], list[dict[str, object]]]:
-    shards = engine._execution_shards(adapter, dataset, maximum_rows)
+    shards = execution_shards(adapter, dataset, maximum_rows)
     output.mkdir(parents=True)
     records = {target: {"path": output / f"{target}.csv", "rows": 0} for target in target_order}
     shard_records: list[dict[str, object]] = []
@@ -128,8 +135,8 @@ def prepare(
     adapter = dataset.adapter
     verified = dataset.value
     dataset_path = dataset.root
-    date_range = engine._date_range(dataset.start, dataset.end)
-    target_records, configurations = engine._configured_targets(
+    selected_range = date_range(dataset.start, dataset.end)
+    target_records, configurations = configured_targets(
         images, adapter.configuration_variant, target_order, expected_targets
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
@@ -147,10 +154,10 @@ def prepare(
         output.mkdir()
         try:
             source_identity = capture_dirty_patch(
-                capture_source_identity(engine.resolve_source_identity), output
+                capture_source_identity(provenance.resolve_source_identity), output
             )
             require_execution_source(
-                source_identity, root=output, resolver=engine.resolve_source_identity
+                source_identity, root=output, resolver=provenance.resolve_source_identity
             )
             input_record = None
             if input_bytes is not None:
@@ -171,7 +178,7 @@ def prepare(
                 "dataset": dataset_record,
                 "execution": {
                     "cycles": cycles,
-                    "date_range": date_range,
+                    "date_range": selected_range,
                     "performance": {
                         "calibration_timeout_seconds": CALIBRATION_TIMEOUT_SECONDS,
                         "cpu": cpu,
@@ -193,7 +200,7 @@ def prepare(
                 "id": run_id,
                 "input": input_record,
                 "manifest_type": "run",
-                "manifest_version": engine.MANIFEST_VERSION,
+                "manifest_version": MANIFEST_VERSION,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "performance",
                 "reproduction": {
@@ -351,7 +358,7 @@ def _resolved_workloads(
     records, shard_order = _materialize_workloads(
         adapter,
         dataset,
-        engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
+        DEFAULT_MAXIMUM_ROWS_PER_SHARD,
         target_order,
         workspace,
     )

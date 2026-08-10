@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import provenance
 from heatstressbench.app.data.era5.sharded import (
     SCHEMA_ID,
     execution_shards,
@@ -23,7 +24,8 @@ from heatstressbench.app.parquet import (
     verify_parquet_result,
 )
 from heatstressbench.app.run import engine as runs
-from heatstressbench.app.run import engine as runs_sharded
+from heatstressbench.app.run.engine import execution as run_execution
+from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.execution import Measurement
@@ -56,12 +58,12 @@ def _images() -> dict[str, dict[str, object]]:
 
 @pytest.fixture(autouse=True)
 def _stable_environment(monkeypatch) -> None:
-    monkeypatch.setattr(runs_sharded, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
+    monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
 
     def inspect(reference: str) -> dict[str, object]:
         return {"reference": reference, "resolved_id": reference, "platform": dict(PLATFORM)}
 
-    monkeypatch.setattr(runs_sharded, "inspect_image", inspect)
+    monkeypatch.setattr(run_recovery, "inspect_image", inspect)
 
 
 def _coordinates(dataset: netCDF4.Dataset) -> None:
@@ -255,7 +257,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     calls: list[str] = []
     workloads: list[tuple[str, Path]] = []
     monkeypatch.setattr(
-        runs_sharded,
+        run_execution,
         "run_process",
         _fake_process(calls=calls, workloads=workloads),
     )
@@ -352,7 +354,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
 def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
     calls: list[str] = []
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process(calls=calls))
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
     output = tmp_path / "run"
     selected = TARGETS[1:]
 
@@ -376,7 +378,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
 
 def test_sharded_run_can_enable_heatstress_jl_diagnostics(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process())
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
 
     result = runs.start(
@@ -400,7 +402,7 @@ def test_run_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypat
         (date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 3)),
     )
     calls: list[str] = []
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process(calls=calls))
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
     output = tmp_path / "run"
 
     result = runs.start(
@@ -446,7 +448,7 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     dataset = _dataset(tmp_path / "dataset")
     calls: list[str] = []
     failures = {"heatstress-jl"}
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process(failures, calls))
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(failures, calls))
     output = tmp_path / "run"
     with pytest.raises(RunError, match="failed execution units"):
         runs.start(
@@ -463,14 +465,14 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     state = read_object(output / "state.json")
     failed_key = next(key for key, value in state["units"].items() if value["status"] == "failed")
     failed_shard = failed_key.split("::", 1)[0]
-    original_materialize = runs_sharded._materialize_shard
+    original_materialize = run_execution.materialize_shard
     materialized: list[str] = []
 
     def track_materialization(root, adapter, verified, shard):
         materialized.append(adapter.shard_id(shard))
         return original_materialize(root, adapter, verified, shard)
 
-    monkeypatch.setattr(runs_sharded, "_materialize_shard", track_materialization)
+    monkeypatch.setattr(run_execution, "materialize_shard", track_materialization)
     calls.clear()
     assert runs.resume(output)["status"] == "succeeded"
     assert calls == ["heatstress-jl"]
@@ -479,7 +481,7 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
 
 def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset", (date(2025, 1, 1), date(2025, 1, 2)))
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process())
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
     serial = tmp_path / "serial"
     concurrent = tmp_path / "concurrent"
 
@@ -516,7 +518,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
 def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
     calls: list[str] = []
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process(calls=calls))
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
     output = tmp_path / "run"
     runs.start(
         prepare_dataset(dataset),
@@ -541,7 +543,7 @@ def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, m
 
 def test_run_verification_rejects_corrupted_parquet(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
-    monkeypatch.setattr(runs_sharded, "run_process", _fake_process())
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
     runs.start(
         prepare_dataset(dataset),

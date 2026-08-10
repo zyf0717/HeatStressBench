@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import provenance
 from heatstressbench.app.analysis.performance import summarize_performance
 from heatstressbench.app.config import template_yaml
-from heatstressbench.app.run import engine as run_engine
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.service import execute_config, resume_run
 from heatstressbench.errors import RunError
@@ -117,7 +117,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         lambda config, workspace: {"heatstress": image},
     )
     monkeypatch.setattr(
-        run_engine,
+        provenance,
         "resolve_source_identity",
         lambda: {
             "version": "1.0.0.dev0",

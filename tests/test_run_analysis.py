@@ -250,7 +250,7 @@ def test_analysis_writes_stable_csv_markdown_and_cli_output(
     tmp_path: Path, capsys, monkeypatch
 ) -> None:
     monkeypatch.setattr(
-        "heatstressbench.app.run.engine.resolve_source_identity",
+        "heatstressbench.app.provenance.resolve_source_identity",
         lambda: {
             "git_commit": "a" * 40,
             "source": "environment",
