@@ -15,7 +15,7 @@ from heatstressbench.app.data.sharded import (
     TargetShard,
     prepare_dataset,
 )
-from heatstressbench.app.provenance import require_execution_source, validate_source_identity
+from heatstressbench.app.provenance import require_execution_source
 from heatstressbench.app.provenance import (
     resolve_source_identity as resolve_source_identity,
 )
@@ -23,10 +23,9 @@ from heatstressbench.app.results import result_store
 from heatstressbench.app.run.common import (
     now as _now,
 )
-from heatstressbench.app.run.common import (
-    valid_image,
-    valid_reproduction,
-)
+from heatstressbench.app.run.common import valid_image
+from heatstressbench.app.run.manifests import RUN_MANIFEST_VERSION
+from heatstressbench.app.run.manifests import load_run_manifest as _read_run_manifest
 from heatstressbench.app.run.state import read as _read_run_state
 from heatstressbench.app.run.state import unit as _load_unit_state
 from heatstressbench.app.run.state import unit_key as _unit_key
@@ -47,24 +46,17 @@ from heatstressbench.framework.execution import (
 )
 from heatstressbench.framework.records import (
     canonical_json,
-    read_object,
     safe_relative,
     sha256_bytes,
     sha256_file,
 )
 
-MANIFEST_VERSION = 2
+MANIFEST_VERSION = RUN_MANIFEST_VERSION
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_055_544
 DEFAULT_MAXIMUM_WORKERS = 1
 DEFAULT_MAXIMUM_MATERIALIZERS = 1
-DEFAULT_VERIFICATION_WORKERS = 1
 VERIFICATION_CONTRACT_VERSION = 1
 _INTERRUPTED_ATTEMPT = "run execution interrupted before attempt completion"
-
-
-def _require_verification_workers(value: int) -> None:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise RunError("run verification workers must be positive")
 
 
 def _date_range(start: date | None, end: date | None) -> dict[str, str] | None:
@@ -233,7 +225,6 @@ def _prepare(
     dataset_availability: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
     from heatstressbench.app.run.engine.preparation import _prepare as prepare
 
@@ -253,7 +244,6 @@ def _prepare(
         dataset_availability=dataset_availability,
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
-        verification_workers=verification_workers,
     )
 
 
@@ -402,7 +392,7 @@ def _cached_artifacts_present(destination: Path, state: object) -> bool:
         return False
 
 
-def _set_verified(run: dict[str, object], state: dict[str, object]) -> None:
+def _record_unit_verification(run: dict[str, object], state: dict[str, object]) -> None:
     projection = state.get("projection")
     result = state.get("result")
     if not isinstance(projection, dict) or not isinstance(result, dict):
@@ -410,7 +400,7 @@ def _set_verified(run: dict[str, object], state: dict[str, object]) -> None:
     state["verification"] = _verification_record(run, projection, result)
 
 
-def _complete_cached_verification(
+def _seal_verification_coverage(
     root: Path,
     run: dict[str, object],
     adapter: ShardedDatasetAdapter,
@@ -450,7 +440,6 @@ def _complete_cached_verification(
                 "status": "succeeded",
             }
         )
-        value["phase"] = "analyzing"
 
     return _update_run_state(root, mutation)
 
@@ -564,8 +553,6 @@ def _execute(
     run: dict[str, object],
     dataset: PreparedDataset,
     shards: tuple[object, ...],
-    *,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
     from heatstressbench.app.run.engine.execution import _execute as execute
 
@@ -574,7 +561,6 @@ def _execute(
         run,
         dataset,
         shards,
-        verification_workers=verification_workers,
     )
 
 
@@ -588,7 +574,6 @@ def start(
     maximum_rows_per_shard: int = DEFAULT_MAXIMUM_ROWS_PER_SHARD,
     maximum_workers: int = DEFAULT_MAXIMUM_WORKERS,
     maximum_materializers: int = DEFAULT_MAXIMUM_MATERIALIZERS,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
     diagnostics: bool = False,
     target_order: tuple[str, ...] = TARGETS,
     input_bytes: bytes | None = None,
@@ -597,7 +582,6 @@ def start(
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    _require_verification_workers(verification_workers)
     if not isinstance(dataset, PreparedDataset):
         raise RunError("run execution requires a prepared dataset")
     run, prepared, shards = _prepare(
@@ -616,51 +600,12 @@ def start(
         dataset_availability=dataset_availability,
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
-        verification_workers=verification_workers,
     )
-    return _execute(
-        output.absolute(),
-        run,
-        prepared,
-        shards,
-        verification_workers=verification_workers,
-    )
+    return _execute(output.absolute(), run, prepared, shards)
 
 
 def _load_run_manifest(root: Path, *, terminal: bool) -> dict[str, object]:
-    try:
-        run = read_object(root / "run-manifest.json")
-    except RecordError as error:
-        raise RunError(f"run manifest is invalid: {root}") from error
-    if canonical_json(run) != (root / "run-manifest.json").read_bytes():
-        raise RunError("run manifest is not canonical JSON")
-    if (
-        set(run)
-        != {
-            "analysis",
-            "created_at_utc",
-            "dataset",
-            "execution",
-            "heatstressbench",
-            "id",
-            "input",
-            "metric",
-            "mode",
-            "reproduction",
-            "scheduler",
-            "targets",
-            "manifest_type",
-            "manifest_version",
-        }
-        or run.get("manifest_type") != "run"
-        or run.get("manifest_version") != MANIFEST_VERSION
-        or not valid_reproduction(run.get("reproduction"))
-        or not validate_source_identity(run.get("heatstressbench"))
-        or not isinstance(run.get("id"), str)
-        or not str(run["id"]).startswith("run-")
-        or not isinstance(run.get("created_at_utc"), str)
-    ):
-        raise RunError("resolved run manifest structure differs")
+    run = _read_run_manifest(root)
     state = _read_run_state(root)
     execution_state = state.get("execution")
     if not isinstance(execution_state, dict):
@@ -827,11 +772,11 @@ def _verify_shards(
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shards: tuple[object, ...],
-    verification_workers: int,
+    workers: int,
 ) -> tuple[_VerifiedShard, ...]:
     from heatstressbench.app.run.engine.validation import _verify_shards as validate
 
-    return validate(root, run, adapter, dataset, shards, verification_workers)
+    return validate(root, run, adapter, dataset, shards, workers)
 
 
 def resume(
@@ -839,9 +784,7 @@ def resume(
     *,
     dataset: Path | None = None,
     external_source: Path | None = None,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
-    _require_verification_workers(verification_workers)
     root = root.resolve()
     run = _load_run_manifest(root, terminal=False)
     require_execution_source(
@@ -850,15 +793,9 @@ def resume(
     prepared = _restore_dataset(root, run, dataset, external_source)
     shards = _run_shards(run, prepared)
     if run["status"] == "succeeded":
-        return _verify_prepared(root, prepared, verification_workers)
+        return _verify_prepared(root, prepared)
     _require_images(run, prepared.adapter, shards, root)
-    return _execute(
-        root,
-        run,
-        prepared,
-        shards,
-        verification_workers=verification_workers,
-    )
+    return _execute(root, run, prepared, shards)
 
 
 def verify(
@@ -866,15 +803,19 @@ def verify(
     *,
     dataset: Path | None = None,
     external_source: Path | None = None,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    workers: int | None = None,
     persist: bool = True,
 ) -> dict[str, object]:
+    if workers is not None and (
+        not isinstance(workers, int) or isinstance(workers, bool) or workers < 1
+    ):
+        raise RunError("verification workers must be positive")
     root = root.resolve()
     run = _load_run_manifest(root, terminal=True)
     return _verify_prepared(
         root,
         _restore_dataset(root, run, dataset, external_source),
-        verification_workers,
+        workers,
         persist=persist,
     )
 
@@ -882,7 +823,7 @@ def verify(
 def _verify_prepared(
     root: Path,
     prepared: PreparedDataset,
-    verification_workers: int,
+    workers: int | None = None,
     *,
     persist: bool = True,
 ) -> dict[str, object]:
@@ -891,6 +832,6 @@ def _verify_prepared(
     return validate(
         root,
         prepared,
-        verification_workers=verification_workers,
+        workers=workers,
         persist=persist,
     )

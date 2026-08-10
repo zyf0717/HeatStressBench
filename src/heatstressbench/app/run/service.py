@@ -464,7 +464,6 @@ def execute_config(path: Path) -> dict[str, object]:
                     dataset_metadata=dataset_metadata,
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
-                    verification_workers=config.scheduler.verification_workers,
                 )
                 performance_run.execute(output, manifest, dataset)
             else:
@@ -476,7 +475,6 @@ def execute_config(path: Path) -> dict[str, object]:
                     timeout=config.timeout,
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
-                    verification_workers=config.scheduler.verification_workers,
                     target_order=target_order,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
@@ -579,7 +577,6 @@ def execute_manifest(
             },
             maximum_workers=int(scheduler.get("maximum_workers", 1)),
             maximum_materializers=int(scheduler.get("maximum_materializers", 1)),
-            verification_workers=int(scheduler.get("verification_workers", 1)),
         )
         performance_run.execute(output, rerun_manifest, prepared_dataset)
         return _finish(output, pairwise=False)
@@ -592,7 +589,6 @@ def execute_manifest(
         maximum_rows_per_shard=int(execution["maximum_rows_per_shard"]),
         maximum_workers=int(scheduler["maximum_workers"]),
         maximum_materializers=int(scheduler["maximum_materializers"]),
-        verification_workers=int(scheduler.get("verification_workers", 1)),
         target_order=tuple(target_order),
         input_bytes=input_bytes,
         pairwise=pairwise,
@@ -651,14 +647,7 @@ def resume_run(
                 engine._restore_dataset(root, manifest, None, external_source),
             )
         else:
-            scheduler = manifest.get("scheduler")
-            if not isinstance(scheduler, dict):
-                raise RunError("run scheduler definition differs")
-            engine.resume(
-                root,
-                external_source=external_source,
-                verification_workers=int(scheduler.get("verification_workers", 1)),
-            )
+            engine.resume(root, external_source=external_source)
     except Exception:
         _failure_bundle(root)
         raise
@@ -701,14 +690,16 @@ def verify_run(
     root: Path,
     *,
     dataset_source: Path | None = None,
+    workers: int | None = None,
 ) -> dict[str, object]:
     """Force complete result verification and persist evidence when source-pinned."""
 
+    if workers is not None and (
+        not isinstance(workers, int) or isinstance(workers, bool) or workers < 1
+    ):
+        raise RunError("verification workers must be positive")
     root = root.expanduser().resolve()
     manifest = load_run_manifest(root)
-    scheduler = manifest.get("scheduler")
-    if not isinstance(scheduler, dict):
-        raise RunError("run scheduler definition differs")
     try:
         require_execution_source(
             manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
@@ -721,7 +712,7 @@ def verify_run(
     result = engine.verify(
         root,
         external_source=external_source,
-        verification_workers=int(scheduler.get("verification_workers", 1)),
+        workers=workers,
         persist=persist,
     )
     return {

@@ -99,17 +99,14 @@ def default_analysis_output(run: Path) -> Path:
 
 
 def _run_record(root: Path) -> dict[str, object]:
+    from heatstressbench.app.run.manifests import load_run_manifest
+
     if root.is_symlink() or not root.is_dir():
         raise RunError(f"run is unavailable or unsafe: {root}")
     run_path = root / "run-manifest.json"
     if not _safe_path(root, run_path):
         raise RunError("run record path is unsafe")
-    try:
-        run = read_object(run_path)
-    except RecordError as error:
-        raise RunError("run record is unavailable") from error
-    if run.get("manifest_type") != "run":
-        raise RunError("pairwise analysis requires a resolved run manifest")
+    run = load_run_manifest(root)
     try:
         state = read_object(root / "state.json")
         execution_state = state["execution"]

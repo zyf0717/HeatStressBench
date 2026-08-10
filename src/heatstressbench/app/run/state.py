@@ -33,7 +33,7 @@ def read(root: Path) -> dict[str, object]:
     if canonical_json(value) != content:
         raise RunError(f"run state is not canonical JSON: {path}")
     if (
-        value.get("format_version") not in {1, 2}
+        value.get("format_version") != 2
         or not isinstance(value.get("run_id"), str)
         or not isinstance(value.get("units"), dict)
     ):

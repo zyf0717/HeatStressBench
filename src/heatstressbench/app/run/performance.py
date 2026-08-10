@@ -110,7 +110,6 @@ def prepare(
     dataset_metadata: dict[str, object] | None = None,
     maximum_workers: int = 1,
     maximum_materializers: int = 1,
-    verification_workers: int = 1,
 ) -> dict[str, object]:
     """Resolve all performance identities and write the immutable manifest once."""
 
@@ -208,7 +207,6 @@ def prepare(
                     "maximum_workers": maximum_workers,
                     "mode": "cyclic-target-order",
                     "timings": "measured-container-runtime",
-                    "verification_workers": verification_workers,
                 },
                 "targets": target_records,
             }
@@ -479,7 +477,7 @@ def execute(
                     )
                 )
         _write_results(root, manifest, calibration, observations, timeout)
-        set_phase(root, "verifying", section="execution", status="succeeded")
+        set_phase(root, "finalizing", section="execution", status="succeeded")
         set_phase(root, "analyzing", section="verification", status="succeeded")
         return read(root)
     except Exception as error:

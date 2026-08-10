@@ -34,6 +34,16 @@ from heatstressbench.framework.execution import (
 )
 
 
+def _positive_integer(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a positive integer") from error
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
 def _json(value: object) -> object:
     if is_dataclass(value):
         return _json(asdict(value))
@@ -83,7 +93,7 @@ def _init(args: argparse.Namespace) -> object:
                 )
             ]
         ) from error
-    result = {"config": str(output), "schema_version": 1}
+    result = {"config": str(output), "schema_version": 2}
     if args.json_output:
         _emit(result)
     else:
@@ -128,7 +138,6 @@ def _validate_config(args: argparse.Namespace) -> object:
             "timeout": resolved.timeout,
             "workers": resolved.scheduler.workers,
             "materializers": resolved.scheduler.materializers,
-            "verification_workers": resolved.scheduler.verification_workers,
         },
         "analysis": {"pairwise": resolved.pairwise},
         "performance": resolved.performance,
@@ -400,6 +409,7 @@ def _verify_run(args: argparse.Namespace) -> object:
     result = verify_run(
         Path(args.run),
         dataset_source=Path(args.dataset_source) if args.dataset_source else None,
+        workers=args.workers,
     )
     if args.json_output:
         _emit(result)
@@ -431,6 +441,12 @@ def parser() -> argparse.ArgumentParser:
     verify_command = commands.add_parser("verify")
     verify_command.add_argument("run")
     verify_command.add_argument("--dataset-source")
+    verify_command.add_argument(
+        "--workers",
+        type=_positive_integer,
+        metavar="N",
+        help="maximum shards to verify concurrently (default: automatic)",
+    )
     verify_command.add_argument("--json", action="store_true", dest="json_output")
     status_command = commands.add_parser("status")
     status_command.add_argument("run")

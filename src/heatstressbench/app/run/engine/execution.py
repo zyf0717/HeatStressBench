@@ -22,21 +22,18 @@ from heatstressbench.app.data.sharded import (
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.engine import (
-    DEFAULT_VERIFICATION_WORKERS,
     TARGETS,
     _adopt_orphan,
     _attempt_state,
     _cached_artifacts_present,
     _cached_verified,
-    _complete_cached_verification,
     _load_state,
     _now,
     _owned_configuration,
     _PreparedShard,
     _projection_record,
-    _require_verification_workers,
+    _record_unit_verification,
     _result_path,
-    _set_verified,
     _state_key,
     _write_state,
 )
@@ -97,7 +94,7 @@ def _execute_unit(
         for artifact in destination.rglob("*"):
             if artifact.is_file() and not artifact.is_symlink():
                 artifact.chmod(0o444)
-        _set_verified(run, adopted)
+        _record_unit_verification(run, adopted)
         _write_state(root, state_key, adopted)
         return True
     if adoption_attempt is not None:
@@ -177,7 +174,7 @@ def _execute_unit(
             if artifact.is_file() and not artifact.is_symlink():
                 artifact.chmod(0o444)
         state.update({"failure": None, "result": result, "status": "succeeded"})
-        _set_verified(run, state)
+        _record_unit_verification(run, state)
         return True
     except Exception as error:
         attempt["failure"] = str(error)
@@ -246,7 +243,9 @@ def _scheduler_limits(run: dict[str, object]) -> tuple[int, int]:
     scheduler = run.get("scheduler")
     if (
         not isinstance(scheduler, dict)
-        or not {"maximum_materializers", "maximum_workers"} <= set(scheduler)
+        or set(scheduler) != {"maximum_materializers", "maximum_workers", "mode", "timings"}
+        or scheduler.get("mode") != "shard-affine"
+        or scheduler.get("timings") != "operational-only"
         or not isinstance(scheduler.get("maximum_materializers"), int)
         or isinstance(scheduler.get("maximum_materializers"), bool)
         or int(scheduler["maximum_materializers"]) < 1
@@ -263,10 +262,7 @@ def _execute(
     run: dict[str, object],
     prepared_dataset: PreparedDataset,
     shards: tuple[object, ...],
-    *,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
 ) -> dict[str, object]:
-    _require_verification_workers(verification_workers)
     adapter = prepared_dataset.adapter
     dataset = prepared_dataset.value
     set_phase(root, "running", section="execution", status="running")
@@ -275,24 +271,23 @@ def _execute(
     target_order = (
         execution_definition.get("target_order") if isinstance(execution_definition, dict) else None
     )
-    cache_enabled = isinstance(target_order, list) and (root / "state.json").is_file()
-    if cache_enabled:
-        shards = tuple(
-            shard
-            for shard in shards
-            if any(
-                not (
-                    _cached_verified(
-                        run, runtime._load_state(root, _state_key(adapter, shard, target))
-                    )
-                    and runtime._cached_artifacts_present(
-                        runtime._result_path(root, adapter, shard, target),
-                        runtime._load_state(root, _state_key(adapter, shard, target)),
-                    )
+    if not isinstance(target_order, list) or not (root / "state.json").is_file():
+        raise RunError("run execution state is incomplete")
+    all_shards = shards
+    shards = tuple(
+        shard
+        for shard in shards
+        if any(
+            not (
+                _cached_verified(run, runtime._load_state(root, _state_key(adapter, shard, target)))
+                and runtime._cached_artifacts_present(
+                    runtime._result_path(root, adapter, shard, target),
+                    runtime._load_state(root, _state_key(adapter, shard, target)),
                 )
-                for target in target_order
             )
+            for target in target_order
         )
+    )
     maximum_materializers, maximum_workers = _scheduler_limits(run)
     process_materialization = maximum_materializers > 1 and bool(
         getattr(adapter, "process_safe_materialization", False)
@@ -374,7 +369,7 @@ def _execute(
         executor.shutdown(wait=True)
     set_phase(
         root,
-        "verifying" if succeeded else "failed",
+        "finalizing" if succeeded else "failed",
         section="execution",
         status="succeeded" if succeeded else "failed",
         failure=None if succeeded else "one or more execution units failed",
@@ -382,9 +377,17 @@ def _execute(
     )
     if not succeeded:
         raise RunError(f"sharded run has failed execution units; manifest: {root}")
-    if cache_enabled:
-        all_shards = runtime._run_shards(run, prepared_dataset)
-        _complete_cached_verification(root, run, adapter, all_shards)
-        return {**run, "status": "succeeded"}
-    verified = runtime._verify_prepared(root, prepared_dataset, verification_workers)
-    return {**verified, "status": "succeeded"}
+    try:
+        runtime._seal_verification_coverage(root, run, adapter, all_shards)
+    except Exception as error:
+        set_phase(
+            root,
+            "failed",
+            section="verification",
+            status="failed",
+            failure=str(error),
+            terminal=True,
+        )
+        raise
+    set_phase(root, "analyzing")
+    return {**run, "status": "succeeded"}

@@ -22,6 +22,8 @@ RUN/
 scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
+Version 3 records only execution scheduling policy (`maximum_workers` and
+`maximum_materializers`); audit concurrency is deliberately invocation-scoped.
 
 Each successful target/shard unit atomically checkpoints content-bound verification
 evidence in `state.json`. Resume trusts that evidence, skips fully verified shards,
@@ -33,6 +35,32 @@ Incomplete resume, manifest rerun, and new analysis require the recorded
 HeatStressBench version, Git revision, source state, and dirty-patch digest to
 match the executing controller. Status, audit, terminal resume, and read-only
 verification reports remain available from other revisions.
+
+The automatic lifecycle is:
+
+```text
+preparing → running → finalizing → analyzing → succeeded
+```
+
+During execution, each target result is validated and its content-bound
+verification evidence is checkpointed immediately. `finalizing` then checks
+that every planned unit has consistent cached evidence and seals one aggregate
+coverage digest. It reads O(number of units) state records and does not reread
+or rehash result payloads.
+
+`verifying` is reserved for `hsb verify RUN`, which independently rematerializes
+workloads and rereads every committed result. Verification is parallel by shard:
+
+```sh
+hsb verify RUN --workers 8
+```
+
+Without `--workers`, concurrency is the smaller of the available CPU count and
+the shard count. This policy is never written to `run-manifest.json`.
+
+Current code accepts only run-manifest version 3 and input-YAML schema version 2.
+Version 2 manifests and schema-v1 YAML have no migration or read-only compatibility
+path and must be used with the older HeatStressBench revision that created them.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated

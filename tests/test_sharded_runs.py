@@ -10,6 +10,8 @@ import pytest
 from heatstressbench.app.data import sharded
 from heatstressbench.app.data.sharded import MaterializedShard, PreparedDataset, TargetShard
 from heatstressbench.app.run import engine as runs_sharded
+from heatstressbench.app.run.engine import validation as run_validation
+from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
 
@@ -91,6 +93,23 @@ def _materialized(output: Path) -> MaterializedShard:
     workload.chmod(0o444)
     target = TargetShard(workload, 1, "c" * 64)
     return MaterializedShard(1, 0, "b" * 64, {}, "a" * 64, dict.fromkeys(TARGETS, target))
+
+
+def _run_definition(maximum_materializers: int, maximum_workers: int) -> dict[str, object]:
+    return {
+        "execution": {"target_order": list(TARGETS)},
+        "scheduler": {
+            "maximum_materializers": maximum_materializers,
+            "maximum_workers": maximum_workers,
+            "mode": "shard-affine",
+            "timings": "operational-only",
+        },
+    }
+
+
+def _initialize_run(root: Path) -> None:
+    root.mkdir()
+    initialize_state(root, "run-test")
 
 
 def test_generic_engine_accepts_provider_specific_shard_plans(tmp_path: Path) -> None:
@@ -189,7 +208,7 @@ def test_run_engine_rejects_raw_dataset_path(tmp_path: Path) -> None:
         )
 
 
-def test_verification_workers_bound_shards_and_preserve_result_order(
+def test_explicit_verification_workers_bound_shards_and_preserve_result_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(4))
@@ -227,12 +246,22 @@ def test_verification_workers_bound_shards_and_preserve_result_order(
         FakeAdapter(),
         FakeDataset(tmp_path),
         shards,
-        verification_workers=2,
+        workers=2,
     )
 
     assert maximum_active == 2
     assert sorted(calls) == sorted(shard.id for shard in shards)
     assert [result.expected_files[0].stem for result in results] == [shard.id for shard in shards]
+
+
+def test_automatic_verification_workers_are_cpu_and_shard_bounded(monkeypatch) -> None:
+    monkeypatch.setattr(run_validation.os, "cpu_count", lambda: 8)
+
+    assert run_validation._resolve_workers(None, 3) == 3
+    assert run_validation._resolve_workers(None, 12) == 8
+    assert run_validation._resolve_workers(2, 12) == 2
+    with pytest.raises(RunError, match="must be positive"):
+        run_validation._resolve_workers(0, 12)
 
 
 def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
@@ -258,7 +287,7 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
             FailingVerificationAdapter(),
             FakeDataset(tmp_path),
             shards,
-            verification_workers=2,
+            workers=2,
         )
 
     assert not tuple(tmp_path.glob(f".{root.name}-verify-*"))
@@ -352,19 +381,12 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
                 live_temporaries -= 1
 
     root = tmp_path / "run"
-    root.mkdir()
-    run: dict[str, object] = {
-        "scheduler": {
-            "maximum_materializers": 2,
-            "maximum_workers": 2,
-            "mode": "shard-affine-direct-csv-v2",
-            "timings": "operational-only",
-        }
-    }
+    _initialize_run(root)
+    run = _run_definition(2, 2)
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
     monkeypatch.setattr(runs_sharded.tempfile, "mkdtemp", measured_mkdtemp)
     monkeypatch.setattr(runs_sharded.shutil, "rmtree", measured_rmtree)
-    monkeypatch.setattr(runs_sharded, "_verify_prepared", lambda *_args: run)
+    monkeypatch.setattr(runs_sharded, "_seal_verification_coverage", lambda *_args: {})
 
     adapter = ExecutingAdapter()
     result = runs_sharded._execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), shards)
@@ -417,17 +439,10 @@ def test_saturated_execution_backpressures_parallel_materialization(
         return True
 
     root = tmp_path / "run"
-    root.mkdir()
-    run = {
-        "scheduler": {
-            "maximum_materializers": maximum_materializers,
-            "maximum_workers": maximum_workers,
-            "mode": "shard-affine-direct-csv-v2",
-            "timings": "operational-only",
-        }
-    }
+    _initialize_run(root)
+    run = _run_definition(maximum_materializers, maximum_workers)
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
-    monkeypatch.setattr(runs_sharded, "_verify_prepared", lambda *_args: run)
+    monkeypatch.setattr(runs_sharded, "_seal_verification_coverage", lambda *_args: {})
     adapter = SaturatedAdapter()
 
     with ThreadPoolExecutor(max_workers=1) as coordinator:
@@ -496,15 +511,8 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
         return True
 
     root = tmp_path / "run"
-    root.mkdir()
-    run = {
-        "scheduler": {
-            "maximum_materializers": 2,
-            "maximum_workers": 2,
-            "mode": "shard-affine-direct-csv-v2",
-            "timings": "operational-only",
-        }
-    }
+    _initialize_run(root)
+    run = _run_definition(2, 2)
     monkeypatch.setattr(runs_sharded.tempfile, "mkdtemp", ordered_mkdtemp)
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
 
@@ -533,15 +541,8 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
         raise KeyboardInterrupt
 
     root = tmp_path / "run"
-    root.mkdir()
-    run = {
-        "scheduler": {
-            "maximum_materializers": 1,
-            "maximum_workers": 1,
-            "mode": "shard-affine-direct-csv-v2",
-            "timings": "operational-only",
-        }
-    }
+    _initialize_run(root)
+    run = _run_definition(1, 1)
     monkeypatch.setattr(runs_sharded, "_execute_unit", interrupt)
 
     with pytest.raises(KeyboardInterrupt):

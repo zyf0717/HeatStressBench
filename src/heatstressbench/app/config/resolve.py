@@ -36,7 +36,6 @@ _RUN_FIELDS = {
     "cycles",
     "workers",
     "materializers",
-    "verification_workers",
     "timeout",
 }
 _ANALYSIS_FIELDS = {"pairwise"}
@@ -425,14 +424,14 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         raise DiagnosticError(diagnostics)
 
     schema_version = _required(loaded, root, "schema_version", "", diagnostics)
-    if isinstance(schema_version, bool) or schema_version != 1:
+    if isinstance(schema_version, bool) or schema_version != 2:
         diagnostics.append(
             _diagnostic(
                 loaded,
                 "CONFIG_SCHEMA",
                 f"Unsupported schema_version: {schema_version!r}",
                 field="schema_version",
-                hint="Set `schema_version: 1`.",
+                hint="Set `schema_version: 2`.",
             )
         )
 
@@ -800,7 +799,6 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     )
     workers = automatic_workers
     materializers = min(2, automatic_workers)
-    verification_workers = automatic_workers
     run_cycles = 1
     if run_raw is not None:
         mode_value = _required(loaded, run_raw, "mode", "run", diagnostics)
@@ -842,13 +840,6 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             "run.materializers",
             diagnostics,
             min(2, workers),
-        )
-        verification_workers = _auto_integer(
-            loaded,
-            run_raw.get("verification_workers", "auto"),
-            "run.verification_workers",
-            diagnostics,
-            workers,
         )
         if "timeout" in run_raw and run_raw["timeout"] is not None:
             timeout = _positive_integer(loaded, run_raw["timeout"], "run.timeout", diagnostics)
@@ -948,7 +939,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     if errors:
         raise DiagnosticError(diagnostics)
     return ResolvedConfig(
-        1,
+        2,
         "wbgt",
         metric_operations[0],
         DatasetConfig(
@@ -967,7 +958,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         output_root,
         run_cycles if performance is None else performance.cycles,
         timeout,
-        SchedulerConfig(workers, materializers, verification_workers),
+        SchedulerConfig(workers, materializers),
         pairwise,
         performance,
         tuple(item for item in diagnostics if item.severity == "warning"),
@@ -990,7 +981,7 @@ def template_yaml() -> str:
         )
     return "\n".join(
         [
-            "schema_version: 1",
+            "schema_version: 2",
             "",
             "metric: wbgt",
             "",
@@ -1006,7 +997,6 @@ def template_yaml() -> str:
             "  cycles: 1",
             "  workers: auto",
             "  materializers: auto",
-            "  verification_workers: auto",
             "",
             "analysis:",
             "  pairwise: true",

@@ -179,3 +179,24 @@ def test_target_execution_check_always_cleans_workspace(
     captured = capsys.readouterr()
     assert captured.out if expected_exit == 0 else captured.err
     assert not work_root.exists() or not any(work_root.iterdir())
+
+
+def test_verify_workers_are_invocation_scoped(tmp_path: Path, capsys, monkeypatch) -> None:
+    calls: list[tuple[Path, int | None]] = []
+
+    def verify_run(
+        root: Path, *, dataset_source: Path | None = None, workers: int | None = None
+    ) -> dict[str, object]:
+        del dataset_source
+        calls.append((root, workers))
+        return {"manifest": {}, "persisted": True, "run": str(root), "status": "succeeded"}
+
+    monkeypatch.setattr("heatstressbench.app.run.service.verify_run", verify_run)
+    run = tmp_path / "run"
+
+    assert main(["verify", str(run), "--workers", "3", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["persisted"] is True
+    assert calls == [(run, 3)]
+
+    with pytest.raises(SystemExit):
+        parser().parse_args(["verify", str(run), "--workers", "0"])

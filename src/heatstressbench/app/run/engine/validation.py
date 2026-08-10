@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
@@ -13,19 +14,17 @@ from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.common import valid_image
 from heatstressbench.app.run.engine import (
-    DEFAULT_VERIFICATION_WORKERS,
     MANIFEST_VERSION,
     TARGETS,
-    _complete_cached_verification,
     _initialize_materializer_process,
     _load_run_manifest,
     _load_state,
     _owned_configuration,
     _projection_record,
-    _require_verification_workers,
+    _record_unit_verification,
     _result_path,
     _run_shards,
-    _set_verified,
+    _seal_verification_coverage,
     _state_key,
     _write_state,
 )
@@ -215,21 +214,20 @@ def _verify_shards(
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shards: tuple[object, ...],
-    verification_workers: int,
+    workers: int,
 ) -> tuple[_VerifiedShard, ...]:
-    _require_verification_workers(verification_workers)
-    if verification_workers == 1:
+    if workers == 1:
         return tuple(runtime._verify_shard(root, run, adapter, dataset, shard) for shard in shards)
     process_verification = bool(getattr(adapter, "process_safe_materialization", False))
     executor = (
         ProcessPoolExecutor(
-            max_workers=verification_workers,
+            max_workers=workers,
             initializer=_initialize_materializer_process,
             initargs=(adapter, dataset),
             mp_context=get_context("spawn"),
         )
         if process_verification
-        else ThreadPoolExecutor(max_workers=verification_workers)
+        else ThreadPoolExecutor(max_workers=workers)
     )
     futures = [
         (
@@ -251,21 +249,31 @@ def _verify_shards(
         return results
 
 
+def _resolve_workers(requested: int | None, shard_count: int) -> int:
+    if requested is not None and (
+        not isinstance(requested, int) or isinstance(requested, bool) or requested < 1
+    ):
+        raise RunError("verification workers must be positive")
+    return requested or max(1, min(os.cpu_count() or 1, shard_count))
+
+
 def verify(
     root: Path,
     prepared: PreparedDataset,
     *,
-    verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    workers: int | None = None,
     persist: bool = True,
 ) -> dict[str, object]:
-    _require_verification_workers(verification_workers)
+    _resolve_workers(workers, 1)
     root = root.resolve()
+    previous_phase = runtime._read_run_state(root).get("phase")
     if persist:
         set_phase(root, "verifying", section="verification", status="running")
     run = _load_run_manifest(root, terminal=True)
     adapter = prepared.adapter
     verified = prepared.value
     shards = _run_shards(run, prepared)
+    resolved_workers = _resolve_workers(workers, len(shards))
     targets = run.get("targets")
     execution = run.get("execution")
     target_order = execution.get("target_order") if isinstance(execution, dict) else None
@@ -316,7 +324,7 @@ def verify(
             or sha256_file(configuration_path) != configuration.get("sha256")
         ):
             raise RunError(f"sharded run configuration digest differs: {target}")
-    for result in _verify_shards(root, run, adapter, verified, shards, verification_workers):
+    for result in _verify_shards(root, run, adapter, verified, shards, resolved_workers):
         succeeded += result.succeeded
     expected_status = "succeeded" if succeeded == len(shards) * len(target_order) else "failed"
     if expected_status == "succeeded" and persist:
@@ -326,9 +334,12 @@ def verify(
                 state = _load_state(root, key)
                 if not isinstance(state, dict):
                     raise RunError(f"run shard state is unavailable: {key}")
-                _set_verified(run, state)
+                _record_unit_verification(run, state)
                 _write_state(root, key, state)
-        _complete_cached_verification(root, run, adapter, shards)
+        _seal_verification_coverage(root, run, adapter, shards)
+        if not isinstance(previous_phase, str):
+            raise RunError("run phase differs")
+        set_phase(root, previous_phase)
     elif expected_status != "succeeded" and persist:
         set_phase(
             root,

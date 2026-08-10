@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
@@ -15,6 +16,41 @@ from heatstressbench.framework.records import (
 
 RUN_MANIFEST_FILENAME = "run-manifest.json"
 BUNDLE_MANIFEST_FILENAME = "bundle-manifest.json"
+RUN_MANIFEST_VERSION = 3
+_RUN_FIELDS = {
+    "analysis",
+    "created_at_utc",
+    "dataset",
+    "execution",
+    "heatstressbench",
+    "id",
+    "input",
+    "manifest_type",
+    "manifest_version",
+    "metric",
+    "mode",
+    "reproduction",
+    "scheduler",
+    "targets",
+}
+
+
+def _valid_scheduler(value: object, mode: object) -> bool:
+    if not isinstance(value, dict) or set(value) != {
+        "maximum_materializers",
+        "maximum_workers",
+        "mode",
+        "timings",
+    }:
+        return False
+    limits = (value.get("maximum_materializers"), value.get("maximum_workers"))
+    if any(not isinstance(item, int) or isinstance(item, bool) or item < 1 for item in limits):
+        return False
+    expected = {
+        "comparison": ("shard-affine", "operational-only"),
+        "performance": ("cyclic-target-order", "measured-container-runtime"),
+    }.get(mode)
+    return expected is not None and (value.get("mode"), value.get("timings")) == expected
 
 
 def load_run_manifest(root: Path) -> dict[str, object]:
@@ -25,8 +61,15 @@ def load_run_manifest(root: Path) -> dict[str, object]:
         raise RunError(f"run manifest is invalid: {path}") from error
     if (
         canonical_json(value) != path.read_bytes()
+        or set(value) != _RUN_FIELDS
         or value.get("manifest_type") != "run"
+        or value.get("manifest_version") != RUN_MANIFEST_VERSION
         or not valid_reproduction(value.get("reproduction"))
+        or not validate_source_identity(value.get("heatstressbench"))
+        or not isinstance(value.get("id"), str)
+        or not str(value["id"]).startswith("run-")
+        or not isinstance(value.get("created_at_utc"), str)
+        or not _valid_scheduler(value.get("scheduler"), value.get("mode"))
     ):
         raise RunError(f"run manifest is invalid: {path}")
     return value

@@ -27,7 +27,7 @@ from heatstressbench.app.run import engine as runs_sharded
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.execution import Measurement
-from heatstressbench.framework.records import canonical_json, sha256_file
+from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 netCDF4 = pytest.importorskip("netCDF4")
 np = pytest.importorskip("numpy")
@@ -294,11 +294,11 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     )
     assert not (output / "workloads").exists()
     assert not (output / "maps").exists()
-    state = runs_sharded.read_object(output / "state.json")["units"]["2025-01-01-0001::thermofeel"]
+    state = read_object(output / "state.json")["units"]["2025-01-01-0001::thermofeel"]
     assert "materialization_sha256" in state["projection"]
     assert "canonical_sha256" not in state["projection"]
     calls.clear()
-    assert runs.resume(output, verification_workers=2)["status"] == "succeeded"
+    assert runs.resume(output)["status"] == "succeeded"
     assert calls == []
 
     calls.clear()
@@ -317,7 +317,6 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         "maximum_workers": 1,
         "mode": "shard-affine",
         "timings": "operational-only",
-        "verification_workers": 1,
     }
     assert calls == list(TARGETS)
 
@@ -411,7 +410,6 @@ def test_run_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypat
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
-        verification_workers=2,
     )
 
     assert result["execution"]["date_range"] == {
@@ -428,7 +426,7 @@ def test_run_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypat
     }
     assert calls == list(TARGETS) * 2
     assert {path.name for path in (output / "results").iterdir()} == {"2025-01-02"}
-    assert runs.verify(output, verification_workers=2)["status"] == "succeeded"
+    assert runs.verify(output, workers=2)["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
 
     with pytest.raises(RunError, match="date range is invalid"):
@@ -462,7 +460,7 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
         )
     assert sorted(calls) == sorted(TARGETS * 2)
     assert runs.verify(output)["status"] == "failed"
-    state = runs_sharded.read_object(output / "state.json")
+    state = read_object(output / "state.json")
     failed_key = next(key for key, value in state["units"].items() if value["status"] == "failed")
     failed_shard = failed_key.split("::", 1)[0]
     original_materialize = runs_sharded._materialize_shard
@@ -529,7 +527,7 @@ def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, m
         maximum_rows_per_shard=1_000_000,
     )
     state_path = output / "state.json"
-    root_state = runs_sharded.read_object(state_path)
+    root_state = read_object(state_path)
     state = root_state["units"]["2025-01-01-0001::thermofeel"]
     state.update({"failure": None, "result": None, "status": "running"})
     state["attempts"][-1]["completed_at_utc"] = None

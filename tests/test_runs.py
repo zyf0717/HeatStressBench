@@ -24,6 +24,8 @@ from heatstressbench.app.run import engine as run_engine
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import service as run_service
 from heatstressbench.app.run import state as run_state
+from heatstressbench.app.run.engine import execution as run_execution
+from heatstressbench.app.run.engine import validation as run_validation
 from heatstressbench.app.run.manifests import load_run_manifest
 from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
 from heatstressbench.app.run.timeout import timeout_for_rows
@@ -471,6 +473,14 @@ def test_run_success_resume_verify_and_closed_inventory(
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    execution_phases: list[str] = []
+    original_execution_phase = run_execution.set_phase
+
+    def record_execution_phase(root: Path, phase: str, **kwargs: object) -> dict[str, object]:
+        execution_phases.append(phase)
+        return original_execution_phase(root, phase, **kwargs)
+
+    monkeypatch.setattr(run_execution, "set_phase", record_execution_phase)
     output = tmp_path / "run"
     result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     state = read_object(output / "state.json")
@@ -478,8 +488,21 @@ def test_run_success_resume_verify_and_closed_inventory(
     assert state["verification"]["coverage_sha256"]
     assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
     assert result["status"] == "succeeded"
+    assert "finalizing" in execution_phases
+    assert "verifying" not in execution_phases
     assert runs.resume(output)["status"] == "succeeded"
+    verification_phases: list[str] = []
+    original_verification_phase = run_validation.set_phase
+
+    def record_verification_phase(root: Path, phase: str, **kwargs: object) -> dict[str, object]:
+        verification_phases.append(phase)
+        return original_verification_phase(root, phase, **kwargs)
+
+    monkeypatch.setattr(run_validation, "set_phase", record_verification_phase)
+    phase_before_verify = read_object(output / "state.json")["phase"]
     assert runs.verify(output)["status"] == "succeeded"
+    assert verification_phases[0] == "verifying"
+    assert read_object(output / "state.json")["phase"] == phase_before_verify
     state_before_read_only_verify = (output / "state.json").read_bytes()
     monkeypatch.setattr(
         run_engine,
@@ -505,7 +528,6 @@ def test_run_success_resume_verify_and_closed_inventory(
         for value in result["heatstressbench"].values()  # type: ignore[union-attr]
         if isinstance(value, str)
     )
-
     manifest_path = output / "run-manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     state_path = output / "state.json"
@@ -534,6 +556,42 @@ def test_run_success_resume_verify_and_closed_inventory(
     results.write_bytes(original)
     results.chmod(0o444)
     assert runs.verify(output)["status"] == "succeeded"
+
+
+def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_engine, "run_process", _fake_process())
+    output = tmp_path / "run"
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    manifest_path = output / "run-manifest.json"
+    manifest = read_object(manifest_path)
+    manifest["manifest_version"] = 2
+    manifest_path.chmod(0o644)
+    manifest_path.write_bytes(canonical_json(manifest))
+
+    operations = (
+        lambda: load_run_manifest(output),
+        lambda: run_service.status(output),
+        lambda: resume_run(output),
+        lambda: run_service.verify_run(output),
+        lambda: run_service.analyze(output),
+        lambda: audit_run(output),
+        lambda: execute_manifest(manifest_path),
+        lambda: runs.resume(output),
+        lambda: runs.verify(output),
+    )
+    for operation in operations:
+        with pytest.raises(RunError, match="run manifest is invalid"):
+            operation()
+
+    manifest["manifest_version"] = 3
+    scheduler = manifest["scheduler"]
+    assert isinstance(scheduler, dict)
+    scheduler["verification_workers"] = 1
+    manifest_path.write_bytes(canonical_json(manifest))
+    with pytest.raises(RunError, match="run manifest is invalid"):
+        run_service.status(output)
 
 
 def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, monkeypatch) -> None:
@@ -1029,7 +1087,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == 2
+    assert result["manifest_version"] == 3
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]

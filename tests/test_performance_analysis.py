@@ -102,6 +102,13 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         "platform": {"os": "linux", "architecture": "amd64", "variant": None},
     }
     calls: list[str] = []
+    phases: list[str] = []
+    original_set_phase = performance_run.set_phase
+
+    def record_phase(root: Path, phase: str, **kwargs: object) -> dict[str, object]:
+        phases.append(phase)
+        return original_set_phase(root, phase, **kwargs)
+
     monkeypatch.setattr(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
@@ -120,6 +127,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         },
     )
     monkeypatch.setattr(performance_run, "run_process", _performance_process(calls))
+    monkeypatch.setattr(performance_run, "set_phase", record_phase)
 
     result = execute_config(config)
 
@@ -127,6 +135,10 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
     assert manifest["mode"] == "performance"
+    assert manifest["manifest_version"] == 3
+    assert "verification_workers" not in manifest["scheduler"]
+    assert "finalizing" in phases
+    assert "verifying" not in phases
     assert state["phase"] == "succeeded"
     assert len(state["units"]) == 4
     assert len(calls) == 4

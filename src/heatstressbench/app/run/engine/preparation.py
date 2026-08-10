@@ -46,7 +46,6 @@ def _prepare(
     dataset_availability: str | None,
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
-    verification_workers: int,
 ) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
     source_identity = capture_source_identity(runtime.resolve_source_identity)
     if output.exists() or output.is_symlink():
@@ -196,7 +195,6 @@ def _prepare(
                 "maximum_workers": maximum_workers,
                 "mode": "shard-affine",
                 "timings": "operational-only",
-                "verification_workers": verification_workers,
             },
             "targets": target_records,
         }

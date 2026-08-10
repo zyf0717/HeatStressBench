@@ -34,7 +34,7 @@ Inspect or continue a run with:
 ```sh
 uv run hsb status .hsb/runs/wbgt-comparison-20250809-120000
 uv run hsb resume .hsb/runs/wbgt-comparison-20250809-120000
-uv run hsb verify .hsb/runs/wbgt-comparison-20250809-120000
+uv run hsb verify .hsb/runs/wbgt-comparison-20250809-120000 --workers 8
 uv run hsb analyze .hsb/runs/wbgt-comparison-20250809-120000
 ```
 
@@ -55,16 +55,22 @@ Resume is manifest-authoritative and idempotent. It skips shards whose result
 verification is already checkpointed, retries only incomplete target units, and
 reports an already completed run without re-reading large results. `hsb verify`
 forces complete artifact validation when an independent integrity check is needed.
+Its optional `--workers N` limit is invocation-scoped and is not part of the
+immutable execution manifest.
 
 ## Configuration
 
-The generated schema-v1 file selects:
+The generated schema-v2 file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - `comparison` or `performance` mode;
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
+
+Run manifests use strict format version 3. Earlier run manifests and schema-v1
+YAML require the HeatStressBench revision that created them; they are not
+migrated or opened by the current application.
 
 Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are
