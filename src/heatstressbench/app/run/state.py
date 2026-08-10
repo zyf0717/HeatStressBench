@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
+import time
 from pathlib import Path
 
 from heatstressbench.app.run.common import now
@@ -13,6 +15,10 @@ from heatstressbench.framework.records import atomic_write, canonical_json
 STATE_FILENAME = "state.json"
 _LOCKS: dict[Path, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
+_WINDOWS = os.name == "nt"
+_WINDOWS_READ_TIMEOUT_SECONDS = 5.0
+_WINDOWS_READ_INITIAL_DELAY_SECONDS = 0.01
+_WINDOWS_READ_MAX_DELAY_SECONDS = 0.25
 
 
 def _lock(root: Path) -> threading.RLock:
@@ -21,10 +27,26 @@ def _lock(root: Path) -> threading.RLock:
         return _LOCKS.setdefault(key, threading.RLock())
 
 
+def _read_bytes(path: Path) -> bytes:
+    if not _WINDOWS:
+        return path.read_bytes()
+    deadline = time.monotonic() + _WINDOWS_READ_TIMEOUT_SECONDS
+    delay = _WINDOWS_READ_INITIAL_DELAY_SECONDS
+    while True:
+        try:
+            return path.read_bytes()
+        except (FileNotFoundError, PermissionError):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, _WINDOWS_READ_MAX_DELAY_SECONDS)
+
+
 def read(root: Path) -> dict[str, object]:
     path = root / STATE_FILENAME
     try:
-        content = path.read_bytes()
+        content = _read_bytes(path)
         value = json.loads(content)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise RunError(f"run state is invalid: {path}") from error

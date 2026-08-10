@@ -126,7 +126,6 @@ def execute_unit(
     else:
         state, attempt = attempt_state(previous, adapter, shard, target)
     state["projection"] = projection_record(materialized, projected)
-    write_unit(root, key, state)
     adapter_output = temporary / f"adapter-{target}"
     adapter_output.mkdir(mode=0o777)
     adapter_output.chmod(0o777)

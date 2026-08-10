@@ -128,7 +128,14 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
         if not existing <= set(files):
             raise RunError(f"run contribution target differs: {target}")
         for name, content in files.items():
-            atomic_write(destination / name, content)
+            path = destination / name
+            if path.exists():
+                path.chmod(0o644)
+            try:
+                atomic_write(path, content)
+            finally:
+                if path.exists():
+                    path.chmod(0o444)
         issue_url = f"{_REPOSITORY}/issues/new?{urlencode({'title': title, 'body': body})}"
         edit_url = (
             f"{_REPOSITORY}/edit/main/src/heatstressbench/app/resources/targets/"

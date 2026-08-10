@@ -5,10 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from heatstressbench.errors import RecordError
+
+_WINDOWS = os.name == "nt"
+_WINDOWS_REPLACE_TIMEOUT_SECONDS = 5.0
+_WINDOWS_REPLACE_INITIAL_DELAY_SECONDS = 0.01
+_WINDOWS_REPLACE_MAX_DELAY_SECONDS = 0.25
 
 
 def sha256_bytes(content: bytes) -> str:
@@ -69,15 +76,33 @@ def read_object(path: Path) -> dict[str, object]:
     return value
 
 
+def _replace(temporary: Path, path: Path) -> None:
+    if not _WINDOWS:
+        os.replace(temporary, path)
+        return
+    deadline = time.monotonic() + _WINDOWS_REPLACE_TIMEOUT_SECONDS
+    delay = _WINDOWS_REPLACE_INITIAL_DELAY_SECONDS
+    while True:
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, _WINDOWS_REPLACE_MAX_DELAY_SECONDS)
+
+
 def atomic_write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}-{uuid.uuid4().hex}.tmp")
     try:
         with temporary.open("xb") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
