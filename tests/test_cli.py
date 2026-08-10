@@ -152,14 +152,15 @@ def test_target_execution_check_always_cleans_workspace(
     )
     work_root = tmp_path / "work"
     monkeypatch.setattr(
-        "heatstressbench.app.cli.resolve_image_identity", lambda image: "sha256:" + "a" * 64
+        "heatstressbench.app.commands.targets.resolve_image_identity",
+        lambda image: "sha256:" + "a" * 64,
     )
     monkeypatch.setattr(
-        "heatstressbench.app.cli.run_process",
+        "heatstressbench.app.commands.targets.run_process",
         lambda command, timeout, name: Measurement(1, returncode, False),
     )
     monkeypatch.setattr(
-        "heatstressbench.app.cli.validate_wbgt_performance_output",
+        "heatstressbench.app.commands.targets.validate_wbgt_performance_output",
         lambda *args: {"statuses": {"ok": 1}},
     )
 
@@ -191,7 +192,7 @@ def test_verify_workers_are_invocation_scoped(tmp_path: Path, capsys, monkeypatc
         calls.append((root, workers))
         return {"manifest": {}, "persisted": True, "run": str(root), "status": "succeeded"}
 
-    monkeypatch.setattr("heatstressbench.app.run.service.verify_run", verify_run)
+    monkeypatch.setattr("heatstressbench.app.commands.runs.verify_run", verify_run)
     run = tmp_path / "run"
 
     assert main(["verify", str(run), "--workers", "3", "--json"]) == 0
