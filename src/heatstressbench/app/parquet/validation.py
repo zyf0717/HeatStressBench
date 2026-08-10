@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import math
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 
-from heatstressbench.app.analysis.results import STATUSES
 from heatstressbench.app.parquet import (
-    CONVERTER_ID,
     IMAGE_ID,
     ROW_GROUP_SIZE,
     SHA256,
+    SUPPORTED_CONVERTER_IDS,
     _arrow,
+    _arrow_csv,
     _diagnostic_schema,
-    _expected_rows,
+    _read_workload_ids,
     _schema,
+    _validate_identities,
+    _validate_result_batch,
 )
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
@@ -24,10 +24,11 @@ from heatstressbench.framework.records import canonical_json, read_object, sha25
 
 def _verify_parquet_rows(
     path: Path,
-    manifest: dict[str, object],
-    expected: Iterator[tuple[int, str, int]] | None = None,
+    *,
+    workload: Path | None = None,
+    cycles: int | None = None,
 ) -> tuple[int, dict[str, int]]:
-    pa, pq = _arrow()
+    pa, pq, pc, pacsv = _arrow_csv()
     expected_schema = _schema(pa)
     try:
         parquet = pq.ParquetFile(path)  # type: ignore[attr-defined]
@@ -55,40 +56,26 @@ def _verify_parquet_rows(
         for column in range(group.num_columns)
     ):
         raise RunError("run Parquet compression differs")
+    workload_ids = _read_workload_ids(workload, pa, pc, pacsv) if workload is not None else None
     rows = 0
     counts = Counter[str]()
     try:
         for batch in parquet.iter_batches(batch_size=ROW_GROUP_SIZE):
-            values = batch.to_pydict()
-            observed = zip(
-                values["cycle_ordinal"],
-                values["row_id"],
-                values["row_ordinal"],
-                values["status"],
-                values["value_c"],
-                strict=True,
-            )
-            for cycle, row_id, ordinal, status, value in observed:
-                if status not in STATUSES or (status == "ok") != (value is not None):
-                    raise RunError("run Parquet result status/value differs")
-                if value is not None and not math.isfinite(float(value)):
-                    raise RunError("run Parquet result contains a non-finite value")
-                if expected is not None:
-                    try:
-                        wanted = next(expected)
-                    except StopIteration as error:
-                        raise RunError("run Parquet result has extra rows") from error
-                    if (cycle, row_id, ordinal) != wanted:
-                        raise RunError("run Parquet result identities differ")
-                counts[str(status)] += 1
-                rows += 1
-        if expected is not None:
-            try:
-                next(expected)
-            except StopIteration:
-                pass
+            if workload_ids is not None and cycles is not None:
+                rows = _validate_identities(
+                    batch,
+                    workload_ids,
+                    cycles,
+                    rows,
+                    pa,
+                    pc,
+                    label="run Parquet result",
+                )
             else:
-                raise RunError("run Parquet result is missing rows")
+                rows += int(batch.num_rows)
+            counts.update(_validate_result_batch(batch, pa, pc, label="run Parquet result"))
+        if workload_ids is not None and cycles is not None and rows != len(workload_ids) * cycles:
+            raise RunError("run Parquet result is missing rows")
     except RunError:
         raise
     except Exception as error:
@@ -153,7 +140,7 @@ def verify_parquet_result(
         or not isinstance(manifest.get("target_id"), str)
         or not manifest.get("target_id")
         or manifest.get("format_version") != 2
-        or manifest.get("converter_id") != CONVERTER_ID
+        or manifest.get("converter_id") not in SUPPORTED_CONVERTER_IDS
         or not isinstance(manifest.get("pyarrow_version"), str)
         or not isinstance(manifest.get("row_group_size"), int)
         or not isinstance(manifest.get("compression"), dict)
@@ -176,10 +163,9 @@ def verify_parquet_result(
         or adapter_manifest.get("results_sha256") != manifest.get("adapter_results_sha256")
     ):
         raise RunError("run adapter result manifest identity differs")
-    expected = (
-        _expected_rows(workload, cycles) if workload is not None and cycles is not None else None
+    rows, statuses = _verify_parquet_rows(
+        root / "results.parquet", workload=workload, cycles=cycles
     )
-    rows, statuses = _verify_parquet_rows(root / "results.parquet", manifest, expected)
     if manifest.get("result_rows") != rows or manifest.get("statuses") != statuses:
         raise RunError("run Parquet result coverage differs")
     if diagnostics is not None and (
@@ -226,31 +212,25 @@ def verify_parquet_result(
 def verify_parquet_coverage(root: Path, workload: Path, cycles: int) -> None:
     """Match stored Parquet identities to the exact transient workload order."""
 
-    _, pq = _arrow()
-    expected = _expected_rows(workload, cycles)
+    pa, pq, pc, pacsv = _arrow_csv()
+    workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
+    rows = 0
     try:
         parquet = pq.ParquetFile(root / "results.parquet")  # type: ignore[attr-defined]
         for batch in parquet.iter_batches(
             batch_size=ROW_GROUP_SIZE,
             columns=["cycle_ordinal", "row_id", "row_ordinal"],
         ):
-            values = batch.to_pydict()
-            observed = zip(
-                values["cycle_ordinal"],
-                values["row_id"],
-                values["row_ordinal"],
-                strict=True,
+            rows = _validate_identities(
+                batch,
+                workload_ids,
+                cycles,
+                rows,
+                pa,
+                pc,
+                label="run Parquet result",
             )
-            for row in observed:
-                try:
-                    wanted = next(expected)
-                except StopIteration as error:
-                    raise RunError("run Parquet result has extra rows") from error
-                if tuple(row) != wanted:
-                    raise RunError("run Parquet result identities differ")
-        try:
-            next(expected)
-        except StopIteration:
+        if rows == len(workload_ids) * cycles:
             return
         raise RunError("run Parquet result is missing rows")
     except RunError:

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import csv
 import importlib.metadata
-import math
 import re
 import shutil
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 
 from heatstressbench.app.analysis.results import RESULT_HEADER, STATUSES
@@ -17,7 +14,9 @@ from heatstressbench.framework.records import canonical_json, read_object, sha25
 
 PYARROW_VERSION = "25.0.0"
 ROW_GROUP_SIZE = 100_000
-CONVERTER_ID = "hsb-result-csv-to-parquet-v1"
+CSV_BLOCK_SIZE = 8 * 1024 * 1024
+CONVERTER_ID = "hsb-result-csv-to-parquet-v2"
+SUPPORTED_CONVERTER_IDS = frozenset({"hsb-result-csv-to-parquet-v1", CONVERTER_ID})
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RESULT_SCHEMA = (
@@ -75,6 +74,14 @@ def _arrow() -> tuple[object, object]:
     return pa, pq
 
 
+def _arrow_csv() -> tuple[object, object, object, object]:
+    pa, pq = _arrow()
+    import pyarrow.compute as pc
+    import pyarrow.csv as pacsv
+
+    return pa, pq, pc, pacsv
+
+
 def _schema(pa: object) -> object:
     return pa.schema(  # type: ignore[attr-defined]
         [
@@ -108,22 +115,6 @@ def _diagnostic_schema(pa: object) -> object:
     return pa.schema(fields)  # type: ignore[attr-defined]
 
 
-def _expected_rows(workload: Path, cycles: int) -> Iterator[tuple[int, str, int]]:
-    for cycle in range(1, cycles + 1):
-        try:
-            with workload.open(encoding="ascii", newline="") as stream:
-                reader = csv.DictReader(stream)
-                if not reader.fieldnames or "row_id" not in reader.fieldnames:
-                    raise RunError("run shard workload header differs")
-                for ordinal, row in enumerate(reader, 1):
-                    row_id = row.get("row_id", "")
-                    if not row_id:
-                        raise RunError("run shard workload identity differs")
-                    yield cycle, row_id, ordinal
-        except (OSError, UnicodeDecodeError, csv.Error) as error:
-            raise RunError("run shard workload is malformed") from error
-
-
 def _require_canonical_csv(path: Path, label: str) -> None:
     seen = False
     ended = False
@@ -140,15 +131,150 @@ def _require_canonical_csv(path: Path, label: str) -> None:
         raise RunError(f"{label} CSV must end with LF")
 
 
-def _write_batch(
-    writer: object, schema: object, columns: dict[str, list[object]], pa: object
-) -> None:
-    if not columns["row_id"]:
-        return
-    table = pa.Table.from_pydict(columns, schema=schema)  # type: ignore[attr-defined]
-    writer.write_table(table, row_group_size=ROW_GROUP_SIZE)  # type: ignore[attr-defined]
-    for values in columns.values():
-        values.clear()
+def _require_header(path: Path, header: tuple[str, ...], label: str) -> None:
+    try:
+        with path.open("rb") as stream:
+            observed = stream.readline()
+    except OSError as error:
+        raise RunError(f"{label} CSV is unavailable") from error
+    expected = (",".join(header) + "\n").encode("ascii")
+    if observed != expected:
+        raise RunError(f"{label} CSV header differs")
+
+
+def _all_true(value: object, pc: object) -> bool:
+    return bool(pc.all(pc.fill_null(value, False)).as_py())  # type: ignore[attr-defined]
+
+
+def _any_true(value: object, pc: object) -> bool:
+    return bool(pc.any(pc.fill_null(value, False)).as_py())  # type: ignore[attr-defined]
+
+
+def _read_workload_ids(workload: Path, pa: object, pc: object, pacsv: object) -> object:
+    try:
+        table = pacsv.read_csv(  # type: ignore[attr-defined]
+            workload,
+            read_options=pacsv.ReadOptions(use_threads=True),  # type: ignore[attr-defined]
+            convert_options=pacsv.ConvertOptions(  # type: ignore[attr-defined]
+                column_types={"row_id": pa.string()},  # type: ignore[attr-defined]
+                include_columns=["row_id"],
+                strings_can_be_null=False,
+            ),
+        )
+        row_ids = table.column("row_id").combine_chunks()
+    except Exception as error:
+        raise RunError("run shard workload is malformed") from error
+    if (
+        len(row_ids) < 1
+        or row_ids.null_count
+        or not _all_true(
+            pc.not_equal(row_ids, ""),
+            pc,  # type: ignore[attr-defined]
+        )
+    ):
+        raise RunError("run shard workload identity differs")
+    return row_ids
+
+
+def _validate_identities(
+    batch: object,
+    workload_ids: object,
+    cycles: int,
+    offset: int,
+    pa: object,
+    pc: object,
+    *,
+    label: str,
+) -> int:
+    rows = int(batch.num_rows)  # type: ignore[attr-defined]
+    workload_rows = len(workload_ids)  # type: ignore[arg-type]
+    expected_rows = workload_rows * cycles
+    if offset + rows > expected_rows:
+        raise RunError(f"{label} has extra rows")
+    cycle = pc.cast(batch.column("cycle_ordinal"), pa.int64())  # type: ignore[attr-defined]
+    ordinal = pc.cast(batch.column("row_ordinal"), pa.int64())  # type: ignore[attr-defined]
+    if cycle.null_count or ordinal.null_count:  # type: ignore[attr-defined]
+        raise RunError(f"{label} identities differ")
+    valid_cycle = pc.and_(pc.greater_equal(cycle, 1), pc.less_equal(cycle, cycles))  # type: ignore[attr-defined]
+    valid_ordinal = pc.and_(  # type: ignore[attr-defined]
+        pc.greater_equal(ordinal, 1),
+        pc.less_equal(ordinal, workload_rows),  # type: ignore[attr-defined]
+    )
+    if not _all_true(pc.and_(valid_cycle, valid_ordinal), pc):  # type: ignore[attr-defined]
+        raise RunError(f"{label} identities differ")
+    zero_ordinal = pc.subtract(ordinal, 1)  # type: ignore[attr-defined]
+    linear = pc.add(  # type: ignore[attr-defined]
+        pc.multiply(pc.subtract(cycle, 1), workload_rows),
+        zero_ordinal,  # type: ignore[attr-defined]
+    )
+    expected_linear = pa.array(range(offset, offset + rows), type=pa.int64())  # type: ignore[attr-defined]
+    expected_ids = pc.take(workload_ids, zero_ordinal)  # type: ignore[attr-defined]
+    if not _all_true(pc.equal(linear, expected_linear), pc) or not _all_true(  # type: ignore[attr-defined]
+        pc.equal(batch.column("row_id"), expected_ids),
+        pc,  # type: ignore[attr-defined]
+    ):
+        raise RunError(f"{label} identities differ")
+    return offset + rows
+
+
+def _status_counts(status: object, pc: object) -> dict[str, int]:
+    return {
+        str(item["values"]): int(item["counts"])
+        for item in pc.value_counts(status).to_pylist()  # type: ignore[attr-defined]
+    }
+
+
+def _validate_result_batch(
+    batch: object, pa: object, pc: object, *, label: str = "adapter result CSV"
+) -> dict[str, int]:
+    status = batch.column("status")  # type: ignore[attr-defined]
+    value = batch.column("value_c")  # type: ignore[attr-defined]
+    if status.null_count or not _all_true(  # type: ignore[attr-defined]
+        pc.is_in(status, value_set=pa.array(sorted(STATUSES))),
+        pc,  # type: ignore[attr-defined]
+    ):
+        raise RunError(f"{label} status differs")
+    successful = pc.equal(status, "ok")  # type: ignore[attr-defined]
+    present = pc.is_valid(value)  # type: ignore[attr-defined]
+    if not _all_true(pc.equal(successful, present), pc):  # type: ignore[attr-defined]
+        failed_with_value = pc.and_(pc.invert(successful), present)  # type: ignore[attr-defined]
+        if _any_true(failed_with_value, pc):
+            raise RunError(f"{label} failed row carries a value")
+        raise RunError(f"{label} successful row is malformed")
+    finite_or_null = pc.or_(pc.invert(present), pc.fill_null(pc.is_finite(value), False))  # type: ignore[attr-defined]
+    if not _all_true(finite_or_null, pc):
+        raise RunError(f"{label} contains a non-finite value")
+    return _status_counts(status, pc)
+
+
+class _RowGroupWriter:
+    def __init__(self, writer: object, schema: object, pa: object) -> None:
+        self.writer = writer
+        self.schema = schema
+        self.pa = pa
+        self.pending: list[object] = []
+        self.pending_rows = 0
+
+    def add(self, batch: object) -> None:
+        offset = 0
+        rows = int(batch.num_rows)  # type: ignore[attr-defined]
+        while offset < rows:
+            take = min(ROW_GROUP_SIZE - self.pending_rows, rows - offset)
+            self.pending.append(batch.slice(offset, take))  # type: ignore[attr-defined]
+            self.pending_rows += take
+            offset += take
+            if self.pending_rows == ROW_GROUP_SIZE:
+                self._flush()
+
+    def finish(self) -> None:
+        if self.pending_rows:
+            self._flush()
+
+    def _flush(self) -> None:
+        table = self.pa.Table.from_batches(self.pending, schema=self.schema).combine_chunks()
+        self.writer.write_table(table, row_group_size=self.pending_rows)
+        self.pending.clear()
+        self.pending_rows = 0
 
 
 def _parquet_writer(path: Path, schema: object, pq: object, *, dictionary: list[str]) -> object:
@@ -167,130 +293,117 @@ def _parquet_writer(path: Path, schema: object, pq: object, *, dictionary: list[
 def _convert_results(
     csv_path: Path, parquet_path: Path, workload: Path, cycles: int
 ) -> tuple[int, dict[str, int]]:
-    pa, pq = _arrow()
+    pa, pq, pc, pacsv = _arrow_csv()
     schema = _schema(pa)
-    expected = _expected_rows(workload, cycles)
-    columns: dict[str, list[object]] = {name: [] for name, _, _ in RESULT_SCHEMA}
+    _require_header(csv_path, RESULT_HEADER, "adapter result")
+    workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
     counts = Counter[str]()
-    rows = 0
+    offset = 0
     try:
-        with (
-            csv_path.open(encoding="utf-8", newline="") as stream,
-            _parquet_writer(parquet_path, schema, pq, dictionary=["status"]) as writer,
-        ):
-            reader = csv.reader(stream)
-            if tuple(next(reader, ())) != RESULT_HEADER:
-                raise RunError("adapter result CSV header differs")
-            for fields in reader:
-                if len(fields) != len(RESULT_HEADER):
-                    raise RunError("adapter result CSV row width differs")
-                try:
-                    cycle, row_id, ordinal = next(expected)
-                    observed_cycle = int(fields[0])
-                    observed_ordinal = int(fields[2])
-                except (StopIteration, ValueError) as error:
-                    raise RunError("adapter result CSV coverage differs") from error
-                status = fields[3]
-                if (
-                    observed_cycle != cycle
-                    or fields[1] != row_id
-                    or observed_ordinal != ordinal
-                    or status not in STATUSES
-                ):
-                    raise RunError("adapter result CSV identity differs")
-                value: float | None = None
-                if status == "ok":
-                    try:
-                        value = float(fields[4])
-                    except ValueError as error:
-                        raise RunError("adapter successful result is malformed") from error
-                    if not math.isfinite(value):
-                        raise RunError("adapter successful result is non-finite")
-                elif fields[4]:
-                    raise RunError("adapter failed result carries a value")
-                columns["cycle_ordinal"].append(cycle)
-                columns["row_id"].append(row_id)
-                columns["row_ordinal"].append(ordinal)
-                columns["status"].append(status)
-                columns["value_c"].append(value)
-                counts[status] += 1
-                rows += 1
-                if len(columns["row_id"]) == ROW_GROUP_SIZE:
-                    _write_batch(writer, schema, columns, pa)
-            try:
-                next(expected)
-            except StopIteration:
-                pass
-            else:
+        reader = pacsv.open_csv(  # type: ignore[attr-defined]
+            csv_path,
+            read_options=pacsv.ReadOptions(block_size=CSV_BLOCK_SIZE, use_threads=True),  # type: ignore[attr-defined]
+            convert_options=pacsv.ConvertOptions(  # type: ignore[attr-defined]
+                column_types={name: schema.field(name).type for name in RESULT_HEADER},
+                include_columns=list(RESULT_HEADER),
+                null_values=[""],
+                strings_can_be_null=False,
+            ),
+        )
+        with _parquet_writer(parquet_path, schema, pq, dictionary=["status"]) as writer:
+            output = _RowGroupWriter(writer, schema, pa)
+            for batch in reader:
+                offset = _validate_identities(
+                    batch,
+                    workload_ids,
+                    cycles,
+                    offset,
+                    pa,
+                    pc,
+                    label="adapter result CSV",
+                )
+                counts.update(_validate_result_batch(batch, pa, pc))
+                normalized = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
+                    [batch.column(name) for name in RESULT_HEADER], schema=schema
+                )
+                output.add(normalized)
+            if offset != len(workload_ids) * cycles:
                 raise RunError("adapter result CSV coverage differs")
-            _write_batch(writer, schema, columns, pa)
-    except BaseException:
+            output.finish()
+    except RunError:
         parquet_path.unlink(missing_ok=True)
         raise
-    return rows, dict(sorted(counts.items()))
-
-
-def _diagnostic_value(name: str, value: str) -> object:
-    if name in {"cycle_ordinal", "row_ordinal"}:
-        return int(value)
-    if name in DIAGNOSTIC_BOOLEANS:
-        if value not in {"true", "false"}:
-            raise ValueError
-        return value == "true"
-    if name in DIAGNOSTIC_STRINGS or name == "row_id":
-        return value or None
-    if not value:
-        return None
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError
-    return result
+    except BaseException:
+        parquet_path.unlink(missing_ok=True)
+        raise RunError("adapter result CSV data is malformed") from None
+    return offset, dict(sorted(counts.items()))
 
 
 def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cycles: int) -> int:
-    pa, pq = _arrow()
+    pa, pq, pc, pacsv = _arrow_csv()
     schema = _diagnostic_schema(pa)
-    columns: dict[str, list[object]] = {name: [] for name in DIAGNOSTIC_HEADER}
-    expected = _expected_rows(workload, cycles)
-    rows = 0
+    _require_header(csv_path, DIAGNOSTIC_HEADER, "adapter diagnostics")
+    workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
+    offset = 0
     try:
-        with (
-            csv_path.open(encoding="utf-8", newline="") as stream,
-            _parquet_writer(
-                parquet_path, schema, pq, dictionary=sorted(DIAGNOSTIC_STRINGS)
-            ) as writer,
-        ):
-            reader = csv.reader(stream)
-            if tuple(next(reader, ())) != DIAGNOSTIC_HEADER:
-                raise RunError("adapter diagnostics CSV header differs")
-            for fields in reader:
-                if len(fields) != len(DIAGNOSTIC_HEADER):
-                    raise RunError("adapter diagnostics CSV row width differs")
-                try:
-                    wanted = next(expected)
-                    observed = (int(fields[0]), fields[1], int(fields[2]))
-                    if observed != wanted:
-                        raise RunError("adapter diagnostics CSV identity differs")
-                    for name, value in zip(DIAGNOSTIC_HEADER, fields, strict=True):
-                        columns[name].append(_diagnostic_value(name, value))
-                except StopIteration as error:
-                    raise RunError("adapter diagnostics CSV has extra rows") from error
-                except ValueError as error:
-                    raise RunError("adapter diagnostics CSV value differs") from error
-                rows += 1
-                if len(columns["row_id"]) == ROW_GROUP_SIZE:
-                    _write_batch(writer, schema, columns, pa)
-            _write_batch(writer, schema, columns, pa)
-            try:
-                next(expected)
-            except StopIteration:
-                pass
-            else:
+        reader = pacsv.open_csv(  # type: ignore[attr-defined]
+            csv_path,
+            read_options=pacsv.ReadOptions(block_size=CSV_BLOCK_SIZE, use_threads=True),  # type: ignore[attr-defined]
+            convert_options=pacsv.ConvertOptions(  # type: ignore[attr-defined]
+                column_types={name: schema.field(name).type for name in DIAGNOSTIC_HEADER},
+                include_columns=list(DIAGNOSTIC_HEADER),
+                null_values=[""],
+                strings_can_be_null=True,
+                true_values=["true"],
+                false_values=["false"],
+            ),
+        )
+        with _parquet_writer(
+            parquet_path, schema, pq, dictionary=sorted(DIAGNOSTIC_STRINGS)
+        ) as writer:
+            output = _RowGroupWriter(writer, schema, pa)
+            for batch in reader:
+                offset = _validate_identities(
+                    batch,
+                    workload_ids,
+                    cycles,
+                    offset,
+                    pa,
+                    pc,
+                    label="adapter diagnostics CSV",
+                )
+                if any(batch.column(name).null_count for name in DIAGNOSTIC_BOOLEANS):
+                    raise RunError("adapter diagnostics CSV value differs")
+                for name in DIAGNOSTIC_HEADER:
+                    if name in {
+                        "cycle_ordinal",
+                        "row_id",
+                        "row_ordinal",
+                        *DIAGNOSTIC_BOOLEANS,
+                        *DIAGNOSTIC_STRINGS,
+                    }:
+                        continue
+                    values = batch.column(name)
+                    finite_or_null = pc.or_(  # type: ignore[attr-defined]
+                        pc.invert(pc.is_valid(values)),  # type: ignore[attr-defined]
+                        pc.fill_null(pc.is_finite(values), False),  # type: ignore[attr-defined]
+                    )
+                    if not _all_true(finite_or_null, pc):
+                        raise RunError("adapter diagnostics CSV value differs")
+                normalized = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
+                    [batch.column(name) for name in DIAGNOSTIC_HEADER], schema=schema
+                )
+                output.add(normalized)
+            if offset != len(workload_ids) * cycles:
                 raise RunError("adapter diagnostics CSV is missing rows")
-    except BaseException:
+            output.finish()
+    except RunError:
         parquet_path.unlink(missing_ok=True)
         raise
-    return rows
+    except BaseException:
+        parquet_path.unlink(missing_ok=True)
+        raise RunError("adapter diagnostics CSV value differs") from None
+    return offset
 
 
 def convert_adapter_result(
