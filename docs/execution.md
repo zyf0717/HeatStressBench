@@ -11,8 +11,10 @@ checks only the provider and optional dependencies that config requires.
 
 `hsb run CONFIG` validates first, prepares the dataset, automatically reuses or
 builds each target image, writes immutable execution identity, executes bounded
-shards or performance rounds, verifies outputs, performs requested analysis, and
-writes the final bundle inventory.
+shards or performance rounds, validates and checkpoints each output inline,
+finalizes aggregate verification coverage, performs requested analysis, and
+writes the final bundle inventory. Explicit `hsb verify RUN [--workers N]` is the
+separate full-artifact audit operation.
 
 Every execution unit records attempts atomically in `state.json`. A crash leaves
 either the prior complete JSON value or the next complete value. Resume skips

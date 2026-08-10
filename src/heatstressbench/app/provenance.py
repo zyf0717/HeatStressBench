@@ -10,7 +10,7 @@ from importlib import metadata
 from pathlib import Path
 
 from heatstressbench.errors import RunError
-from heatstressbench.framework.records import sha256_file
+from heatstressbench.framework.records import sha256_bytes, sha256_file
 
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SOURCE_STATES = {"clean", "dirty", "unknown"}
@@ -123,6 +123,23 @@ def capture_dirty_patch(identity: dict[str, object], root: Path) -> dict[str, ob
 
     if identity.get("source_state") != "dirty" or identity.get("source") != "git":
         return identity
+    patch = dirty_patch_bytes()
+    path = root / "diagnostics" / "source.patch"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(patch)
+    path.chmod(0o444)
+    return {
+        **identity,
+        "patch": {
+            "path": "diagnostics/source.patch",
+            "sha256": sha256_file(path),
+        },
+    }
+
+
+def dirty_patch_bytes() -> bytes:
+    """Return the canonical binary-capable patch for executable source changes."""
+
     try:
         result = subprocess.run(
             ["git", "diff", "--binary", "--no-ext-diff", "HEAD"],
@@ -161,14 +178,37 @@ def capture_dirty_patch(identity: dict[str, object], root: Path) -> dict[str, ob
             patch.extend(addition.stdout)
     except (UnicodeDecodeError, OSError, subprocess.TimeoutExpired) as error:
         raise RunError("dirty source patch could not capture untracked files") from error
-    path = root / "diagnostics" / "source.patch"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(patch)
-    path.chmod(0o444)
-    return {
-        **identity,
-        "patch": {
-            "path": "diagnostics/source.patch",
-            "sha256": sha256_file(path),
-        },
-    }
+    return bytes(patch)
+
+
+def require_execution_source(
+    recorded: object,
+    *,
+    root: Path,
+    resolver: Callable[[], dict[str, str]] = resolve_source_identity,
+) -> dict[str, str]:
+    """Require the controller that created a manifest before mutating its run."""
+
+    if not validate_source_identity(recorded) or not isinstance(recorded, dict):
+        raise RunError("recorded HeatStressBench source identity is unavailable")
+    current = resolver()
+    for field in ("version", "git_commit", "source_state"):
+        if current.get(field) != recorded.get(field):
+            raise RunError(f"HeatStressBench source identity differs: {field}")
+    patch = recorded.get("patch")
+    if recorded.get("source_state") == "dirty":
+        if (
+            not isinstance(patch, dict)
+            or set(patch) != {"path", "sha256"}
+            or patch.get("path") != "diagnostics/source.patch"
+            or not isinstance(patch.get("sha256"), str)
+        ):
+            raise RunError("recorded HeatStressBench dirty source patch is unavailable")
+        path = root / "diagnostics/source.patch"
+        if not path.is_file() or sha256_file(path) != patch["sha256"]:
+            raise RunError("recorded HeatStressBench dirty source patch differs")
+        if current.get("source") != "git" or sha256_bytes(dirty_patch_bytes()) != patch["sha256"]:
+            raise RunError("HeatStressBench dirty source patch differs")
+    elif patch is not None:
+        raise RunError("recorded HeatStressBench source identity differs: patch")
+    return current

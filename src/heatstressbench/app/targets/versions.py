@@ -12,7 +12,7 @@ import yaml
 from packaging.version import InvalidVersion, Version
 
 from heatstressbench.app.catalog import load
-from heatstressbench.errors import TargetError
+from heatstressbench.errors import RecordError, TargetError
 from heatstressbench.framework.records import canonical_json, sha256_bytes, sha256_file
 
 PACKAGE_MODES = {
@@ -39,7 +39,7 @@ class TargetVersion:
     catalogue_sha256: str
     entry_sha256: str | None
     adapter_profile: str
-    tested: dict[str, tuple[str, ...]]
+    tested: tuple[dict[str, str], ...]
 
 
 def _catalogue(target: str) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
@@ -52,7 +52,7 @@ def _catalogue(target: str) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
         raise TargetError(f"target version catalogue is unreadable: {target}") from error
     if (
         not isinstance(value, dict)
-        or value.get("schema_version") != 1
+        or value.get("schema_version") != 2
         or not isinstance(value.get("default"), str)
         or not isinstance(value.get("versions"), dict)
         or value["default"] not in value["versions"]
@@ -73,17 +73,32 @@ def listed_versions(target: str) -> tuple[str, ...]:
     return tuple(str(item) for item in value["versions"])
 
 
-def _tested(entry: dict[str, Any]) -> dict[str, tuple[str, ...]]:
-    value = entry.get("tested", {})
-    if not isinstance(value, dict):
+def _tested(entry: dict[str, Any]) -> tuple[dict[str, str], ...]:
+    value = entry.get("tested", [])
+    if not isinstance(value, list):
         raise TargetError("target version tested coverage is invalid")
-    result: dict[str, tuple[str, ...]] = {}
-    for field in ("providers", "modes", "presets"):
-        items = value.get(field, [])
-        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+    result: list[dict[str, str]] = []
+    identities: set[tuple[str, str]] = set()
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"dataset", "mode"}
+            or not isinstance(item.get("dataset"), str)
+            or not item["dataset"]
+            or item.get("mode") not in {"comparison", "performance"}
+        ):
             raise TargetError("target version tested coverage is invalid")
-        result[field] = tuple(items)
-    return result
+        identity = (str(item["dataset"]), str(item["mode"]))
+        if identity[0] != "csv":
+            try:
+                load("presets", identity[0])
+            except RecordError as error:
+                raise TargetError("target version tested coverage is invalid") from error
+        if identity in identities:
+            raise TargetError("target version tested coverage is invalid")
+        identities.add(identity)
+        result.append({"dataset": identity[0], "mode": identity[1]})
+    return tuple(result)
 
 
 def _valid_package_version(acquisition_mode: object, value: str) -> bool:
@@ -125,7 +140,7 @@ def resolve_version(
         ):
             raise TargetError(f"target version is not resolvable: {target}/{selector}")
         revision = {"version": selector}
-        tested = {"providers": (), "modes": (), "presets": ()}
+        tested = ()
         support = "untested-version"
         entry_digest = None
         overrides: dict[str, Any] = {}
@@ -139,11 +154,14 @@ def resolve_version(
         revision = copy.deepcopy(entry["revision"])
         tested = _tested(entry)
         support = "tested"
-        if provider is not None and provider not in tested["providers"]:
-            support = "untested-combination"
-        if mode is not None and mode not in tested["modes"]:
-            support = "untested-combination"
-        if preset is not None and tested["presets"] and preset not in tested["presets"]:
+        if (
+            provider is not None
+            and mode is not None
+            and not any(
+                claim["dataset"] == (preset or provider) and claim["mode"] == mode
+                for claim in tested
+            )
+        ):
             support = "untested-combination"
         entry_digest = sha256_bytes(canonical_json(entry))
         overrides = entry.get("acquisition", {})

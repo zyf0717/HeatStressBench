@@ -22,16 +22,66 @@ RUN/
 scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
+Contract version `3.0` records only execution scheduling policy (`maximum_workers` and
+`maximum_materializers`); audit concurrency is deliberately invocation-scoped.
+
+Each successful target/shard unit atomically checkpoints content-bound verification
+evidence in `state.json`. Resume trusts that evidence, skips fully verified shards,
+and materializes only shards containing incomplete units. A successful terminal
+resume is a read-only status response. Use `hsb verify RUN` to deliberately
+re-materialize and validate every workload and result again.
+
+Incomplete resume, manifest rerun, and new analysis require the recorded
+HeatStressBench version, Git revision, source state, and dirty-patch digest to
+match the executing controller. Status, audit, terminal resume, and read-only
+verification reports remain available from other revisions.
+
+The automatic lifecycle is:
+
+```text
+preparing → running → finalizing → analyzing → succeeded
+```
+
+During execution, each target result is validated and its content-bound
+verification evidence is checkpointed immediately. `finalizing` then checks
+that every planned unit has consistent cached evidence and seals one aggregate
+coverage digest. It reads O(number of units) state records and does not reread
+or rehash result payloads.
+
+`verifying` is reserved for `hsb verify RUN`, which independently rematerializes
+workloads and rereads every committed result. Verification is parallel by shard:
+
+```sh
+hsb verify RUN --workers 8
+```
+
+Without `--workers`, concurrency is the smaller of the available CPU count and
+the shard count. This policy is never written to `run-manifest.json`.
+
+Input YAML and run manifests share contract version `3.0`. Readers accept the
+same major through their own current minor (for example, a `3.1` reader accepts
+`3.0` and `3.1`, but rejects `3.2`); incompatible majors and newer unknown minors
+fail closed. Numeric legacy manifests and schema-v1 YAML have no migration or
+read-only compatibility path and require their originating revision.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated
 configuration, workload, and immutable image identities.
 
-Terminal bundles classify reproduction as:
+Terminal bundles make separate reproduction claims for each dependency class:
 
-- `self-contained`: all required source bytes are bundled;
-- `reacquirable`: immutable remote request/source identities permit acquisition;
-- `external-source-required`: rerun needs source bytes not bundled or acquirable.
+- `dataset` is `bundled`, `external-content-addressed`, or
+  `external-source-required`;
+- `runtime_images` is `external-content-addressed`: exact Docker image IDs are
+  recorded, but image layers are not included;
+- `upstream_sources` is `external-identified`: exact package, revision, and
+  available digest identities are recorded, but upstream source bytes are not
+  included.
+
+There is deliberately no overall `self-contained` classification. A bundled
+dataset does not imply that runtime images or upstream sources are bundled.
+Global ERA5 run directories contain a lightweight content-addressed descriptor,
+not the acquisition payload.
 
 Development checkouts record Git revision and dirty state. Dirty runs retain a
 binary-capable source patch and its digest under `diagnostics/`.

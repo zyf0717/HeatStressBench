@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.data.era5 import _fixed, coordinate_token
 from heatstressbench.app.data.era5 import monthly as era5_monthly_sharded
 from heatstressbench.app.data.era5 import sharded as era5_sharded
+from heatstressbench.app.data.era5.core import _fixed, coordinate_token
 from heatstressbench.app.data.era5.global_source import VerifiedEra5Acquisition
 from heatstressbench.app.data.era5.monthly import (
     Era5MonthlyDataset,
@@ -191,7 +191,7 @@ def _source(tmp_path: Path) -> tuple[VerifiedEra5Acquisition, Path, Path]:
         artifacts[f"raw/2025/{month:02d}/instantaneous.nc"] = instantaneous
         artifacts[f"raw/2025/{month:02d}/accumulated.nc"] = accumulated
     return (
-        VerifiedEra5Acquisition(source, 2025, "a" * 64, 123, artifacts),
+        VerifiedEra5Acquisition(source, 2025, "a" * 64, "sha256:" + "b" * 64, 123, artifacts),
         instantaneous,
         accumulated,
     )
@@ -212,13 +212,16 @@ def test_manifest_only_bundle_and_adapter_dispatch(tmp_path: Path, monkeypatch) 
     assert summary.land_cell_count == 4
     assert list(output.iterdir()) == [output / "manifest.json"]
     assert adapter_for_manifest(output / "manifest.json") is era5_monthly_sharded.ADAPTER
-    assert verify_monthly_era5_dataset(output).bundle_id == summary.bundle_id
+    assert (
+        verify_monthly_era5_dataset(output, acquisition_root=acquisition.root).bundle_id
+        == summary.bundle_id
+    )
 
     manifest = era5_monthly_sharded.read_object(output / "manifest.json")
-    manifest["source"]["acquisition_sha256"] = "b" * 64
+    manifest["source"]["content_id"] = "sha256:" + "c" * 64
     (output / "manifest.json").write_bytes(canonical_json(manifest))
     with pytest.raises(BundleError, match="source identity differs"):
-        verify_monthly_era5_dataset(output)
+        verify_monthly_era5_dataset(output, acquisition_root=acquisition.root)
 
 
 def test_run_preparation_verifies_only_selected_month_once(tmp_path: Path, monkeypatch) -> None:

@@ -60,24 +60,23 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
             else {
                 "revision": {"version": requested},
                 "adapter_profile": resolved.adapter_profile,
-                "tested": {"providers": [], "modes": [], "presets": []},
+                "tested": [],
             }
         )
         tested = entry.get("tested")
-        if not isinstance(tested, dict):
+        if not isinstance(tested, list):
             raise RunError(f"target catalogue tested coverage differs: {target}")
-        additions = {
-            "providers": dataset.get("provider"),
-            "modes": manifest.get("mode"),
-            "presets": dataset.get("preset"),
+        claim = {
+            "dataset": dataset.get("preset") or dataset.get("provider"),
+            "mode": manifest.get("mode"),
         }
-        for field, addition in additions.items():
-            values = tested.get(field, [])
-            if not isinstance(values, list):
-                raise RunError(f"target catalogue tested coverage differs: {target}")
-            if isinstance(addition, str) and addition not in values:
-                values.append(addition)
-            tested[field] = values
+        if not isinstance(claim["dataset"], str) or claim["mode"] not in {
+            "comparison",
+            "performance",
+        }:
+            raise RunError(f"run contribution tested claim differs: {target}")
+        if claim not in tested:
+            tested.append(claim)
         if isinstance(artifact, dict) and isinstance(artifact.get("sha256"), str):
             acquisition = {"source_sha256": artifact["sha256"]}
             if isinstance(artifact.get("url"), str):

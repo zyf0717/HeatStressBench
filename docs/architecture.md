@@ -14,10 +14,14 @@ dataset + target preparation
       ↓
 run engine
       ↓
-verification
+finalization
       ↓
 analysis
 ```
+
+Finalization seals verification evidence already produced by each execution
+unit. Explicit `hsb verify` is a separate audit path that rereads all artifacts;
+its worker count is runtime policy rather than manifest identity.
 
 The packaged resource index exposes exactly `metrics`, `presets`, and `targets`.
 Provider implementations are explicit code registrations. Target configuration

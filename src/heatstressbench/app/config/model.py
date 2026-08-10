@@ -42,7 +42,6 @@ class TargetConfig:
 class SchedulerConfig:
     workers: int
     materializers: int
-    verification_workers: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +54,7 @@ class PerformanceConfig:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedConfig:
-    schema_version: int
+    schema_version: str
     metric: str
     operation: str
     dataset: DatasetConfig

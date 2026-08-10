@@ -121,7 +121,9 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
     (root / "run-manifest.json").write_bytes(
         canonical_json(
             {
+                "analysis": {"pairwise": True},
                 "created_at_utc": "2025-01-01T00:00:00Z",
+                "dataset": {},
                 "execution": {
                     "cycles": cycles,
                     "date_range": {"end": "2025-01-01", "start": "2025-01-01"},
@@ -131,10 +133,30 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "target_order": list(TARGETS),
                 },
                 "id": "run-test",
+                "heatstressbench": {
+                    "git_commit": "a" * 40,
+                    "source": "environment",
+                    "source_state": "clean",
+                    "version": "1.0.0.dev0",
+                },
                 "manifest_type": "run",
-                "manifest_version": 1,
+                "manifest_version": "3.0",
+                "input": None,
+                "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "comparison",
-                "scheduler": {"maximum_workers": 2, "timings": "operational-only"},
+                "reproduction": {
+                    "dataset": "external-content-addressed",
+                    "format_version": 1,
+                    "runtime_images": "external-content-addressed",
+                    "upstream_sources": "external-identified",
+                },
+                "scheduler": {
+                    "maximum_materializers": 1,
+                    "maximum_workers": 2,
+                    "mode": "shard-affine",
+                    "timings": "operational-only",
+                },
+                "targets": {},
             }
         )
     )
@@ -144,7 +166,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                 "analysis": {"completed_at_utc": None, "failure": None, "status": "pending"},
                 "execution": {"completed_at_utc": None, "failure": None, "status": "succeeded"},
                 "finished_at_utc": None,
-                "format_version": 1,
+                "format_version": 2,
                 "phase": "analyzing",
                 "run_id": "run-test",
                 "started_at_utc": "2025-01-01T00:00:00Z",
@@ -224,7 +246,18 @@ def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
     assert comparison["mutually_ok_rows"] == 20
 
 
-def test_analysis_writes_stable_csv_markdown_and_cli_output(tmp_path: Path, capsys) -> None:
+def test_analysis_writes_stable_csv_markdown_and_cli_output(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.provenance.resolve_source_identity",
+        lambda: {
+            "git_commit": "a" * 40,
+            "source": "environment",
+            "source_state": "clean",
+            "version": "1.0.0.dev0",
+        },
+    )
     root = _run(tmp_path)
     analysis = analyze_run(root)
     output = default_analysis_output(root)
@@ -386,6 +419,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     (root / "run-manifest.json").write_bytes(
         canonical_json(
             {
+                "analysis": {"pairwise": True},
                 "created_at_utc": "2025-01-01T00:00:00Z",
                 "dataset": {"accepted_rows": 4, "preset": "decomposition-sweep"},
                 "execution": {
@@ -402,20 +436,49 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                     ],
                     "target_order": list(TARGETS),
                 },
+                "heatstressbench": {
+                    "git_commit": "a" * 40,
+                    "source": "environment",
+                    "source_state": "clean",
+                    "version": "1.0.0.dev0",
+                },
                 "id": "run-decomposition-test",
+                "input": None,
                 "manifest_type": "run",
-                "manifest_version": 1,
-                "scheduler": {"maximum_materializers": 1, "maximum_workers": 1},
+                "manifest_version": "3.0",
+                "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
+                "mode": "comparison",
+                "reproduction": {
+                    "dataset": "bundled",
+                    "format_version": 1,
+                    "runtime_images": "external-content-addressed",
+                    "upstream_sources": "external-identified",
+                },
+                "scheduler": {
+                    "maximum_materializers": 1,
+                    "maximum_workers": 1,
+                    "mode": "shard-affine",
+                    "timings": "operational-only",
+                },
+                "targets": {},
             }
         )
     )
     (root / "state.json").write_bytes(
         canonical_json(
             {
-                "execution": {"status": "succeeded"},
+                "analysis": {"completed_at_utc": None, "failure": None, "status": "pending"},
+                "execution": {"completed_at_utc": None, "failure": None, "status": "succeeded"},
+                "finished_at_utc": None,
+                "format_version": 2,
+                "phase": "analyzing",
+                "run_id": "run-decomposition-test",
+                "started_at_utc": "2025-01-01T00:00:00Z",
                 "units": units,
+                "updated_at_utc": "2025-01-01T00:10:00Z",
                 "verification": {
                     "completed_at_utc": "2025-01-01T00:10:00Z",
+                    "failure": None,
                     "status": "succeeded",
                 },
             }

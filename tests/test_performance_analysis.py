@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import provenance
 from heatstressbench.app.analysis.performance import summarize_performance
 from heatstressbench.app.config import template_yaml
-from heatstressbench.app.run import engine as run_engine
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.service import execute_config, resume_run
 from heatstressbench.errors import RunError
@@ -102,15 +102,32 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         "platform": {"os": "linux", "architecture": "amd64", "variant": None},
     }
     calls: list[str] = []
+    phases: list[str] = []
+    original_set_phase = performance_run.set_phase
+
+    def record_phase(root: Path, phase: str, **kwargs: object) -> dict[str, object]:
+        phases.append(phase)
+        return original_set_phase(root, phase, **kwargs)
+
     monkeypatch.setattr(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images",
+        "heatstressbench.app.run.resolution.resolve_images",
         lambda config, workspace: {"heatstress": image},
     )
-    monkeypatch.setattr(run_engine, "resolve_source_identity", lambda: {"version": "test"})
+    monkeypatch.setattr(
+        provenance,
+        "resolve_source_identity",
+        lambda: {
+            "version": "1.0.0.dev0",
+            "git_commit": "a" * 40,
+            "source_state": "clean",
+            "source": "environment",
+        },
+    )
     monkeypatch.setattr(performance_run, "run_process", _performance_process(calls))
+    monkeypatch.setattr(performance_run, "set_phase", record_phase)
 
     result = execute_config(config)
 
@@ -118,6 +135,10 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
     assert manifest["mode"] == "performance"
+    assert manifest["manifest_version"] == "3.0"
+    assert "verification_workers" not in manifest["scheduler"]
+    assert "finalizing" in phases
+    assert "verifying" not in phases
     assert state["phase"] == "succeeded"
     assert len(state["units"]) == 4
     assert len(calls) == 4
@@ -125,5 +146,11 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert (root / "results/performance/summary.json").is_file()
     assert (root / "bundle-manifest.json").is_file()
     assert not (root / "performance-progress.json").exists()
-    with pytest.raises(RunError, match="already terminal"):
-        resume_run(root)
+    state_bytes = (root / "state.json").read_bytes()
+    bundle_bytes = (root / "bundle-manifest.json").read_bytes()
+    resumed = resume_run(root)
+    assert resumed["already_completed"] is True
+    assert resumed["state"] == state
+    assert len(calls) == 4
+    assert (root / "state.json").read_bytes() == state_bytes
+    assert (root / "bundle-manifest.json").read_bytes() == bundle_bytes

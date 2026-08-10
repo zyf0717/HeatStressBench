@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heatstressbench.app import cli
+from heatstressbench.app.commands import targets as target_commands
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.targets import service as targets
 from heatstressbench.errors import TargetError
@@ -234,11 +234,13 @@ def test_low_level_target_run_stages_config_for_non_root_container(
         observed.append(source.stat().st_mode & 0o777)
         return Measurement(1, 0, False, None)
 
-    monkeypatch.setattr(cli, "resolve_image_identity", lambda image: "sha256:" + "a" * 64)
-    monkeypatch.setattr(cli, "run_process", execute)
-    monkeypatch.setattr(cli, "validate_wbgt_performance_output", lambda *args: {})
+    monkeypatch.setattr(
+        target_commands, "resolve_image_identity", lambda image: "sha256:" + "a" * 64
+    )
+    monkeypatch.setattr(target_commands, "run_process", execute)
+    monkeypatch.setattr(target_commands, "validate_wbgt_performance_output", lambda *args: {})
 
-    cli._target(
+    target_commands.target(
         SimpleNamespace(
             action="run",
             build_arg=[],

@@ -34,6 +34,7 @@ Inspect or continue a run with:
 ```sh
 uv run hsb status .hsb/runs/wbgt-comparison-20250809-120000
 uv run hsb resume .hsb/runs/wbgt-comparison-20250809-120000
+uv run hsb verify .hsb/runs/wbgt-comparison-20250809-120000 --workers 8
 uv run hsb analyze .hsb/runs/wbgt-comparison-20250809-120000
 ```
 
@@ -50,15 +51,27 @@ execution authority. `state.json` is the only mutable checkpoint record.
 `bundle-manifest.json` is the immutable terminal artifact inventory. The exact
 input YAML bytes are retained as `input.yaml`.
 
+Resume is manifest-authoritative and idempotent. It skips shards whose result
+verification is already checkpointed, retries only incomplete target units, and
+reports an already completed run without re-reading large results. `hsb verify`
+forces complete artifact validation when an independent integrity check is needed.
+Its optional `--workers N` limit is invocation-scoped and is not part of the
+immutable execution manifest.
+
 ## Configuration
 
-The generated schema-v1 file selects:
+The generated schema `3.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - `comparison` or `performance` mode;
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
+
+Input YAML and resolved run manifests share contract version `3.0`. A minor
+contract update remains backward-readable within major version 3; other majors
+and newer unknown minors are rejected. Earlier numeric manifest versions and
+schema-v1 YAML require the HeatStressBench revision that created them.
 
 Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are
@@ -73,8 +86,10 @@ uv run hsb targets
 uv run hsb metrics
 ```
 
-Each target has a small `versions.yaml` catalogue. Listed entries record tested
-dataset/mode coverage; the YAML may select any exact, syntactically valid package
+Each target has a small `versions.yaml` catalogue. Listed entries record exact
+dataset/mode pairs that completed execution and result-contract verification.
+Dataset providers are derived from preset IDs rather than duplicated. The YAML may
+select any exact, syntactically valid package
 version. After an unlisted version runs and verifies successfully, the run bundle
 contains a complete replacement catalogue plus evidence under
 `contribution/targets/<target>/`. The success output links either to a prefilled
@@ -107,6 +122,17 @@ dataset:
   date_from: 2025-01-01
   date_to: 2025-01-07
 ```
+
+Global acquisitions are retained at `.hsb/acquired/era5-global-2025` by default.
+A manifest-only run can be relocated independently of its large source:
+
+```sh
+hsb run RUN/run-manifest.json --dataset-source /data/era5-2025
+hsb resume RUN --dataset-source /data/era5-2025
+```
+
+Locations are supplied at execution time; the recorded content ID remains the
+authority.
 
 ## Performance mode
 

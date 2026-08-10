@@ -6,11 +6,18 @@ HeatStress.jl, Liljegren C, thermofeel, pywbgt, and the CRAN package meteor.
 follow catalogue updates.
 
 Each target owns a `versions.yaml` replacement catalogue. An entry identifies an
-exact upstream version or revision, its adapter contract, and the provider/mode/
-preset combinations tested in this repository. Exact package versions absent
+exact upstream version or revision, its adapter contract, and exact dataset/mode
+pairs tested in this repository. Exact package versions absent
 from the catalogue are warning-only and run optimistically. Source-revision
 targets still require a listed immutable revision because a short user selector
 cannot safely identify arbitrary source bytes.
+
+A tested pair means that the listed upstream identity and adapter profile
+completed HeatStressBench execution and result-contract verification for that
+dataset route and mode. It does not claim numerical agreement with other
+targets, scientific correctness, coverage of every input/date range, portability
+to every platform, or support for any unlisted pair. A dataset is either a
+packaged preset ID or `csv`; its provider is derived rather than duplicated.
 
 R package targets resolve configured repositories in order. HeatStressR checks
 CRAN current and archive sources before its r-universe repository; unlisted

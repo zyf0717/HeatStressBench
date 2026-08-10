@@ -85,8 +85,8 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
     )
     monkeypatch.setattr(
         "heatstressbench.app.data.era5.monthly.verify_monthly_era5_bundle",
-        lambda given_output: (
-            calls.append(("verify", given_output, None)) or {"output": given_output}
+        lambda given_output, given_source: (
+            calls.append(("verify", given_output, given_source)) or {"output": given_output}
         ),
     )
 
@@ -104,9 +104,21 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
         == 0
     )
     _payload(capsys)
-    assert main(["data", "verify", "era5-global-2025", str(output)]) == 0
+    assert (
+        main(
+            [
+                "data",
+                "verify",
+                "era5-global-2025",
+                str(output),
+                "--source",
+                str(source),
+            ]
+        )
+        == 0
+    )
     _payload(capsys)
-    assert calls == [("build", output, source), ("verify", output, None)]
+    assert calls == [("build", output, source), ("verify", output, source)]
 
 
 def test_failed_operation_has_no_detached_record(tmp_path: Path, capsys) -> None:
@@ -140,14 +152,15 @@ def test_target_execution_check_always_cleans_workspace(
     )
     work_root = tmp_path / "work"
     monkeypatch.setattr(
-        "heatstressbench.app.cli.resolve_image_identity", lambda image: "sha256:" + "a" * 64
+        "heatstressbench.app.commands.targets.resolve_image_identity",
+        lambda image: "sha256:" + "a" * 64,
     )
     monkeypatch.setattr(
-        "heatstressbench.app.cli.run_process",
+        "heatstressbench.app.commands.targets.run_process",
         lambda command, timeout, name: Measurement(1, returncode, False),
     )
     monkeypatch.setattr(
-        "heatstressbench.app.cli.validate_wbgt_performance_output",
+        "heatstressbench.app.commands.targets.validate_wbgt_performance_output",
         lambda *args: {"statuses": {"ok": 1}},
     )
 
@@ -167,3 +180,24 @@ def test_target_execution_check_always_cleans_workspace(
     captured = capsys.readouterr()
     assert captured.out if expected_exit == 0 else captured.err
     assert not work_root.exists() or not any(work_root.iterdir())
+
+
+def test_verify_workers_are_invocation_scoped(tmp_path: Path, capsys, monkeypatch) -> None:
+    calls: list[tuple[Path, int | None]] = []
+
+    def verify_run(
+        root: Path, *, dataset_source: Path | None = None, workers: int | None = None
+    ) -> dict[str, object]:
+        del dataset_source
+        calls.append((root, workers))
+        return {"manifest": {}, "persisted": True, "run": str(root), "status": "succeeded"}
+
+    monkeypatch.setattr("heatstressbench.app.commands.runs.verify_run", verify_run)
+    run = tmp_path / "run"
+
+    assert main(["verify", str(run), "--workers", "3", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["persisted"] is True
+    assert calls == [(run, 3)]
+
+    with pytest.raises(SystemExit):
+        parser().parse_args(["verify", str(run), "--workers", "0"])

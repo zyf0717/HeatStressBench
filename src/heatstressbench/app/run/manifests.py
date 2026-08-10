@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from heatstressbench.app.run.common import now
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
+from heatstressbench.app.provenance import validate_source_identity
+from heatstressbench.app.run.common import now, valid_reproduction
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     atomic_write,
@@ -15,6 +17,41 @@ from heatstressbench.framework.records import (
 
 RUN_MANIFEST_FILENAME = "run-manifest.json"
 BUNDLE_MANIFEST_FILENAME = "bundle-manifest.json"
+RUN_MANIFEST_VERSION = RUN_CONTRACT_VERSION
+_RUN_FIELDS = {
+    "analysis",
+    "created_at_utc",
+    "dataset",
+    "execution",
+    "heatstressbench",
+    "id",
+    "input",
+    "manifest_type",
+    "manifest_version",
+    "metric",
+    "mode",
+    "reproduction",
+    "scheduler",
+    "targets",
+}
+
+
+def _valid_scheduler(value: object, mode: object) -> bool:
+    if not isinstance(value, dict) or set(value) != {
+        "maximum_materializers",
+        "maximum_workers",
+        "mode",
+        "timings",
+    }:
+        return False
+    limits = (value.get("maximum_materializers"), value.get("maximum_workers"))
+    if any(not isinstance(item, int) or isinstance(item, bool) or item < 1 for item in limits):
+        return False
+    expected = {
+        "comparison": ("shard-affine", "operational-only"),
+        "performance": ("cyclic-target-order", "measured-container-runtime"),
+    }.get(mode)
+    return expected is not None and (value.get("mode"), value.get("timings")) == expected
 
 
 def load_run_manifest(root: Path) -> dict[str, object]:
@@ -23,8 +60,40 @@ def load_run_manifest(root: Path) -> dict[str, object]:
         value = read_object(path)
     except (OSError, ValueError) as error:
         raise RunError(f"run manifest is invalid: {path}") from error
-    if canonical_json(value) != path.read_bytes() or value.get("manifest_type") != "run":
+    if (
+        canonical_json(value) != path.read_bytes()
+        or set(value) != _RUN_FIELDS
+        or value.get("manifest_type") != "run"
+        or not compatible_run_contract(value.get("manifest_version"))
+        or not valid_reproduction(value.get("reproduction"))
+        or not validate_source_identity(value.get("heatstressbench"))
+        or not isinstance(value.get("id"), str)
+        or not str(value["id"]).startswith("run-")
+        or not isinstance(value.get("created_at_utc"), str)
+        or not _valid_scheduler(value.get("scheduler"), value.get("mode"))
+    ):
         raise RunError(f"run manifest is invalid: {path}")
+    return value
+
+
+def load_bundle_manifest(root: Path) -> dict[str, object]:
+    """Load terminal metadata without re-inventorying large artifacts."""
+
+    root = root.resolve()
+    path = root / BUNDLE_MANIFEST_FILENAME
+    try:
+        value = read_object(path)
+    except (OSError, ValueError) as error:
+        raise RunError(f"bundle manifest is invalid: {path}") from error
+    run = load_run_manifest(root)
+    if (
+        canonical_json(value) != path.read_bytes()
+        or value.get("manifest_type") != "bundle"
+        or value.get("verification") != "succeeded"
+        or value.get("run_id") != run.get("id")
+        or value.get("run_manifest_sha256") != sha256_file(root / RUN_MANIFEST_FILENAME)
+    ):
+        raise RunError(f"bundle manifest is invalid: {path}")
     return value
 
 

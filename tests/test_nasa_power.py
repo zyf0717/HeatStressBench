@@ -15,12 +15,12 @@ from heatstressbench.app.data.nasa_power import (
     EXPECTED_REQUESTS,
     EXPECTED_ROWS,
     PARAMETERS,
-    _normalized_radiation_partition,
     acquire_nasa_power,
     build_nasa_power_bundle,
     requests,
     verify_nasa_power_bundle,
 )
+from heatstressbench.app.data.nasa_power.source import _normalized_radiation_partition
 from heatstressbench.errors import VerificationError
 
 

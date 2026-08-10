@@ -37,7 +37,7 @@ class BuildInputs:
 @dataclass(frozen=True, slots=True)
 class DataProvider:
     build: Callable[[Path, BuildInputs], object]
-    verify: Callable[[Path, Path], object]
+    verify: Callable[[Path, Path, Path | None], object]
     acquire: Callable[[Path, Path], object] | None = None
     prepare: Callable[[Path, BuildInputs, date | None, date | None], object | None] | None = None
 
@@ -57,7 +57,7 @@ def _generated(output: Path, inputs: BuildInputs) -> object:
     return generate_bundle(output) if inputs.rows is None else generate_bundle(output, inputs.rows)
 
 
-def _verify_generated(bundle: Path, preset: Path) -> object:
+def _verify_generated(bundle: Path, preset: Path, source: Path | None = None) -> object:
     if read_object(preset).get("id") == "decomposition-sweep":
         return verify_decomposition_bundle(bundle)
     return verify_bundle(bundle)
@@ -102,21 +102,25 @@ def _acquire_era5(preset: Path, output: Path) -> object:
     return acquire_era5(preset, output)
 
 
-def _verify_era5(bundle: Path, preset: Path) -> object:
+def _verify_era5(bundle: Path, preset: Path, source: Path | None = None) -> object:
     if read_object(preset).get("id") == "era5-global-2025":
         from heatstressbench.app.data.era5.monthly import verify_monthly_era5_bundle
 
-        return verify_monthly_era5_bundle(bundle)
+        if source is None:
+            raise RecordError("global ERA5 descriptor verification requires --source")
+        return verify_monthly_era5_bundle(bundle, source)
     return verify_era5_bundle(bundle)
 
 
 PROVIDERS: Mapping[str, DataProvider] = {
-    "csv": DataProvider(_local, lambda bundle, _preset: verify_dataset_bundle(bundle)),
+    "csv": DataProvider(
+        _local, lambda bundle, _preset, _source=None: verify_dataset_bundle(bundle)
+    ),
     "era5": DataProvider(_era5, _verify_era5, _acquire_era5, _prepare_era5),
     "generated": DataProvider(_generated, _verify_generated),
     "nasa-power": DataProvider(
         _nasa,
-        lambda bundle, _preset: verify_nasa_power_bundle(bundle),
+        lambda bundle, _preset, _source=None: verify_nasa_power_bundle(bundle),
         lambda _profile, output: acquire_nasa_power(output),
     ),
 }

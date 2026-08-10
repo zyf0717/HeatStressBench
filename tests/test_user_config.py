@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import manifests
 from heatstressbench.app.cli import main
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.datasets.canonical import FIELDS
@@ -53,9 +54,18 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
         for value in (
             resolved.scheduler.workers,
             resolved.scheduler.materializers,
-            resolved.scheduler.verification_workers,
         )
     )
+
+
+def test_contract_minor_compatibility_is_backward_only(monkeypatch) -> None:
+    monkeypatch.setattr(manifests, "RUN_CONTRACT_VERSION", "3.1")
+
+    assert manifests.compatible_run_contract("3.0")
+    assert manifests.compatible_run_contract("3.1")
+    assert not manifests.compatible_run_contract("3.2")
+    assert not manifests.compatible_run_contract("4.0")
+    assert not manifests.compatible_run_contract(3.0)
 
 
 def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkeypatch) -> None:
@@ -66,7 +76,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == 1
+    assert result["schema_version"] == "3.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -102,7 +112,7 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
 
 
 def test_yaml_syntax_diagnostic_has_line_and_column(tmp_path: Path, capsys) -> None:
-    path = _write_config(tmp_path / "run.yaml", "schema_version: 1\nrun:\n  workers: [\n")
+    path = _write_config(tmp_path / "run.yaml", 'schema_version: "3.0"\nrun:\n  workers: [\n')
     assert main(["validate", str(path), "--json"]) == 2
     result = json.loads(capsys.readouterr().out)
     diagnostic = result["diagnostics"][0]
@@ -120,18 +130,29 @@ def test_unknown_field_has_source_location_and_suggestion(tmp_path: Path) -> Non
     assert diagnostic.hint == "Did you mean `workers`?"
 
 
+def test_removed_verification_workers_field_is_rejected(tmp_path: Path) -> None:
+    content = template_yaml().replace(
+        "  materializers: auto", "  materializers: auto\n  verification_workers: 8"
+    )
+
+    diagnostic = _diagnostics(_write_config(tmp_path / "run.yaml", content))[0]
+
+    assert diagnostic.code == "CONFIG_UNKNOWN_FIELD"
+    assert diagnostic.field == "run.verification_workers"
+
+
 def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
-    path = _write_config(tmp_path / "run.yaml", "schema_version: 1\nschema_version: 1\n")
+    path = _write_config(tmp_path / "run.yaml", 'schema_version: "3.0"\nschema_version: "3.0"\n')
     with pytest.raises(DiagnosticError) as caught:
         load_yaml(path)
     assert caught.value.diagnostics[0].code == "CONFIG_SCHEMA"
     assert caught.value.diagnostics[0].line == 2
 
 
-@pytest.mark.parametrize("version", [0, 2, True])
+@pytest.mark.parametrize("version", ["2.0", "3.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        "schema_version: 1", f"schema_version: {str(version).lower()}"
+        'schema_version: "3.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(
@@ -228,9 +249,11 @@ def test_era5_credentials_are_checked_before_acquisition(tmp_path: Path, monkeyp
     path = _write_config(tmp_path / "run.yaml", content)
     monkeypatch.delenv("ECMWF_DATASTORES_KEY", raising=False)
     monkeypatch.setenv("ECMWF_DATASTORES_RC_FILE", str(tmp_path / "missing-credentials"))
-    monkeypatch.setattr("heatstressbench.app.config.resolve._missing_modules", lambda modules: [])
     monkeypatch.setattr(
-        "heatstressbench.app.config.resolve.subprocess.run",
+        "heatstressbench.app.config.validation._missing_modules", lambda modules: []
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.config.validation.subprocess.run",
         lambda *args, **kwargs: type(
             "Result", (), {"returncode": 0, "stdout": "linux\n", "stderr": ""}
         )(),

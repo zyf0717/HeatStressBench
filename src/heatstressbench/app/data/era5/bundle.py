@@ -13,7 +13,8 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from pathlib import Path
 
 from heatstressbench.app.data.bundle import DatasetBundle, verify_dataset_bundle
-from heatstressbench.app.data.era5 import (
+from heatstressbench.app.data.era5.acquisition import _load_canonical_record, verify_acquisition
+from heatstressbench.app.data.era5.core import (
     DATA_HEADER,
     DATASET_ID,
     GRID_HEADER,
@@ -41,9 +42,7 @@ from heatstressbench.app.data.era5 import (
     derived_relative_humidity,
     load_source_profile,
     normalize_radiation,
-    verify_acquisition,
 )
-from heatstressbench.app.data.era5.acquisition import _load_canonical_record
 from heatstressbench.errors import BundleError, VerificationError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_file, sha256_hex
 

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from heatstressbench.app.data.era5 import derived_relative_humidity, normalize_radiation
-from heatstressbench.app.data.nasa_power import _normalized_radiation_partition
+from heatstressbench.app.data.nasa_power.source import _normalized_radiation_partition
 
 
 def test_nasa_power_radiation_normalization_regression() -> None:

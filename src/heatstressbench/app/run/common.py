@@ -12,11 +12,32 @@ from heatstressbench.errors import RunError
 from heatstressbench.framework.records import atomic_write, canonical_json
 
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
+
+
+def valid_reproduction(value: object) -> bool:
+    """Return whether a run makes only the supported component-level claims."""
+
+    return (
+        isinstance(value, dict)
+        and set(value) == {"dataset", "format_version", "runtime_images", "upstream_sources"}
+        and value.get("format_version") == 1
+        and value.get("dataset")
+        in {"bundled", "external-content-addressed", "external-source-required"}
+        and value.get("runtime_images") == "external-content-addressed"
+        and value.get("upstream_sources") == "external-identified"
+    )
+
+
 PLATFORM_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def require_audit_workers(value: int | None) -> None:
+    if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 1):
+        raise RunError("verification workers must be positive")
 
 
 def valid_platform(value: object) -> bool:
