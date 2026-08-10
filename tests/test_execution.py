@@ -32,7 +32,7 @@ def test_remove_tree_handles_read_only_files(tmp_path: Path) -> None:
 
 def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     workload = tmp_path / "workload.csv"
-    configuration = tmp_path / "run.json"
+    configuration = tmp_path / "configuration.json"
     output = tmp_path / "output"
     output.mkdir()
     command = container_command(

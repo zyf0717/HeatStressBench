@@ -10,7 +10,7 @@ from heatstressbench.app.analysis.pairwise import (
     default_analysis_output,
     write_pairwise_analysis,
 )
-from heatstressbench.app.run.manifests import load_run_manifest, write_bundle_manifest
+from heatstressbench.app.run.manifests import load_run, write_bundle_manifest
 from heatstressbench.app.run.state import read as read_state
 from heatstressbench.app.run.state import set_phase
 from heatstressbench.app.targets.contribution import write_candidates
@@ -18,7 +18,9 @@ from heatstressbench.framework.records import atomic_write, read_object
 
 
 def finalize(root: Path, *, pairwise: bool) -> dict[str, object]:
-    manifest = load_run_manifest(root)
+    loaded = load_run(root, require_execution_succeeded=True, require_verification_succeeded=True)
+    root = loaded.root
+    manifest = loaded.manifest
     provenance.require_execution_source(
         manifest.get("heatstressbench"),
         root=root,
@@ -49,7 +51,7 @@ def finalize(root: Path, *, pairwise: bool) -> dict[str, object]:
     return {
         "bundle": bundle,
         "contributions": contributions,
-        "manifest": load_run_manifest(root),
+        "manifest": load_run(root).manifest,
         "run": str(root.resolve()),
         "state": state,
     }

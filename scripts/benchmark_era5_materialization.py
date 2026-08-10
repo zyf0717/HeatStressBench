@@ -299,7 +299,7 @@ def parser() -> argparse.ArgumentParser:
         dest="maximum_rows_per_shard",
         type=int,
         default=DEFAULT_MAXIMUM_ROWS,
-        help=f"Shard bound used to reproduce the campaign plan (default: {DEFAULT_MAXIMUM_ROWS})",
+        help=f"Shard bound used to reproduce the run plan (default: {DEFAULT_MAXIMUM_ROWS})",
     )
     result.add_argument("--shard-id", help="Exact planned shard ID (default: first shard)")
     result.add_argument("--repetitions", type=int, default=1)

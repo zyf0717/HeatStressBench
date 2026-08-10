@@ -28,7 +28,7 @@ from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.run.engine import validation as run_validation
-from heatstressbench.app.run.manifests import load_run_manifest
+from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.run.service import execute_config, execute_manifest, resume_run
 from heatstressbench.app.run.timeout import timeout_for_rows
 from heatstressbench.app.targets.service import check as check_target
@@ -578,7 +578,7 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     manifest_path.write_bytes(canonical_json(manifest))
 
     operations = (
-        lambda: load_run_manifest(output),
+        lambda: load_run(output),
         lambda: run_service.status(output),
         lambda: resume_run(output),
         lambda: run_service.verify_run(output),
@@ -599,6 +599,34 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     manifest_path.write_bytes(canonical_json(manifest))
     with pytest.raises(RunError, match="run manifest is invalid"):
         run_service.status(output)
+
+
+def test_shared_run_loader_cross_validates_state_and_rejects_symlink_root(
+    tmp_path: Path, monkeypatch, symlink_or_skip
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    root = tmp_path / "run"
+    runs.start(prepare_dataset(dataset), root, _images(), cycles=1, timeout=5)
+
+    loaded = load_run(root)
+    assert loaded.root == root.resolve()
+    assert loaded.state["run_id"] == loaded.manifest["id"]
+
+    state_path = root / "state.json"
+    state_bytes = state_path.read_bytes()
+    state = read_object(state_path)
+    state["run_id"] = "run-different"
+    state_path.write_bytes(canonical_json(state))
+    with pytest.raises(RunError, match="identities differ"):
+        load_run(root)
+    state_path.write_bytes(state_bytes)
+
+    link = tmp_path / "linked-run"
+    symlink_or_skip(link, root)
+    with pytest.raises(RunError, match="unsafe"):
+        load_run(link)
 
 
 def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, monkeypatch) -> None:
@@ -622,7 +650,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     root = Path(result["run"])
     assert root.parent == tmp_path / "result"
     assert root.name.startswith("wbgt-comparison-")
-    manifest = load_run_manifest(root)
+    manifest = load_run(root).manifest
     state = read_object(root / "state.json")
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
@@ -653,7 +681,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
 
     rerun = execute_manifest(root / "run-manifest.json")
     rerun_root = Path(rerun["run"])
-    rerun_manifest = load_run_manifest(rerun_root)
+    rerun_manifest = load_run(rerun_root).manifest
     assert (rerun_root / "input.yaml").read_bytes() == original
     assert rerun_manifest["execution"] == manifest["execution"]
     assert rerun_manifest["scheduler"] == manifest["scheduler"]

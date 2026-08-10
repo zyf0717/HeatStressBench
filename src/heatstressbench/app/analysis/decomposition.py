@@ -110,6 +110,63 @@ def _validate_result_frames(
     return aligned, sorted(cycles)
 
 
+def analyze_scenario_pairs(
+    result_frames: Mapping[str, Any],
+    design_cases: Any,
+) -> Any:
+    """Aggregate pairwise WBGT agreement by decomposition anchor scenario."""
+
+    np, pd = _dependencies()
+    frames, cycles = _validate_result_frames(result_frames, pd, "wbgt")
+    if not {"anchor_id", "row_id"}.issubset(design_cases.columns):
+        raise RunError("decomposition design-case scenario metadata is malformed")
+    memberships = design_cases[["anchor_id", "row_id"]].astype(str).drop_duplicates()
+    if memberships.empty or any(not value for value in memberships["anchor_id"]):
+        raise RunError("decomposition scenario membership is malformed")
+    targets = list(frames)
+    rows: list[dict[str, object]] = []
+    for scenario in memberships["anchor_id"].drop_duplicates():
+        row_ids = memberships.loc[memberships["anchor_id"].eq(scenario), "row_id"].tolist()
+        identities = [(cycle, row_id) for cycle in cycles for row_id in row_ids]
+        for target in targets:
+            if any(identity not in frames[target] for identity in identities):
+                raise RunError("decomposition scenario and result coverage differ")
+        for left, right in combinations(targets, 2):
+            differences = []
+            for identity in identities:
+                left_status, left_value = frames[left][identity]
+                right_status, right_value = frames[right][identity]
+                if left_status == right_status == "ok":
+                    assert left_value is not None and right_value is not None
+                    differences.append(left_value - right_value)
+            values = np.asarray(differences, dtype=float)
+            if values.size:
+                absolute = np.abs(values)
+                mean = float(values.mean())
+                mae = float(absolute.mean())
+                rmse = float(np.sqrt(np.mean(values * values)))
+                within = float(100.0 * np.mean(absolute <= 1.0))
+                maximum = float(absolute.max())
+            else:
+                mean = mae = rmse = within = maximum = float("nan")
+            rows.append(
+                {
+                    "scenario": scenario,
+                    "rows_per_cycle": len(row_ids),
+                    "cycles": len(cycles),
+                    "target_a": left,
+                    "target_b": right,
+                    "mutually_ok_rows": int(values.size),
+                    "mean_delta_a_minus_b_c": mean,
+                    "mean_absolute_delta_c": mae,
+                    "rmse_c": rmse,
+                    "within_1_0_c_percentage": within,
+                    "maximum_absolute_delta_c": maximum,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def analyze_metric_contrasts(
     result_frames: Mapping[str, Any],
     design_cases: Any,
@@ -402,6 +459,7 @@ def _decomposition_frames(
     )
     frames.update(
         {
+            "scenario_pairwise_summary": analyze_scenario_pairs(metric_frames, cases),
             "factor_main_effects": analysis.main_effects.drop(columns=["metric"]),
             "factor_interactions": analysis.interactions.drop(columns=["metric"]),
             "factor_status_effects": analysis.status_effects.drop(

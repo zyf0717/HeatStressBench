@@ -55,17 +55,24 @@ def test_legacy_orchestration_architecture_is_absent() -> None:
         ROOT / "src/heatstressbench/app/resources/runs",
         ROOT / "src/heatstressbench/app/resources/configurations",
         ROOT / "src/heatstressbench/app/resources/wbgt",
+        ROOT / "scripts/scenario_pairwise_report.py",
+        ROOT / "scripts/component_decomposition_report.py",
     )
     assert not any(path.exists() for path in removed)
     assert "runs" not in index()
 
 
 def test_run_architecture_has_one_state_system_and_no_legacy_vocabulary() -> None:
-    source = ROOT / "src/heatstressbench"
-    python = [path for path in source.rglob("*.py") if "__pycache__" not in path.parts]
+    python = [
+        path
+        for root in (ROOT / "src/heatstressbench", ROOT / "scripts")
+        for path in root.rglob("*.py")
+        if "__pycache__" not in path.parts
+    ]
     combined = "\n".join(path.read_text(encoding="utf-8").casefold() for path in python)
     assert ("cam" + "paign") not in combined
     assert ("work" + "flow") not in combined
+    assert '"run.' + 'json"' not in combined
     assert "performance-progress.json" not in combined
     assert sum("STATE_FILENAME =" in path.read_text(encoding="utf-8") for path in python) == 1
 

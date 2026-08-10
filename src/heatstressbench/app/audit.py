@@ -7,7 +7,7 @@ from pathlib import Path
 
 from heatstressbench.app.provenance import resolve_source_identity
 from heatstressbench.app.run.common import audit_source
-from heatstressbench.app.run.manifests import load_run_manifest
+from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.errors import HeatStressBenchError
 from heatstressbench.framework.execution import inspect_image
@@ -29,8 +29,9 @@ def audit_run(
 ) -> dict[str, object]:
     """Compare reproducibility metadata without making it executable policy."""
 
-    root = root.resolve()
-    manifest = load_run_manifest(root)
+    loaded = load_run(root)
+    root = loaded.root
+    manifest = loaded.manifest
     findings = audit_source(manifest, source_resolver)
     targets = manifest.get("targets")
     if isinstance(targets, dict):

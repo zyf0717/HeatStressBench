@@ -13,8 +13,7 @@ from heatstressbench.app.run.engine.planning import (
     selected_dates,
     state_key,
 )
-from heatstressbench.app.run.manifests import load_run_manifest as read_run_manifest
-from heatstressbench.app.run.state import read as read_run_state
+from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.run.state import unit
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import ExecutionError, RunError
@@ -22,8 +21,9 @@ from heatstressbench.framework.execution import inspect_image
 
 
 def load_manifest(root: Path, *, terminal: bool) -> dict[str, object]:
-    run = read_run_manifest(root)
-    state = read_run_state(root)
+    loaded = load_run(root)
+    run = loaded.manifest
+    state = loaded.state
     execution_state = state.get("execution")
     if not isinstance(execution_state, dict):
         raise RunError("run execution state differs")

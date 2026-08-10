@@ -5,6 +5,7 @@ import pytest
 from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
     analyze_metric_contrasts,
+    analyze_scenario_pairs,
 )
 from heatstressbench.app.wbgt.decomposition.components import PRECOMPONENT_METRICS
 from heatstressbench.app.wbgt.decomposition.mechanisms import (
@@ -14,6 +15,48 @@ from heatstressbench.app.wbgt.decomposition.mechanisms import (
 from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
+
+
+def test_scenario_pairwise_summary_preserves_membership_cycles_and_statuses() -> None:
+    def frame(target: str):
+        values = {
+            "target-a": [3.0, 5.0, 7.0, 9.0],
+            "target-b": [1.0, 2.0, 4.0, None],
+        }[target]
+        return pd.DataFrame(
+            {
+                "cycle_ordinal": [1, 1, 2, 2],
+                "row_id": ["shared", "only-a", "shared", "only-a"],
+                "status": [
+                    "ok",
+                    "ok",
+                    "ok",
+                    "target-error" if target == "target-b" else "ok",
+                ],
+                "value": values,
+            }
+        )
+
+    cases = pd.DataFrame(
+        {
+            "anchor_id": ["scenario-a", "scenario-a", "scenario-b"],
+            "row_id": ["shared", "only-a", "shared"],
+        }
+    )
+    summary = analyze_scenario_pairs(
+        {"target-a": frame("target-a"), "target-b": frame("target-b")}, cases
+    )
+
+    assert list(summary["scenario"]) == ["scenario-a", "scenario-b"]
+    first, second = summary.iloc[0], summary.iloc[1]
+    assert (first["rows_per_cycle"], first["cycles"], first["mutually_ok_rows"]) == (2, 2, 3)
+    assert first["mean_delta_a_minus_b_c"] == pytest.approx(8 / 3)
+    assert (second["rows_per_cycle"], second["cycles"], second["mutually_ok_rows"]) == (
+        1,
+        2,
+        2,
+    )
+    assert second["mean_delta_a_minus_b_c"] == pytest.approx(2.5)
 
 
 def _cases():

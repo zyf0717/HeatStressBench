@@ -238,18 +238,18 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
             for artifact in artifacts:
                 if isinstance(artifact, dict) and artifact.get("path"):
                     dataset_input_hashes[str(artifact["path"])] = artifact.get("sha256")
-    run_record = analysis.run / "run.json"
+    run_manifest = analysis.run / "run-manifest.json"
     return {
         "run_id": analysis.run_record.get("id"),
         "run_path": str(analysis.run),
-        "run_sha256": (sha256_file(run_record) if run_record.is_file() else None),
+        "run_manifest_sha256": sha256_file(run_manifest),
         "component_probe_sha256": analysis.component_probe_sha256,
         "dataset_input_sha256": dataset_input_hashes,
         "component_composition_tolerance_c": "0.001",
         "component_probe_tolerance_c": "0.001",
         "design_schema_id": dataset.get("schema_id") if isinstance(dataset, dict) else None,
-        "analysis_schema_id": "hsb-wbgt-decomposition-analysis-v2",
-        "format_version": 2,
+        "analysis_schema_id": "hsb-wbgt-decomposition-analysis-v3",
+        "format_version": 3,
         "interaction_registry_revision": "decomposition-sweep-v2",
         "output_sha256": output_hashes,
         "target_images": target_images,

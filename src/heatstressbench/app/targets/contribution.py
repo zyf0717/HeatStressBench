@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 import yaml
 
-from heatstressbench.app.run.manifests import load_run_manifest
+from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.targets.versions import resolve_version
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import (
@@ -24,7 +24,9 @@ _REPOSITORY = "https://github.com/zyf0717/HeatStressBench"
 def write_candidates(root: Path) -> list[dict[str, str]]:
     """Write complete proposed catalogues without touching packaged resources."""
 
-    manifest = load_run_manifest(root)
+    loaded = load_run(root, require_verification_succeeded=True)
+    root = loaded.root
+    manifest = loaded.manifest
     targets = manifest.get("targets")
     dataset = manifest.get("dataset")
     if not isinstance(targets, dict) or not isinstance(dataset, dict):

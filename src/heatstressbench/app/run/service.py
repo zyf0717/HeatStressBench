@@ -17,8 +17,7 @@ from heatstressbench.app.run import engine, lifecycle, resolution
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.common import now, require_audit_workers, valid_image
 from heatstressbench.app.run.engine.recovery import restore_dataset
-from heatstressbench.app.run.manifests import load_bundle_manifest, load_run_manifest
-from heatstressbench.app.run.state import read as read_state
+from heatstressbench.app.run.manifests import load_bundle_manifest, load_run
 from heatstressbench.app.run.state import set_phase
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import remove_tree
@@ -92,9 +91,12 @@ def execute_manifest(
 ) -> dict[str, object]:
     """Execute an exact rerun from immutable resolved identities."""
 
-    path = path.expanduser().resolve()
-    source_root = path.parent
-    manifest = load_run_manifest(source_root)
+    path = path.expanduser().absolute()
+    loaded = load_run(path.parent)
+    source_root = loaded.root
+    if path != source_root / "run-manifest.json":
+        raise RunError(f"run manifest is invalid: {path}")
+    manifest = loaded.manifest
     provenance.require_execution_source(
         manifest.get("heatstressbench"),
         root=source_root,
@@ -216,8 +218,10 @@ def resume_run(
     *,
     dataset_source: Path | None = None,
 ) -> dict[str, object]:
-    manifest = load_run_manifest(root)
-    existing_state = read_state(root)
+    loaded = load_run(root)
+    root = loaded.root
+    manifest = loaded.manifest
+    existing_state = loaded.state
     if (root / "bundle-manifest.json").exists() and existing_state.get("phase") == "succeeded":
         return {
             "already_completed": True,
@@ -253,8 +257,10 @@ def resume_run(
 
 
 def status(root: Path) -> dict[str, object]:
-    manifest = load_run_manifest(root)
-    state = read_state(root)
+    loaded = load_run(root)
+    root = loaded.root
+    manifest = loaded.manifest
+    state = loaded.state
     units = state["units"]
     assert isinstance(units, dict)
     counts = {
@@ -291,8 +297,9 @@ def verify_run(
     """Force complete result verification and persist evidence when source-pinned."""
 
     require_audit_workers(workers)
-    root = root.expanduser().resolve()
-    manifest = load_run_manifest(root)
+    loaded = load_run(root)
+    root = loaded.root
+    manifest = loaded.manifest
     try:
         provenance.require_execution_source(
             manifest.get("heatstressbench"),
@@ -321,8 +328,9 @@ def verify_run(
 def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
     """Add or retry pairwise analysis without executing targets."""
 
-    root = root.expanduser().resolve()
-    manifest = load_run_manifest(root)
+    loaded = load_run(root, require_verification_succeeded=True)
+    root = loaded.root
+    manifest = loaded.manifest
     provenance.require_execution_source(
         manifest.get("heatstressbench"),
         root=root,
@@ -330,10 +338,6 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
     )
     if manifest.get("mode") != "comparison":
         raise RunError("pairwise analysis requires a comparison run")
-    state = read_state(root)
-    verification = state.get("verification")
-    if not isinstance(verification, dict) or verification.get("status") != "succeeded":
-        raise RunError("pairwise analysis requires successfully verified results")
     destination = default_analysis_output(root)
     extension_path = root / "analysis" / "manifest.json"
     if extension_path.exists() and not overwrite:

@@ -18,6 +18,7 @@ from heatstressbench.app.wbgt.decomposition.reporting import (
     write_decomposition_analysis,
 )
 from heatstressbench.errors import RunError
+from heatstressbench.framework.records import canonical_json, sha256_file
 
 pd = pytest.importorskip("pandas")
 
@@ -127,6 +128,7 @@ def _analysis(tmp_path: Path) -> DecompositionAnalysis:
         "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "targets": {"a": {"image": {"reference": "target:a", "resolved_id": "sha256:a"}}},
     }
+    (run / "run-manifest.json").write_bytes(canonical_json(record))
     return DecompositionAnalysis(run, record, validation, contributions, mechanisms)
 
 
@@ -152,8 +154,10 @@ def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path
     }
     manifest = json.loads((output / "analysis-manifest.json").read_text())
     assert manifest["design_schema_id"] == "hsb-wbgt-decomposition-sweep-v2"
-    assert manifest["analysis_schema_id"] == "hsb-wbgt-decomposition-analysis-v2"
-    assert manifest["format_version"] == 2
+    assert manifest["analysis_schema_id"] == "hsb-wbgt-decomposition-analysis-v3"
+    assert manifest["format_version"] == 3
+    assert manifest["run_manifest_sha256"] == sha256_file(analysis.run / "run-manifest.json")
+    assert "run_sha256" not in manifest
     assert "component_probe_sha256" in manifest
     assert "dataset_input_sha256" in manifest
     assert "target_input_sha256" in manifest

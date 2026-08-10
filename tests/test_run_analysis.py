@@ -12,6 +12,7 @@ from heatstressbench.app.analysis.pairwise import (
     write_pairwise_analysis,
 )
 from heatstressbench.app.cli import main
+from heatstressbench.app.wbgt.decomposition.components import load_decomposition_run
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json
@@ -486,6 +487,13 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     )
 
     analysis = analyze_run(root)
+    run_record, run_targets, cycles = load_decomposition_run(root)
+    assert run_record["id"] == "run-decomposition-test"
+    assert run_targets == list(TARGETS)
+    assert cycles == 1
+    scenario = analysis.frames["scenario_pairwise_summary"]
+    assert set(scenario["scenario"]) == {"anchor"}
+    assert set(scenario["rows_per_cycle"]) == {4}
     main = analysis.frames["factor_main_effects"]
     row = main[
         (main.target_a == "heatstress")
@@ -508,3 +516,13 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     assert (output / "factor-status-effects.csv").is_file()
     assert (output / "factor-envelopes.csv").is_file()
     assert (output / "effective-inputs.csv").is_file()
+    assert (output / "scenario-pairwise-summary.csv").is_file()
+    assert "Pairwise comparison by decomposition scenario" in (output / "report.md").read_text()
+
+
+def test_decomposition_loader_rejects_legacy_run_record(tmp_path: Path) -> None:
+    root = tmp_path / "legacy"
+    root.mkdir()
+    (root / "run.json").write_text("{}", encoding="ascii")
+    with pytest.raises(RunError, match="run record is unavailable"):
+        load_decomposition_run(root)

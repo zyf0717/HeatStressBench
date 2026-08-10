@@ -27,6 +27,7 @@ _FRAME_FILES = {
     "pairwise_summary": "pairwise-summary.csv",
     "pairwise_status_counts": "pairwise-status-counts.csv",
     "pairwise_outliers": "pairwise-outliers.csv",
+    "scenario_pairwise_summary": "scenario-pairwise-summary.csv",
     "factor_main_effects": "factor-main-effects.csv",
     "factor_interactions": "factor-interactions.csv",
     "factor_status_effects": "factor-status-effects.csv",
@@ -98,28 +99,18 @@ def default_analysis_output(run: Path) -> Path:
     return run.resolve() / "analysis" / "pairwise"
 
 
-def _run_record(root: Path) -> dict[str, object]:
-    from heatstressbench.app.run.manifests import load_run_manifest
+def _run_record(root: Path) -> tuple[dict[str, object], dict[str, object]]:
+    from heatstressbench.app.run.manifests import load_run
 
-    if root.is_symlink() or not root.is_dir():
-        raise RunError(f"run is unavailable or unsafe: {root}")
-    run_path = root / "run-manifest.json"
-    if not _safe_path(root, run_path):
-        raise RunError("run record path is unsafe")
-    run = load_run_manifest(root)
-    try:
-        state = read_object(root / "state.json")
-        execution_state = state["execution"]
-        verification_state = state["verification"]
-    except (OSError, RecordError, KeyError, TypeError) as error:
-        raise RunError("run state is unavailable for analysis") from error
-    if (
-        not isinstance(execution_state, dict)
-        or execution_state.get("status") != "succeeded"
-        or not isinstance(verification_state, dict)
-        or verification_state.get("status") != "succeeded"
-    ):
-        raise RunError("pairwise analysis requires successfully verified results")
+    loaded = load_run(
+        root,
+        require_execution_succeeded=True,
+        require_verification_succeeded=True,
+    )
+    run = loaded.manifest
+    state = loaded.state
+    verification_state = state["verification"]
+    assert isinstance(verification_state, dict)
     run = {
         **run,
         "completed_at_utc": verification_state.get("completed_at_utc"),
@@ -140,7 +131,7 @@ def _run_record(root: Path) -> dict[str, object]:
     shards = execution.get("shard_order")
     if not isinstance(scheduler, dict) or not isinstance(shards, list) or not shards:
         raise RunError("run analysis dimensions are malformed")
-    return run
+    return run, state
 
 
 def _safe_path(root: Path, path: Path) -> bool:
@@ -293,7 +284,7 @@ def analyze_run(root: Path) -> RunAnalysis:
     np, pd, arrow = _dependencies()
     pa, pq = arrow
     root = root.absolute()
-    run = _run_record(root)
+    run, run_state = _run_record(root)
     root = root.resolve()
     execution = run["execution"]
     assert isinstance(execution, dict)
@@ -405,7 +396,6 @@ def analyze_run(root: Path) -> RunAnalysis:
         for target in targets:
             assert isinstance(record, dict)
             try:
-                run_state = read_object(root / "state.json")
                 state = run_state["units"][f"{shard_id}::{target}"]
                 attempts = state["attempts"]
             except (OSError, RecordError, KeyError) as error:

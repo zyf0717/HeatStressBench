@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
 from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
+from heatstressbench.app.run.state import read as read_state
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     atomic_write,
@@ -36,6 +38,15 @@ _RUN_FIELDS = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class LoadedRun:
+    """Validated current run directory and its two authoritative records."""
+
+    root: Path
+    manifest: dict[str, object]
+    state: dict[str, object]
+
+
 def _valid_scheduler(value: object, mode: object) -> bool:
     if not isinstance(value, dict) or set(value) != {
         "maximum_materializers",
@@ -54,7 +65,7 @@ def _valid_scheduler(value: object, mode: object) -> bool:
     return expected is not None and (value.get("mode"), value.get("timings")) == expected
 
 
-def load_run_manifest(root: Path) -> dict[str, object]:
+def _load_run_manifest(root: Path) -> dict[str, object]:
     path = root / RUN_MANIFEST_FILENAME
     try:
         value = read_object(path)
@@ -76,16 +87,50 @@ def load_run_manifest(root: Path) -> dict[str, object]:
     return value
 
 
+def load_run(
+    root: Path,
+    *,
+    require_execution_succeeded: bool = False,
+    require_verification_succeeded: bool = False,
+) -> LoadedRun:
+    """Load and cross-validate one current run directory."""
+
+    candidate = root.expanduser().absolute()
+    if candidate.is_symlink() or not candidate.is_dir():
+        raise RunError(f"run is unavailable or unsafe: {candidate}")
+    resolved = candidate.resolve(strict=True)
+    for name in (RUN_MANIFEST_FILENAME, "state.json"):
+        path = resolved / name
+        if path.is_symlink() or not path.is_file():
+            raise RunError(f"run record is unavailable or unsafe: {path}")
+    manifest = _load_run_manifest(resolved)
+    state = read_state(resolved)
+    if state.get("run_id") != manifest.get("id"):
+        raise RunError("run manifest and state identities differ")
+    execution = state.get("execution")
+    verification = state.get("verification")
+    if require_execution_succeeded and (
+        not isinstance(execution, dict) or execution.get("status") != "succeeded"
+    ):
+        raise RunError("run execution has not succeeded")
+    if require_verification_succeeded and (
+        not isinstance(verification, dict) or verification.get("status") != "succeeded"
+    ):
+        raise RunError("run verification has not succeeded")
+    return LoadedRun(resolved, manifest, state)
+
+
 def load_bundle_manifest(root: Path) -> dict[str, object]:
     """Load terminal metadata without re-inventorying large artifacts."""
 
-    root = root.resolve()
+    loaded = load_run(root)
+    root = loaded.root
     path = root / BUNDLE_MANIFEST_FILENAME
     try:
         value = read_object(path)
     except (OSError, ValueError) as error:
         raise RunError(f"bundle manifest is invalid: {path}") from error
-    run = load_run_manifest(root)
+    run = loaded.manifest
     if (
         canonical_json(value) != path.read_bytes()
         or value.get("manifest_type") != "bundle"
@@ -119,7 +164,8 @@ def write_bundle_manifest(
 ) -> dict[str, object]:
     """Idempotently inventory all durable terminal artifacts."""
 
-    root = root.resolve()
+    loaded = load_run(root)
+    root = loaded.root
     destination = root / BUNDLE_MANIFEST_FILENAME
     if destination.is_symlink() or (destination.exists() and not destination.is_file()):
         raise RunError(f"bundle manifest is unsafe: {destination}")
@@ -134,7 +180,7 @@ def write_bundle_manifest(
             raise RunError(f"bundle manifest is invalid: {destination}")
     else:
         created_at = now()
-    run_manifest = load_run_manifest(root)
+    run_manifest = loaded.manifest
     input_record = run_manifest.get("input")
     input_digest = input_record.get("sha256") if isinstance(input_record, dict) else None
     reproduction = run_manifest.get("reproduction")

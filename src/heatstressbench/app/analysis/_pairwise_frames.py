@@ -343,6 +343,19 @@ def _markdown(frames: dict[str, Any]) -> str:
             else envelopes
         )
         report += (
+            "\n## Pairwise comparison by decomposition scenario\n\n"
+            "A canonical row shared by scenarios is included once in each scenario to which "
+            "the design assigns it. Numerical metrics use only mutually `ok` rows.\n\n"
+        )
+        scenarios = frames["scenario_pairwise_summary"]
+        for scenario in scenarios["scenario"].drop_duplicates():
+            display_scenario = scenarios[scenarios["scenario"].eq(scenario)].drop(
+                columns=["scenario"]
+            )
+            report += (
+                f"### {scenario}\n\n{display_scenario.to_markdown(index=False, floatfmt='.3f')}\n\n"
+            )
+        report += (
             "\n## Decomposition contrast envelopes\n\n"
             "These are unweighted, anchor-conditional discrete contrasts, not global factor "
             "importance estimates.\n\n"

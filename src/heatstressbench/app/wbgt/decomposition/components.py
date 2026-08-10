@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.analysis.results import STATUSES, read_results
+from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.targets.registry import profile as target_profile
 from heatstressbench.errors import RunError
-from heatstressbench.framework.records import read_object
 
 COMPONENT_HEADER = (
     "cycle_ordinal",
@@ -221,20 +221,29 @@ def _dependencies() -> tuple[Any, Any]:
 def load_decomposition_run(run_path: Path) -> tuple[dict[str, Any], list[str], int]:
     """Read the immutable identity and dimensions of one decomposition run."""
 
-    try:
-        run = read_object(run_path / "run.json")
-    except Exception as error:
-        raise RunError("decomposition run record is unavailable") from error
-    if run.get("dataset", {}).get("profile") != "decomposition-sweep":
+    loaded = load_run(
+        run_path,
+        require_execution_succeeded=True,
+        require_verification_succeeded=True,
+    )
+    run = loaded.manifest
+    dataset = run.get("dataset")
+    if not isinstance(dataset, dict) or dataset.get("preset") != "decomposition-sweep":
         raise RunError("run is not a decomposition sweep")
-    if run.get("status") != "succeeded":
-        raise RunError("decomposition analysis requires a successful run")
     execution = run.get("execution", {})
     targets = execution.get("target_order")
     cycles = execution.get("cycles")
-    if not isinstance(targets, list) or not isinstance(cycles, int) or cycles < 1:
+    if (
+        not isinstance(targets, list)
+        or len(targets) < 2
+        or any(not isinstance(target, str) or not target for target in targets)
+        or len(set(targets)) != len(targets)
+        or not isinstance(cycles, int)
+        or isinstance(cycles, bool)
+        or cycles < 1
+    ):
         raise RunError("run execution dimensions are malformed")
-    return run, [str(target) for target in targets], cycles
+    return run, targets, cycles
 
 
 def _docker_path(explicit: Path | None) -> Path:
