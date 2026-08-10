@@ -113,7 +113,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images",
+        "heatstressbench.app.run.resolution.resolve_images",
         lambda config, workspace: {"heatstress": image},
     )
     monkeypatch.setattr(

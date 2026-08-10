@@ -21,6 +21,8 @@ from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_datas
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runs
+from heatstressbench.app.run import lifecycle as run_lifecycle
+from heatstressbench.app.run import resolution as run_resolution
 from heatstressbench.app.run import service as run_service
 from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.engine import execution as run_execution
@@ -59,16 +61,16 @@ def test_external_dataset_source_is_resolved_by_content_identity(
     manifest = {"reproduction": {"dataset": "external-content-addressed"}}
     cached = tmp_path / "acquired"
     cached.mkdir(parents=True)
-    monkeypatch.setattr(run_service, "DEFAULT_GLOBAL_ERA5_SOURCE", cached)
-    assert run_service._external_dataset_source(root, manifest, None) == cached
+    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", cached)
+    assert run_resolution.external_dataset_source(root, manifest, None) == cached
 
     relocated = tmp_path / "relocated"
     relocated.mkdir()
-    assert run_service._external_dataset_source(root, manifest, relocated) == relocated
+    assert run_resolution.external_dataset_source(root, manifest, relocated) == relocated
 
     cached.rmdir()
     with pytest.raises(RunError, match="--dataset-source PATH"):
-        run_service._external_dataset_source(root, manifest, None)
+        run_resolution.external_dataset_source(root, manifest, None)
 
 
 SOURCE_IDENTITY = {
@@ -512,7 +514,7 @@ def test_run_success_resume_verify_and_closed_inventory(
         "resolve_source_identity",
         lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
     )
-    monkeypatch.setattr(run_service, "_external_dataset_source", lambda *_args: None)
+    monkeypatch.setattr(run_resolution, "external_dataset_source", lambda *_args: None)
     verification = run_service.verify_run(output)
     assert verification["persisted"] is False
     assert (output / "state.json").read_bytes() == state_before_read_only_verify
@@ -609,7 +611,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images", lambda config, workspace: _images()
+        "heatstressbench.app.run.resolution.resolve_images", lambda config, workspace: _images()
     )
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
 
@@ -690,7 +692,8 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+        "heatstressbench.app.run.resolution.resolve_images",
+        lambda config, workspace: {"meteor": image},
     )
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
 
@@ -749,10 +752,11 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images", lambda config, workspace: {"meteor": image}
+        "heatstressbench.app.run.resolution.resolve_images",
+        lambda config, workspace: {"meteor": image},
     )
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
-    write_bundle = run_service.write_bundle_manifest
+    write_bundle = run_lifecycle.write_bundle_manifest
     interrupted = True
 
     def interrupt_once(root: Path, *, verification: str) -> dict[str, object]:
@@ -762,7 +766,7 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
             raise OSError("interrupted after contribution publication")
         return write_bundle(root, verification=verification)
 
-    monkeypatch.setattr(run_service, "write_bundle_manifest", interrupt_once)
+    monkeypatch.setattr(run_lifecycle, "write_bundle_manifest", interrupt_once)
 
     with pytest.raises(OSError, match="interrupted"):
         execute_config(config)
@@ -776,7 +780,7 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
 
     assert result["state"]["phase"] == "succeeded"
     assert len(result["contributions"]) == 1
-    assert run_service.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
+    assert run_lifecycle.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
 
 
 def test_unlisted_cran_image_records_downloaded_source_identity(
@@ -807,14 +811,14 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
             raise ExecutionError("not built")
         return {"reference": reference, "resolved_id": "sha256:" + "d" * 64, "platform": PLATFORM}
 
-    monkeypatch.setattr(run_service, "_r_source_identity", lambda *args: artifact)
-    monkeypatch.setattr(run_service, "inspect_image", inspect)
+    monkeypatch.setattr(run_resolution, "r_source_identity", lambda *args: artifact)
+    monkeypatch.setattr(run_resolution, "inspect_image", inspect)
     monkeypatch.setattr(
-        run_service, "prepare_target", lambda *args, **kwargs: builds.append(kwargs)
+        run_resolution, "prepare_target", lambda *args, **kwargs: builds.append(kwargs)
     )
-    monkeypatch.setattr(run_service, "_target_source", lambda *args: None)
+    monkeypatch.setattr(run_resolution, "target_source", lambda *args: None)
 
-    images = run_service._images(config, tmp_path)
+    images = run_resolution.resolve_images(config, tmp_path)
 
     checked = check_target("meteor", "0.4-6")
     adapter_build_sha256 = hashlib.sha256(canonical_json(checked["files"])).hexdigest()
@@ -854,9 +858,9 @@ def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:
         assert timeout == 30
         return io.BytesIO(content)
 
-    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(run_resolution.urllib.request, "urlopen", open_url)
 
-    result = run_service._r_source_identity("meteor", "0.4-4", ["https://cloud.r-project.org"])
+    result = run_resolution.r_source_identity("meteor", "0.4-4", ["https://cloud.r-project.org"])
 
     assert calls == [
         "https://cloud.r-project.org/src/contrib/meteor_0.4-4.tar.gz",
@@ -880,9 +884,9 @@ def test_r_source_identity_uses_r_universe_after_cran_archive(monkeypatch) -> No
         assert timeout == 30
         return io.BytesIO(content)
 
-    monkeypatch.setattr(run_service.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(run_resolution.urllib.request, "urlopen", open_url)
 
-    result = run_service._r_source_identity(
+    result = run_resolution.r_source_identity(
         "HeatStressR",
         "2.3.0",
         ["https://cloud.r-project.org", "https://zyf0717.r-universe.dev"],
@@ -906,17 +910,17 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     config_path = tmp_path / "run.yaml"
     config_path.write_text(template_yaml(), encoding="utf-8")
     config = resolve_config(load_yaml(config_path), check_environment=False)
-    monkeypatch.setattr(run_service, "_run_timestamp", lambda: "20250102-030405")
+    monkeypatch.setattr(run_resolution, "run_timestamp", lambda: "20250102-030405")
 
-    first, first_reservation = run_service._new_run_output(config)
-    second, second_reservation = run_service._new_run_output(config)
+    first, first_reservation = run_resolution.reserve_output(config)
+    second, second_reservation = run_resolution.reserve_output(config)
 
     assert first.name == "wbgt-comparison-20250102-030405"
     assert second.name == "wbgt-comparison-20250102-030405-1"
     first.mkdir()
     first_reservation.unlink()
     second_reservation.unlink()
-    third, third_reservation = run_service._new_run_output(config)
+    third, third_reservation = run_resolution.reserve_output(config)
     assert third.name == "wbgt-comparison-20250102-030405-1"
     third_reservation.unlink()
 
@@ -977,11 +981,12 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
         build=lambda *_args: pytest.fail("run preparation must use the verified handoff"),
         prepare=prepare,
     )
-    monkeypatch.setattr(run_service, "data_provider", lambda provider_id: provider)
+    monkeypatch.setattr(run_resolution, "data_provider", lambda provider_id: provider)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
-    prepared, classification, metadata = run_service._dataset(config, workspace)
+    resolved = run_resolution.resolve_dataset(config, workspace)
+    prepared, classification, metadata = resolved.prepared, resolved.availability, resolved.metadata
 
     assert prepared.root == (workspace / "dataset").resolve()
     assert classification == "external-content-addressed"
@@ -1011,9 +1016,9 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
         assert adapter is not None
         return adapter.verify_dataset(output)
 
-    monkeypatch.setattr(run_service, "DEFAULT_GLOBAL_ERA5_SOURCE", durable)
+    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", durable)
     monkeypatch.setattr(
-        run_service,
+        run_resolution,
         "data_provider",
         lambda _provider_id: SimpleNamespace(
             acquire=acquire,
@@ -1024,7 +1029,7 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
-    _, classification, _ = run_service._dataset(config, workspace)
+    classification = run_resolution.resolve_dataset(config, workspace).availability
 
     assert acquired == [durable]
     assert classification == "external-content-addressed"
@@ -1044,7 +1049,7 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
     monkeypatch.setattr(
-        "heatstressbench.app.run.service._images",
+        "heatstressbench.app.run.resolution.resolve_images",
         lambda config, workspace: {"heatstress": _images()["heatstress"]},
     )
     monkeypatch.setattr(run_execution, "run_process", _fake_process(failures))
