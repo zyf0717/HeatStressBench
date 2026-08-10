@@ -69,7 +69,9 @@ def _materialize_workloads(
     shard_records: list[dict[str, object]] = []
     for index, shard in enumerate(shards):
         temporary = output / f"shard-{index + 1:04d}"
-        materialized = adapter.materialize_target_shards(dataset, shard, temporary)
+        materialized = adapter.materialize_target_shards(
+            dataset, shard, temporary, target_order
+        )
         shard_records.append(adapter.shard_record(shard))
         for target in target_order:
             projected = materialized.targets.get(target)

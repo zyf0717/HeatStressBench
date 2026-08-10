@@ -7,8 +7,10 @@ import os
 import threading
 import time
 from pathlib import Path
+from time import perf_counter_ns
 
 from heatstressbench.app.run.common import now
+from heatstressbench.app.run.timings import record
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import atomic_write, canonical_json
 
@@ -77,7 +79,9 @@ def initialize(root: Path, run_id: str) -> dict[str, object]:
         "updated_at_utc": created,
         "verification": {"completed_at_utc": None, "failure": None, "status": "pending"},
     }
+    started = perf_counter_ns()
     atomic_write(root / STATE_FILENAME, canonical_json(value))
+    record(root, "checkpoint_write", perf_counter_ns() - started)
     return value
 
 
@@ -88,7 +92,9 @@ def update(root: Path, mutation: object) -> dict[str, object]:
         value = read(root)
         mutation(value)  # type: ignore[operator]
         value["updated_at_utc"] = now()
+        started = perf_counter_ns()
         atomic_write(root / STATE_FILENAME, canonical_json(value))
+        record(root, "checkpoint_write", perf_counter_ns() - started)
         return value
 
 

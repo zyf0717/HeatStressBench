@@ -117,8 +117,11 @@ def verify_shard(
     if not isinstance(target_order, list):
         target_order = list(TARGETS)
     try:
-        materialized = adapter.materialize_target_shards(dataset, shard, temporary / "workloads")
-        if set(materialized.targets) != set(TARGETS):
+        selected_targets = tuple(target_order)
+        materialized = adapter.materialize_target_shards(
+            dataset, shard, temporary / "workloads", selected_targets
+        )
+        if set(materialized.targets) != set(selected_targets):
             raise RunError(f"run shard materialization differs: {shard_id}")
         for target in target_order:
             key = state_key(adapter, shard, target)

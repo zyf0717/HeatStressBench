@@ -58,7 +58,7 @@ class ShardedDatasetAdapter(Protocol):
     def shard_record(self, shard: object) -> dict[str, object]: ...
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path
+        self, dataset: object, shard: object, output: Path, targets: tuple[str, ...]
     ) -> MaterializedShard: ...
 
 
@@ -196,7 +196,11 @@ class SingleShardAdapter:
         }
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path
+        self,
+        dataset: object,
+        shard: object,
+        output: Path,
+        targets: tuple[str, ...] | None = None,
     ) -> MaterializedShard:
         from heatstressbench.app.data.decomposition import project_decomposition_workload
         from heatstressbench.app.wbgt.realistic import (
@@ -210,6 +214,13 @@ class SingleShardAdapter:
         )
 
         value = self._dataset(dataset)
+        selected_targets = TARGETS if targets is None else targets
+        if (
+            not selected_targets
+            or len(selected_targets) != len(set(selected_targets))
+            or not set(selected_targets) <= set(TARGETS)
+        ):
+            raise RunError("target projection selection differs")
         source = value.bundle.artifacts.get("data")  # type: ignore[attr-defined]
         if not isinstance(source, Path) or not source.is_file():
             raise RunError("dataset has no executable data artifact")
@@ -225,13 +236,15 @@ class SingleShardAdapter:
             if value.variant == "nasa-power"
             else project_gridded_realistic_workload
         )
-        targets: dict[str, TargetShard] = {}
+        target_shards: dict[str, TargetShard] = {}
         map_paths: dict[str, Path] = {}
-        for target in TARGETS:
+        for target in selected_targets:
             workload = output / f"{target}.csv"
             row_map = maps / f"{target}.csv"
             projected = projector(source, workload, row_map, target)
-            targets[target] = TargetShard(workload, projected.row_count, projected.input_sha256)
+            target_shards[target] = TargetShard(
+                workload, projected.row_count, projected.input_sha256
+            )
             map_paths[target] = row_map
         if value.variant in {"generated", "decomposition"}:
             validate_canonical_projection_maps(map_paths)
@@ -239,7 +252,7 @@ class SingleShardAdapter:
             validate_projection_maps(map_paths)
         else:
             validate_gridded_projection_maps(map_paths)
-        identity = {target: projected.sha256 for target, projected in targets.items()}
+        identity = {target: projected.sha256 for target, projected in target_shards.items()}
         materialization_sha256 = sha256_bytes(canonical_json(identity))
         first_map = map_paths[next(iter(map_paths))]
         from heatstressbench.framework.records import sha256_file
@@ -251,7 +264,7 @@ class SingleShardAdapter:
             sha256_file(first_map),
             {},
             materialization_sha256,
-            targets,
+            target_shards,
         )
 
     def run_artifacts(self, dataset: object) -> dict[str, Path]:

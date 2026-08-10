@@ -320,6 +320,16 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "pressure_hpa": "1000.000000",
         "direct_fraction": "0.333333333",
     }
+    legacy = materialize_target_shards(
+        dataset, shards[0], tmp_path / "legacy-only", ("heatstress",)
+    )
+    modern = materialize_target_shards(
+        dataset, shards[0], tmp_path / "modern-only", ("liljegren-c",)
+    )
+    assert set(legacy.targets) == {"heatstress"}
+    assert {path.name for path in (tmp_path / "legacy-only").iterdir()} == {"legacy.csv"}
+    assert set(modern.targets) == {"liljegren-c"}
+    assert {path.name for path in (tmp_path / "modern-only").iterdir()} == {"modern.csv"}
 
 
 def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dict[str, bytes]:

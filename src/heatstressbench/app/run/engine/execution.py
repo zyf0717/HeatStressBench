@@ -38,6 +38,7 @@ from heatstressbench.app.run.evidence import (
     seal_verification_coverage,
 )
 from heatstressbench.app.run.state import set_phase, unit, write_unit
+from heatstressbench.app.run.timings import record_many
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import container_command, remove_tree, run_process
 
@@ -59,10 +60,12 @@ def initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: obj
     _PROCESS_DATASET = dataset
 
 
-def materialize_shard_in_process(root: Path, shard: object) -> PreparedShard:
+def materialize_shard_in_process(
+    root: Path, shard: object, targets: tuple[str, ...]
+) -> PreparedShard:
     if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
         raise RunError("materializer process is not initialized")
-    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard)
+    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard, targets)
 
 
 def execute_unit(
@@ -141,6 +144,7 @@ def execute_unit(
     )
     attempt["log_path"] = log_path.relative_to(root).as_posix()
     write_unit(root, key, state)
+    finalization_timings: dict[str, int] = {}
     try:
         workload.chmod(0o444)
         measurement = run_process(
@@ -183,6 +187,7 @@ def execute_unit(
             configuration_sha256=str(configuration["sha256"]),
             image_id=str(image["resolved_id"]),
             workload_sha256=projected.sha256,
+            operational_timings_ns=finalization_timings,
         )
         if target == "heatstress-jl" and (
             (result.get("diagnostics") is not None) is not execution["diagnostics"]
@@ -207,6 +212,12 @@ def execute_unit(
         remove_tree(adapter_output)
         remove_tree(converted)
         write_unit(root, key, state)
+        record_many(
+            root,
+            finalization_timings,
+            shard_id=adapter.shard_id(shard),
+            target_id=target,
+        )
 
 
 def materialize_shard(
@@ -214,14 +225,17 @@ def materialize_shard(
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
+    targets: tuple[str, ...],
 ) -> PreparedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
     temporary.chmod(0o777)
     try:
-        materialized = adapter.materialize_target_shards(dataset, shard, temporary / "workloads")
+        materialized = adapter.materialize_target_shards(
+            dataset, shard, temporary / "workloads", targets
+        )
         if (
-            set(materialized.targets) != set(TARGETS)
+            set(materialized.targets) != set(targets)
             or materialized.row_count < 1
             or materialized.row_count + materialized.rejected_rows
             != adapter.shard_record(shard).get("candidate_rows")
@@ -277,6 +291,7 @@ def execute(
     )
     if not isinstance(target_order, list) or not (root / "state.json").is_file():
         raise RunError("run execution state is incomplete")
+    selected_targets = tuple(target_order)
     all_shards = shards
     shards = tuple(
         shard
@@ -317,9 +332,13 @@ def execute(
             shard = shards[next_shard]
             next_shard += 1
             future = (
-                materializer.submit(materialize_shard_in_process, root, shard)
+                materializer.submit(
+                    materialize_shard_in_process, root, shard, selected_targets
+                )
                 if process_materialization
-                else materializer.submit(materialize_shard, root, adapter, dataset, shard)
+                else materializer.submit(
+                    materialize_shard, root, adapter, dataset, shard, selected_targets
+                )
             )
             materializing[future] = shard
 
@@ -339,6 +358,11 @@ def execute(
                     continue
                 materializing.pop(future)
                 prepared = future.result()
+                record_many(
+                    root,
+                    prepared.materialized.operational_timings_ns,
+                    shard_id=adapter.shard_id(prepared.shard),
+                )
                 execution = executor.submit(execute_prepared_shard, root, run, adapter, prepared)
                 executing[execution] = prepared
                 fill_materializers()

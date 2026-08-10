@@ -7,6 +7,7 @@ import re
 import shutil
 from collections import Counter
 from pathlib import Path
+from time import perf_counter_ns
 
 from heatstressbench.app.analysis.results import RESULT_HEADER, STATUSES
 from heatstressbench.errors import RecordError, RunError
@@ -60,6 +61,18 @@ DIAGNOSTIC_BOOLEANS = {
     "height_adjusted",
     "minimum_wind_floor_applied",
 }
+
+
+def _add_timing(timings: dict[str, int] | None, phase: str, duration_ns: int) -> None:
+    if timings is not None:
+        timings[phase] = timings.get(phase, 0) + duration_ns
+
+
+def _timed_sha256(path: Path, timings: dict[str, int] | None) -> str:
+    started = perf_counter_ns()
+    digest = sha256_file(path)
+    _add_timing(timings, "hashing_ns", perf_counter_ns() - started)
+    return digest
 
 
 def _arrow() -> tuple[object, object]:
@@ -291,15 +304,22 @@ def _parquet_writer(path: Path, schema: object, pq: object, *, dictionary: list[
 
 
 def _convert_results(
-    csv_path: Path, parquet_path: Path, workload: Path, cycles: int
+    csv_path: Path,
+    parquet_path: Path,
+    workload: Path,
+    cycles: int,
+    timings: dict[str, int] | None = None,
 ) -> tuple[int, dict[str, int]]:
     pa, pq, pc, pacsv = _arrow_csv()
     schema = _schema(pa)
+    started = perf_counter_ns()
     _require_header(csv_path, RESULT_HEADER, "adapter result")
     workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
+    _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
     counts = Counter[str]()
     offset = 0
     try:
+        started = perf_counter_ns()
         reader = pacsv.open_csv(  # type: ignore[attr-defined]
             csv_path,
             read_options=pacsv.ReadOptions(block_size=CSV_BLOCK_SIZE, use_threads=True),  # type: ignore[attr-defined]
@@ -310,9 +330,18 @@ def _convert_results(
                 strings_can_be_null=False,
             ),
         )
-        with _parquet_writer(parquet_path, schema, pq, dictionary=["status"]) as writer:
+        _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+        writer = _parquet_writer(parquet_path, schema, pq, dictionary=["status"])
+        try:
             output = _RowGroupWriter(writer, schema, pa)
-            for batch in reader:
+            batches = iter(reader)
+            while True:
+                started = perf_counter_ns()
+                try:
+                    batch = next(batches)
+                except StopIteration:
+                    _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+                    break
                 offset = _validate_identities(
                     batch,
                     workload_ids,
@@ -323,13 +352,22 @@ def _convert_results(
                     label="adapter result CSV",
                 )
                 counts.update(_validate_result_batch(batch, pa, pc))
+                _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+                started = perf_counter_ns()
                 normalized = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
                     [batch.column(name) for name in RESULT_HEADER], schema=schema
                 )
                 output.add(normalized)
+                _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
             if offset != len(workload_ids) * cycles:
                 raise RunError("adapter result CSV coverage differs")
+            started = perf_counter_ns()
             output.finish()
+            _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
+        finally:
+            started = perf_counter_ns()
+            writer.close()
+            _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
     except RunError:
         parquet_path.unlink(missing_ok=True)
         raise
@@ -339,13 +377,22 @@ def _convert_results(
     return offset, dict(sorted(counts.items()))
 
 
-def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cycles: int) -> int:
+def _convert_diagnostics(
+    csv_path: Path,
+    parquet_path: Path,
+    workload: Path,
+    cycles: int,
+    timings: dict[str, int] | None = None,
+) -> int:
     pa, pq, pc, pacsv = _arrow_csv()
     schema = _diagnostic_schema(pa)
+    started = perf_counter_ns()
     _require_header(csv_path, DIAGNOSTIC_HEADER, "adapter diagnostics")
     workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
+    _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
     offset = 0
     try:
+        started = perf_counter_ns()
         reader = pacsv.open_csv(  # type: ignore[attr-defined]
             csv_path,
             read_options=pacsv.ReadOptions(block_size=CSV_BLOCK_SIZE, use_threads=True),  # type: ignore[attr-defined]
@@ -358,11 +405,20 @@ def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cyc
                 false_values=["false"],
             ),
         )
-        with _parquet_writer(
+        _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+        writer = _parquet_writer(
             parquet_path, schema, pq, dictionary=sorted(DIAGNOSTIC_STRINGS)
-        ) as writer:
+        )
+        try:
             output = _RowGroupWriter(writer, schema, pa)
-            for batch in reader:
+            batches = iter(reader)
+            while True:
+                started = perf_counter_ns()
+                try:
+                    batch = next(batches)
+                except StopIteration:
+                    _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+                    break
                 offset = _validate_identities(
                     batch,
                     workload_ids,
@@ -390,13 +446,22 @@ def _convert_diagnostics(csv_path: Path, parquet_path: Path, workload: Path, cyc
                     )
                     if not _all_true(finite_or_null, pc):
                         raise RunError("adapter diagnostics CSV value differs")
+                _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
+                started = perf_counter_ns()
                 normalized = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
                     [batch.column(name) for name in DIAGNOSTIC_HEADER], schema=schema
                 )
                 output.add(normalized)
+                _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
             if offset != len(workload_ids) * cycles:
                 raise RunError("adapter diagnostics CSV is missing rows")
+            started = perf_counter_ns()
             output.finish()
+            _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
+        finally:
+            started = perf_counter_ns()
+            writer.close()
+            _add_timing(timings, "parquet_encoding_ns", perf_counter_ns() - started)
     except RunError:
         parquet_path.unlink(missing_ok=True)
         raise
@@ -416,6 +481,7 @@ def convert_adapter_result(
     configuration_sha256: str,
     image_id: str,
     workload_sha256: str,
+    operational_timings_ns: dict[str, int] | None = None,
 ) -> dict[str, object]:
     """Validate target CSV output and atomically create its Parquet result bundle."""
 
@@ -423,8 +489,12 @@ def convert_adapter_result(
     adapter_manifest_path = adapter_output / "result-manifest.json"
     try:
         adapter_manifest = read_object(adapter_manifest_path)
+        started = perf_counter_ns()
         _require_canonical_csv(csv_path, "adapter result")
-        csv_sha256 = sha256_file(csv_path)
+        _add_timing(
+            operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started
+        )
+        csv_sha256 = _timed_sha256(csv_path, operational_timings_ns)
     except (OSError, RecordError) as error:
         raise RunError("adapter result bundle is incomplete") from error
     if (
@@ -439,15 +509,25 @@ def convert_adapter_result(
     try:
         shutil.copyfile(adapter_manifest_path, destination / "adapter-result-manifest.json")
         rows, statuses = _convert_results(
-            csv_path, destination / "results.parquet", workload, cycles
+            csv_path,
+            destination / "results.parquet",
+            workload,
+            cycles,
+            operational_timings_ns,
         )
         if adapter_manifest.get("result_rows") != rows:
             raise RunError("adapter result manifest row count differs")
         diagnostics_record: dict[str, object] | None = None
         diagnostics_path = adapter_output / "diagnostics.csv"
         if diagnostics_path.exists():
+            started = perf_counter_ns()
             _require_canonical_csv(diagnostics_path, "adapter diagnostics")
-            diagnostics_sha256 = sha256_file(diagnostics_path)
+            _add_timing(
+                operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started
+            )
+            diagnostics_sha256 = _timed_sha256(
+                diagnostics_path, operational_timings_ns
+            )
             if (
                 adapter_manifest.get("diagnostics_sha256") != diagnostics_sha256
                 or adapter_manifest.get("diagnostics_rows") != rows
@@ -458,16 +538,21 @@ def convert_adapter_result(
                 destination / "diagnostics.parquet",
                 workload,
                 cycles,
+                operational_timings_ns,
             )
             diagnostics_record = {
                 "adapter_csv_sha256": diagnostics_sha256,
                 "path": "diagnostics.parquet",
-                "sha256": sha256_file(destination / "diagnostics.parquet"),
+                "sha256": _timed_sha256(
+                    destination / "diagnostics.parquet", operational_timings_ns
+                ),
             }
         elif "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest:
             raise RunError("adapter diagnostics artifact is unavailable")
         manifest: dict[str, object] = {
-            "adapter_manifest_sha256": sha256_file(destination / "adapter-result-manifest.json"),
+            "adapter_manifest_sha256": _timed_sha256(
+                destination / "adapter-result-manifest.json", operational_timings_ns
+            ),
             "adapter_results_sha256": csv_sha256,
             "compression": {"codec": "zstd", "level": 3},
             "configuration_sha256": configuration_sha256,
@@ -476,7 +561,9 @@ def convert_adapter_result(
             "diagnostics": diagnostics_record,
             "format_version": 2,
             "image_id": image_id,
-            "parquet_sha256": sha256_file(destination / "results.parquet"),
+            "parquet_sha256": _timed_sha256(
+                destination / "results.parquet", operational_timings_ns
+            ),
             "pyarrow_version": PYARROW_VERSION,
             "result_rows": rows,
             "row_group_size": ROW_GROUP_SIZE,

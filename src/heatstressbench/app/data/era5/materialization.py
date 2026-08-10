@@ -228,6 +228,7 @@ def _projection_invariants(
     dataset: Era5RunDataset,
     shard: Era5ExecutionShard,
     valid_times: tuple[datetime, ...],
+    projection_names: frozenset[str],
 ) -> dict[str, object]:
     """Precompute coordinate and time strings shared by every projection batch."""
 
@@ -238,21 +239,11 @@ def _projection_invariants(
         np.asarray([dataset.longitude[cell[1]] for cell in cells]), 4
     )
     latitude, _ = _format_fixed_array(np.asarray([dataset.latitude[cell[0]] for cell in cells]), 4)
-    return {
+    result: dict[str, object] = {
         "cells": cells,
-        "end": np.asarray([value.strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]),
         "latitude": latitude,
         "longitude": longitude,
-        "midpoint": np.asarray(
-            [
-                (value - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-                for value in valid_times
-            ]
-        ),
         "row_suffix": np.asarray([value.strftime("%Y%m%d%H") for value in valid_times]),
-        "start": np.asarray(
-            [(value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
-        ),
         "token": np.asarray(
             [
                 coordinate_token(dataset.latitude[cell[0]], dataset.longitude[cell[1]])
@@ -260,6 +251,25 @@ def _projection_invariants(
             ]
         ),
     }
+    if projection_names & {"legacy", "pywbgt"}:
+        result["start"] = np.asarray(
+            [
+                (value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for value in valid_times
+            ]
+        )
+    if projection_names & {"modern", "julia"}:
+        result["midpoint"] = np.asarray(
+            [
+                (value - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for value in valid_times
+            ]
+        )
+    if "pywbgt" in projection_names:
+        result["end"] = np.asarray(
+            [value.strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
+        )
+    return result
 
 
 def _formatted_projection_columns(
@@ -267,6 +277,7 @@ def _formatted_projection_columns(
     accepted_indices: object,
     invariants: dict[str, object],
     cell_slice: slice,
+    projection_names: frozenset[str],
 ) -> dict[str, object]:
     """Build exact string columns for one accepted, cell-major projection batch."""
 
@@ -281,33 +292,37 @@ def _formatted_projection_columns(
 
     columns: dict[str, object] = {
         "row_id": row_id,
-        "start": np.asarray(invariants["start"])[time_indices],
-        "midpoint": np.asarray(invariants["midpoint"])[time_indices],
-        "end": np.asarray(invariants["end"])[time_indices],
         "longitude": np.asarray(invariants["longitude"])[cell_slice][cell_indices],
         "latitude": np.asarray(invariants["latitude"])[cell_slice][cell_indices],
     }
-    for name, digits in (
+    for name in ("start", "midpoint", "end"):
+        if name in invariants:
+            columns[name] = np.asarray(invariants[name])[time_indices]
+    numeric_fields = [
         ("air", 6),
         ("dew", 6),
         ("wind", 6),
-        ("pressure", 6),
         ("ghi", 9),
-        ("direct", 9),
-    ):
+    ]
+    if projection_names - {"legacy"}:
+        numeric_fields.extend((("pressure", 6), ("direct", 9)))
+    for name, digits in numeric_fields:
         columns[name], _ = _format_fixed_array(np.asarray(transformed[name])[indices], digits)
 
+    if not projection_names - {"legacy"}:
+        return columns
     ghi_text = np.asarray(columns["ghi"])
     direct_text = np.asarray(columns["direct"])
     rounded_ghi = ghi_text.astype(np.float64)
     rounded_direct = direct_text.astype(np.float64)
-    columns["diffuse"], _ = _format_fixed_array(
-        rounded_ghi - rounded_direct,
-        9,
-        fallback=lambda index, _value: format(
-            Decimal(ghi_text[index]) - Decimal(direct_text[index]), ".9f"
-        ),
-    )
+    if projection_names & {"julia", "pywbgt"}:
+        columns["diffuse"], _ = _format_fixed_array(
+            rounded_ghi - rounded_direct,
+            9,
+            fallback=lambda index, _value: format(
+                Decimal(ghi_text[index]) - Decimal(direct_text[index]), ".9f"
+            ),
+        )
     fraction = np.full(len(indices), "0.000000000")
     positive = np.flatnonzero(rounded_ghi > 1)
     if len(positive):
@@ -328,8 +343,10 @@ def _formatted_projection_columns(
     return columns
 
 
-def _arrow_projections(columns: dict[str, object]) -> dict[str, object]:
-    """Create four projection tables from one set of shared Arrow string arrays."""
+def _arrow_projections(
+    columns: dict[str, object], projection_names: frozenset[str]
+) -> dict[str, object]:
+    """Create only the requested tables from shared Arrow string arrays."""
 
     import numpy as np
     import pyarrow as pa
@@ -339,40 +356,45 @@ def _arrow_projections(columns: dict[str, object]) -> dict[str, object]:
         for name, value in columns.items()
         if name != "direct"
     }
-    row_count = len(shared["row_id"])
-    legacy_pressure = pa.array(np.full(row_count, "1010"), type=pa.string())
-    legacy_fraction = pa.array(np.full(row_count, "0.8"), type=pa.string())
-
     def table(names: tuple[str, ...], arrays: tuple[object, ...]) -> object:
         return pa.Table.from_arrays(arrays, names=names)
 
     base_names = BASE_HEADER
-    modern_arrays = (
+    common_arrays = (
         shared["row_id"],
         shared["air"],
         shared["dew"],
         shared["wind"],
         shared["ghi"],
-        shared["midpoint"],
-        shared["longitude"],
-        shared["latitude"],
-        shared["pressure"],
-        shared["fraction"],
     )
-    return {
-        "legacy": table(
+    projections: dict[str, object] = {}
+    if "legacy" in projection_names:
+        row_count = len(shared["row_id"])
+        projections["legacy"] = table(
             base_names,
             (
-                *modern_arrays[:5],
+                *common_arrays,
                 shared["start"],
-                *modern_arrays[6:8],
-                legacy_pressure,
-                legacy_fraction,
+                shared["longitude"],
+                shared["latitude"],
+                pa.array(np.full(row_count, "1010"), type=pa.string()),
+                pa.array(np.full(row_count, "0.8"), type=pa.string()),
             ),
-        ),
-        "modern": table(base_names, modern_arrays),
-        "julia": table(JULIA_HEADER, (*modern_arrays, shared["diffuse"])),
-        "pywbgt": table(
+        )
+    modern_arrays = (
+        *common_arrays,
+        shared.get("midpoint"),
+        shared["longitude"],
+        shared["latitude"],
+        shared.get("pressure"),
+        shared.get("fraction"),
+    )
+    if "modern" in projection_names:
+        projections["modern"] = table(base_names, modern_arrays)
+    if "julia" in projection_names:
+        projections["julia"] = table(JULIA_HEADER, (*modern_arrays, shared["diffuse"]))
+    if "pywbgt" in projection_names:
+        projections["pywbgt"] = table(
             PYWBGT_HEADER,
             (
                 *modern_arrays[:5],
@@ -380,8 +402,8 @@ def _arrow_projections(columns: dict[str, object]) -> dict[str, object]:
                 *modern_arrays[6:],
                 shared["start"],
             ),
-        ),
-    }
+        )
+    return projections
 
 
 def _write_arrow_csv(projection: object, stream: object, write_options: object) -> None:
@@ -391,11 +413,22 @@ def _write_arrow_csv(projection: object, stream: object, write_options: object) 
 
 
 def materialize_target_shards(
-    dataset: Era5RunDataset, shard: Era5ExecutionShard, output: Path
+    dataset: Era5RunDataset,
+    shard: Era5ExecutionShard,
+    output: Path,
+    targets: tuple[str, ...] | None = None,
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
     total_started = perf_counter_ns()
+    selected_targets = tuple(_PROJECTION_TARGETS) if targets is None else targets
+    if (
+        not selected_targets
+        or len(selected_targets) != len(set(selected_targets))
+        or not set(selected_targets) <= set(_PROJECTION_TARGETS)
+    ):
+        raise BundleError("ERA5 target projection selection differs")
+    projection_names = frozenset(_PROJECTION_TARGETS[target] for target in selected_targets)
     timings = {
         "coverage_validation_ns": 0,
         "csv_close_ns": 0,
@@ -425,9 +458,9 @@ def materialize_target_shards(
     batches = _source_batches(dataset, shard, valid_times)
     timings["source_read_ns"] = perf_counter_ns() - phase_started
     phase_started = perf_counter_ns()
-    invariants = _projection_invariants(dataset, shard, valid_times)
+    invariants = _projection_invariants(dataset, shard, valid_times, projection_names)
     timings["invariant_preparation_ns"] = perf_counter_ns() - phase_started
-    paths = {name: output / f"{name}.csv" for name in _PROJECTION_HEADERS}
+    paths = {name: output / f"{name}.csv" for name in projection_names}
     row_digest = hashlib.sha256()
     rejected = Counter[str]()
     accepted = 0
@@ -438,7 +471,8 @@ def materialize_target_shards(
         output.mkdir(parents=True)
         output.chmod(0o777)
         streams = {name: stack.enter_context(path.open("xb")) for name, path in paths.items()}
-        for name, header in _PROJECTION_HEADERS.items():
+        for name in paths:
+            header = _PROJECTION_HEADERS[name]
             streams[name].write((",".join(header) + "\n").encode("ascii"))
         write_options = pa_csv.WriteOptions(include_header=False, quoting_style="none")
         timings["csv_setup_ns"] = perf_counter_ns() - phase_started
@@ -465,6 +499,7 @@ def materialize_target_shards(
                         accepted_indices,
                         invariants,
                         slice(cell_cursor + start, cell_cursor + stop),
+                        projection_names,
                     )
                     timings["numeric_formatting_ns"] += perf_counter_ns() - phase_started
                     row_ids = np.asarray(columns["row_id"])
@@ -472,7 +507,7 @@ def materialize_target_shards(
                         row_digest.update(("\n".join(row_ids.tolist()) + "\n").encode("ascii"))
                     accepted += len(row_ids)
                     phase_started = perf_counter_ns()
-                    projections = runtime._arrow_projections(columns)
+                    projections = runtime._arrow_projections(columns, projection_names)
                     timings["projection_assembly_ns"] += perf_counter_ns() - phase_started
                     phase_started = perf_counter_ns()
                     for name, projection in projections.items():
@@ -534,6 +569,9 @@ def materialize_target_shards(
         row_ids_sha256,
         rejection_counts,
         materialization_sha256,
-        {target: projections[projection] for target, projection in _PROJECTION_TARGETS.items()},
+        {
+            target: projections[_PROJECTION_TARGETS[target]]
+            for target in selected_targets
+        },
         timings,
     )
