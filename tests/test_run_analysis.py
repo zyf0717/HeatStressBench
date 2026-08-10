@@ -140,7 +140,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": 3,
+                "manifest_version": "3.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "comparison",
@@ -445,7 +445,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": 3,
+                "manifest_version": "3.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "comparison",
                 "reproduction": {

@@ -54,7 +54,7 @@ class PerformanceConfig:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedConfig:
-    schema_version: int
+    schema_version: str
     metric: str
     operation: str
     dataset: DatasetConfig

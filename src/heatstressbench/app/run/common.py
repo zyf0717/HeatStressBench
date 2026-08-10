@@ -35,6 +35,11 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def require_audit_workers(value: int | None) -> None:
+    if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 1):
+        raise RunError("verification workers must be positive")
+
+
 def valid_platform(value: object) -> bool:
     return (
         isinstance(value, dict)

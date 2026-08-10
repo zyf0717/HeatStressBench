@@ -12,23 +12,20 @@ from pathlib import Path
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
-from heatstressbench.app.run.common import valid_image
+from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.engine import (
     MANIFEST_VERSION,
     TARGETS,
     _initialize_materializer_process,
     _load_run_manifest,
-    _load_state,
     _owned_configuration,
     _projection_record,
-    _record_unit_verification,
     _result_path,
     _run_shards,
-    _seal_verification_coverage,
     _state_key,
-    _write_state,
 )
-from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.run.evidence import record_unit_verification, seal_verification_coverage
+from heatstressbench.app.run.state import set_phase, unit, write_unit
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import safe_relative, sha256_file
@@ -127,7 +124,7 @@ def _verify_shard(
             raise RunError(f"run shard materialization differs: {shard_id}")
         for target in target_order:
             state_key = _state_key(adapter, shard, target)
-            state = _load_state(root, state_key)
+            state = unit(root, state_key)
             if state is None:
                 raise RunError(f"run shard state is unavailable: {shard_id}/{target}")
             if (
@@ -250,10 +247,7 @@ def _verify_shards(
 
 
 def _resolve_workers(requested: int | None, shard_count: int) -> int:
-    if requested is not None and (
-        not isinstance(requested, int) or isinstance(requested, bool) or requested < 1
-    ):
-        raise RunError("verification workers must be positive")
+    require_audit_workers(requested)
     return requested or max(1, min(os.cpu_count() or 1, shard_count))
 
 
@@ -331,12 +325,12 @@ def verify(
         for shard in shards:
             for target in target_order:
                 key = _state_key(adapter, shard, target)
-                state = _load_state(root, key)
+                state = unit(root, key)
                 if not isinstance(state, dict):
                     raise RunError(f"run shard state is unavailable: {key}")
-                _record_unit_verification(run, state)
-                _write_state(root, key, state)
-        _seal_verification_coverage(root, run, adapter, shards)
+                record_unit_verification(run, state)
+                write_unit(root, key, state)
+        seal_verification_coverage(root, run, adapter, shards)
         if not isinstance(previous_phase, str):
             raise RunError("run phase differs")
         set_phase(root, previous_phase)

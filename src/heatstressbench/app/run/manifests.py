@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
 from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
 from heatstressbench.errors import RecordError, RunError
@@ -16,7 +17,7 @@ from heatstressbench.framework.records import (
 
 RUN_MANIFEST_FILENAME = "run-manifest.json"
 BUNDLE_MANIFEST_FILENAME = "bundle-manifest.json"
-RUN_MANIFEST_VERSION = 3
+RUN_MANIFEST_VERSION = RUN_CONTRACT_VERSION
 _RUN_FIELDS = {
     "analysis",
     "created_at_utc",
@@ -63,7 +64,7 @@ def load_run_manifest(root: Path) -> dict[str, object]:
         canonical_json(value) != path.read_bytes()
         or set(value) != _RUN_FIELDS
         or value.get("manifest_type") != "run"
-        or value.get("manifest_version") != RUN_MANIFEST_VERSION
+        or not compatible_run_contract(value.get("manifest_version"))
         or not valid_reproduction(value.get("reproduction"))
         or not validate_source_identity(value.get("heatstressbench"))
         or not isinstance(value.get("id"), str)

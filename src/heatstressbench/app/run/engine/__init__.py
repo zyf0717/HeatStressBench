@@ -23,14 +23,12 @@ from heatstressbench.app.results import result_store
 from heatstressbench.app.run.common import (
     now as _now,
 )
-from heatstressbench.app.run.common import valid_image
+from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.manifests import RUN_MANIFEST_VERSION
 from heatstressbench.app.run.manifests import load_run_manifest as _read_run_manifest
 from heatstressbench.app.run.state import read as _read_run_state
-from heatstressbench.app.run.state import unit as _load_unit_state
+from heatstressbench.app.run.state import unit as _load_state
 from heatstressbench.app.run.state import unit_key as _unit_key
-from heatstressbench.app.run.state import update as _update_run_state
-from heatstressbench.app.run.state import write_unit as _write_unit_state
 from heatstressbench.app.targets.capabilities import (
     ResolvedTargetConfiguration,
     resolve_target_configuration,
@@ -48,14 +46,12 @@ from heatstressbench.framework.records import (
     canonical_json,
     safe_relative,
     sha256_bytes,
-    sha256_file,
 )
 
 MANIFEST_VERSION = RUN_MANIFEST_VERSION
 DEFAULT_MAXIMUM_ROWS_PER_SHARD = 1_055_544
 DEFAULT_MAXIMUM_WORKERS = 1
 DEFAULT_MAXIMUM_MATERIALIZERS = 1
-VERIFICATION_CONTRACT_VERSION = 1
 _INTERRUPTED_ATTEMPT = "run execution interrupted before attempt completion"
 
 
@@ -98,14 +94,6 @@ def _result_path(root: Path, adapter: ShardedDatasetAdapter, shard: object, targ
     except RecordError as error:
         raise RunError("run shard partition is unsafe") from error
     return root / "results" / partition / f"{adapter.shard_ordinal(shard):04d}" / target
-
-
-def _load_state(root: Path, key: str) -> dict[str, object] | None:
-    return _load_unit_state(root, key)
-
-
-def _write_state(root: Path, key: str, value: dict[str, object]) -> None:
-    _write_unit_state(root, key, value)
 
 
 def _execution_shards(
@@ -320,128 +308,6 @@ def _projection_record(
         "row_ids_sha256": materialized.row_ids_sha256,
         "workload_sha256": projected.sha256,
     }
-
-
-def _record_sha256(value: dict[str, object]) -> str:
-    return sha256_bytes(canonical_json(value))
-
-
-def _verification_record(
-    run: dict[str, object],
-    projection: dict[str, object],
-    result: dict[str, object],
-) -> dict[str, object]:
-    source = run.get("heatstressbench")
-    if not isinstance(source, dict):
-        raise RunError("run source identity differs")
-    return {
-        "contract_version": VERIFICATION_CONTRACT_VERSION,
-        "projection_sha256": _record_sha256(projection),
-        "result_sha256": _record_sha256(result),
-        "status": "succeeded",
-        "verified_at_utc": _now(),
-        "verifier_sha256": _record_sha256(source),
-    }
-
-
-def _cached_verified(run: dict[str, object], state: object) -> bool:
-    if not isinstance(state, dict) or state.get("status") != "succeeded":
-        return False
-    projection = state.get("projection")
-    result = state.get("result")
-    verification = state.get("verification")
-    source = run.get("heatstressbench")
-    if not all(isinstance(value, dict) for value in (projection, result, verification, source)):
-        return False
-    assert (
-        isinstance(projection, dict)
-        and isinstance(result, dict)
-        and isinstance(verification, dict)
-        and isinstance(source, dict)
-    )
-    return (
-        verification.get("contract_version") == VERIFICATION_CONTRACT_VERSION
-        and verification.get("status") == "succeeded"
-        and isinstance(verification.get("verified_at_utc"), str)
-        and verification.get("projection_sha256") == _record_sha256(projection)
-        and verification.get("result_sha256") == _record_sha256(result)
-        and verification.get("verifier_sha256") == _record_sha256(source)
-    )
-
-
-def _cached_artifacts_present(destination: Path, state: object) -> bool:
-    if not isinstance(state, dict) or not isinstance(state.get("result"), dict):
-        return False
-    result = state["result"]
-    assert isinstance(result, dict)
-    paths = {
-        value
-        for field, value in result.items()
-        if field.endswith("_path") and isinstance(value, str)
-    }
-    if "parquet_sha256" in result:
-        paths.update({"adapter-result-manifest.json", "result-manifest.json", "results.parquet"})
-        diagnostics = result.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("path"), str):
-            paths.add(str(diagnostics["path"]))
-    try:
-        return bool(paths) and all(
-            (destination / safe_relative(relative)).is_file() for relative in paths
-        )
-    except RecordError:
-        return False
-
-
-def _record_unit_verification(run: dict[str, object], state: dict[str, object]) -> None:
-    projection = state.get("projection")
-    result = state.get("result")
-    if not isinstance(projection, dict) or not isinstance(result, dict):
-        raise RunError("run verification identity is incomplete")
-    state["verification"] = _verification_record(run, projection, result)
-
-
-def _seal_verification_coverage(
-    root: Path,
-    run: dict[str, object],
-    adapter: ShardedDatasetAdapter,
-    shards: tuple[object, ...],
-) -> dict[str, object]:
-    execution = run.get("execution")
-    target_order = execution.get("target_order") if isinstance(execution, dict) else None
-    if not isinstance(target_order, list):
-        raise RunError("run target order differs")
-    records = []
-    for shard in shards:
-        for target in target_order:
-            key = _state_key(adapter, shard, target)
-            state = _load_state(root, key)
-            if not _cached_verified(run, state):
-                raise RunError(f"run unit is not verified: {key}")
-            assert isinstance(state, dict) and isinstance(state["verification"], dict)
-            records.append({"key": key, "verification": state["verification"]})
-    coverage = sha256_bytes(
-        canonical_json(
-            {
-                "run_manifest_sha256": sha256_file(root / "run-manifest.json"),
-                "units": records,
-            }
-        )
-    )
-
-    def mutation(value: dict[str, object]) -> None:
-        verification = value.get("verification")
-        if not isinstance(verification, dict):
-            raise RunError("run verification state differs")
-        verification.update(
-            {
-                "completed_at_utc": _now(),
-                "coverage_sha256": coverage,
-                "failure": None,
-                "status": "succeeded",
-            }
-        )
-
-    return _update_run_state(root, mutation)
 
 
 def _adopt_orphan(
@@ -806,10 +672,7 @@ def verify(
     workers: int | None = None,
     persist: bool = True,
 ) -> dict[str, object]:
-    if workers is not None and (
-        not isinstance(workers, int) or isinstance(workers, bool) or workers < 1
-    ):
-        raise RunError("verification workers must be positive")
+    require_audit_workers(workers)
     root = root.resolve()
     run = _load_run_manifest(root, terminal=True)
     return _verify_prepared(

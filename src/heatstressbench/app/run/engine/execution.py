@@ -25,19 +25,20 @@ from heatstressbench.app.run.engine import (
     TARGETS,
     _adopt_orphan,
     _attempt_state,
-    _cached_artifacts_present,
-    _cached_verified,
-    _load_state,
     _now,
     _owned_configuration,
     _PreparedShard,
     _projection_record,
-    _record_unit_verification,
     _result_path,
     _state_key,
-    _write_state,
 )
-from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.run.evidence import (
+    cached_artifacts_present,
+    cached_verified,
+    record_unit_verification,
+    seal_verification_coverage,
+)
+from heatstressbench.app.run.state import set_phase, unit, write_unit
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import container_command, remove_tree
 
@@ -61,7 +62,7 @@ def _execute_unit(
     assert isinstance(image, dict) and isinstance(configuration, dict)
     state_key = _state_key(adapter, shard, target)
     destination = _result_path(root, adapter, shard, target)
-    previous = _load_state(root, state_key)
+    previous = unit(root, state_key)
     store = result_store(execution.get("result_format", "parquet"))
     projected = materialized.targets.get(target)
     if (
@@ -71,7 +72,7 @@ def _execute_unit(
         or not projected.path.resolve().is_relative_to(temporary.resolve())
     ):
         raise RunError("target shard materialization differs")
-    if _cached_verified(run, previous) and _cached_artifacts_present(destination, previous):
+    if cached_verified(run, previous) and cached_artifacts_present(destination, previous):
         return True
     workload = projected.path
     adoption_state = previous
@@ -94,8 +95,8 @@ def _execute_unit(
         for artifact in destination.rglob("*"):
             if artifact.is_file() and not artifact.is_symlink():
                 artifact.chmod(0o444)
-        _record_unit_verification(run, adopted)
-        _write_state(root, state_key, adopted)
+        record_unit_verification(run, adopted)
+        write_unit(root, state_key, adopted)
         return True
     if adoption_attempt is not None:
         assert isinstance(adoption_state, dict)
@@ -103,7 +104,7 @@ def _execute_unit(
     else:
         state, attempt = _attempt_state(previous, adapter, shard, target)
     state["projection"] = _projection_record(materialized, projected)
-    _write_state(root, state_key, state)
+    write_unit(root, state_key, state)
     adapter_output = temporary / f"adapter-{target}"
     adapter_output.mkdir(mode=0o777)
     adapter_output.chmod(0o777)
@@ -118,7 +119,7 @@ def _execute_unit(
         / f"attempt-{attempt['ordinal']}.log"
     )
     attempt["log_path"] = log_path.relative_to(root).as_posix()
-    _write_state(root, state_key, state)
+    write_unit(root, state_key, state)
     try:
         workload.chmod(0o444)
         measurement = runtime.run_process(
@@ -174,7 +175,7 @@ def _execute_unit(
             if artifact.is_file() and not artifact.is_symlink():
                 artifact.chmod(0o444)
         state.update({"failure": None, "result": result, "status": "succeeded"})
-        _record_unit_verification(run, state)
+        record_unit_verification(run, state)
         return True
     except Exception as error:
         attempt["failure"] = str(error)
@@ -184,7 +185,7 @@ def _execute_unit(
         attempt["completed_at_utc"] = _now()
         remove_tree(adapter_output)
         remove_tree(converted)
-        _write_state(root, state_key, state)
+        write_unit(root, state_key, state)
 
 
 def _materialize_shard(
@@ -279,10 +280,10 @@ def _execute(
         for shard in shards
         if any(
             not (
-                _cached_verified(run, runtime._load_state(root, _state_key(adapter, shard, target)))
-                and runtime._cached_artifacts_present(
+                cached_verified(run, unit(root, _state_key(adapter, shard, target)))
+                and cached_artifacts_present(
                     runtime._result_path(root, adapter, shard, target),
-                    runtime._load_state(root, _state_key(adapter, shard, target)),
+                    unit(root, _state_key(adapter, shard, target)),
                 )
             )
             for target in target_order
@@ -378,7 +379,7 @@ def _execute(
     if not succeeded:
         raise RunError(f"sharded run has failed execution units; manifest: {root}")
     try:
-        runtime._seal_verification_coverage(root, run, adapter, all_shards)
+        seal_verification_coverage(root, run, adapter, all_shards)
     except Exception as error:
         set_phase(
             root,

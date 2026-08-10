@@ -1,13 +1,11 @@
-"""Strict schema-v1 validation and catalog-backed configuration resolution."""
+"""Strict run-contract validation and catalog-backed configuration resolution."""
 
 from __future__ import annotations
 
 import difflib
-import importlib.util
 import os
-import subprocess
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +17,20 @@ from heatstressbench.app.config.model import (
     SchedulerConfig,
     TargetConfig,
 )
+from heatstressbench.app.config.validation import auto_integer as _auto_integer
+from heatstressbench.app.config.validation import date_value as _date_value
+from heatstressbench.app.config.validation import diagnostic as _diagnostic
+from heatstressbench.app.config.validation import mapping as _mapping
+from heatstressbench.app.config.validation import positive_integer as _positive_integer
+from heatstressbench.app.config.validation import required as _required
+from heatstressbench.app.config.validation import validate_environment as _validate_environment
+from heatstressbench.app.config.validation import validate_output_root as _validate_output_root
+from heatstressbench.app.config.validation import validate_source_files as _validate_source_files
 from heatstressbench.app.config.yaml import LoadedYaml
-from heatstressbench.app.datasets.csv import CsvInputError, CsvValidation, validate_csv
+from heatstressbench.app.datasets.csv import CsvValidation
 from heatstressbench.app.datasets.registry import provider_ids
-from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError, Severity
+from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
 from heatstressbench.app.targets.registry import target_ids
 from heatstressbench.app.targets.versions import default_version, resolve_version
 from heatstressbench.errors import TargetError
@@ -41,118 +49,6 @@ _RUN_FIELDS = {
 _ANALYSIS_FIELDS = {"pairwise"}
 _PERFORMANCE_FIELDS = {"rounds", "warmup_rounds", "cycles", "cpu"}
 _PROVIDERS = set(provider_ids())
-_EXTRA_MODULES = {
-    "analysis": ("numpy", "pandas", "pyarrow", "tabulate"),
-    "era5": ("ecmwf.datastores", "netCDF4", "numpy", "pyarrow"),
-}
-
-
-def _diagnostic(
-    loaded: LoadedYaml,
-    code: str,
-    summary: str,
-    *,
-    field: str | None = None,
-    detail: str | None = None,
-    hint: str | None = None,
-    target: str | None = None,
-    severity: Severity = "error",
-) -> Diagnostic:
-    line, column = loaded.marks.get(field, (None, None))
-    return Diagnostic(
-        code,
-        severity,
-        summary,
-        detail=detail,
-        path=str(loaded.path),
-        line=line,
-        column=column,
-        field=field,
-        target=target,
-        hint=hint,
-    )
-
-
-def _mapping(
-    loaded: LoadedYaml,
-    value: object,
-    field: str,
-    allowed: set[str],
-    diagnostics: list[Diagnostic],
-) -> Mapping[str, Any] | None:
-    if not isinstance(value, Mapping):
-        diagnostics.append(
-            _diagnostic(loaded, "CONFIG_SCHEMA", f"{field} must be a mapping", field=field)
-        )
-        return None
-    for key in value:
-        key_path = f"{field}.{key}" if field else str(key)
-        if not isinstance(key, str) or key not in allowed:
-            suggestion = difflib.get_close_matches(str(key), sorted(allowed), n=1)
-            hint = (
-                f"Did you mean `{suggestion[0]}`?"
-                if suggestion
-                else f"Allowed fields: {', '.join(sorted(allowed))}."
-            )
-            diagnostics.append(
-                _diagnostic(
-                    loaded,
-                    "CONFIG_UNKNOWN_FIELD",
-                    f"Unknown configuration field: {key_path}",
-                    field=key_path,
-                    hint=hint,
-                )
-            )
-    return value
-
-
-def _required(
-    loaded: LoadedYaml,
-    mapping: Mapping[str, Any],
-    key: str,
-    prefix: str,
-    diagnostics: list[Diagnostic],
-) -> object:
-    if key not in mapping:
-        field = f"{prefix}.{key}" if prefix else key
-        diagnostics.append(
-            _diagnostic(
-                loaded, "CONFIG_SCHEMA", f"Required field is missing: {field}", field=prefix or None
-            )
-        )
-        return None
-    return mapping[key]
-
-
-def _positive_integer(
-    loaded: LoadedYaml,
-    value: object,
-    field: str,
-    diagnostics: list[Diagnostic],
-    *,
-    allow_zero: bool = False,
-) -> int | None:
-    minimum = 0 if allow_zero else 1
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        description = "a non-negative integer" if allow_zero else "a positive integer"
-        diagnostics.append(
-            _diagnostic(loaded, "CONFIG_SCHEMA", f"{field} must be {description}", field=field)
-        )
-        return None
-    return value
-
-
-def _auto_integer(
-    loaded: LoadedYaml,
-    value: object,
-    field: str,
-    diagnostics: list[Diagnostic],
-    automatic: int,
-) -> int:
-    if value == "auto":
-        return automatic
-    parsed = _positive_integer(loaded, value, field, diagnostics)
-    return parsed or automatic
 
 
 def _target_catalog() -> dict[str, dict[str, Any]]:
@@ -188,233 +84,6 @@ def _target_supports(recipe: Mapping[str, Any], operations: tuple[str, ...]) -> 
     return ("wbgt",) if operation in operations else ()
 
 
-def _validate_source_files(
-    loaded: LoadedYaml,
-    provider: str,
-    source_path: Path | None,
-    mapping_path: Path | None,
-    diagnostics: list[Diagnostic],
-) -> CsvValidation | None:
-    if source_path is not None:
-        valid_source = (
-            source_path.is_file() if provider in {"csv", "netcdf"} else source_path.exists()
-        )
-        if not valid_source:
-            diagnostics.append(
-                _diagnostic(
-                    loaded,
-                    "DATASET_SOURCE_MISSING",
-                    f"Dataset source is unavailable: {source_path}",
-                    field="dataset.path",
-                    hint="Correct the path and rerun `hsb validate`.",
-                )
-            )
-    if mapping_path is not None and not mapping_path.is_file():
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "DATASET_SOURCE_MISSING",
-                f"Mapping file is unavailable: {mapping_path}",
-                field="dataset.mapping",
-                hint="Correct the path and rerun `hsb validate`.",
-            )
-        )
-    if provider == "csv" and source_path is None:
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CONFIG_SCHEMA",
-                "dataset.path is required for provider: csv",
-                field="dataset",
-            )
-        )
-    if (
-        provider == "csv"
-        and source_path is not None
-        and source_path.is_file()
-        and (mapping_path is None or mapping_path.is_file())
-    ):
-        try:
-            return validate_csv(source_path, mapping_path)
-        except CsvInputError as error:
-            hint = None
-            if error.code == "CSV_HEADERS":
-                hint = "Rename the columns to the canonical schema or supply dataset.mapping."
-            diagnostics.append(
-                _diagnostic(
-                    loaded,
-                    error.code,
-                    error.summary,
-                    field="dataset.mapping" if error.code == "CSV_MAPPING" else "dataset.path",
-                    detail=error.detail,
-                    hint=hint,
-                )
-            )
-    return None
-
-
-def _validate_output_root(
-    loaded: LoadedYaml, output_root: Path, diagnostics: list[Diagnostic]
-) -> None:
-    if output_root.exists() and not output_root.is_dir():
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CONFIG_SCHEMA",
-                f"Run output root is not a directory: {output_root}",
-                field="run.output_root",
-                hint="Choose a directory for generated run bundles.",
-            )
-        )
-        return
-    parent = output_root
-    while not parent.exists() and parent != parent.parent:
-        parent = parent.parent
-    if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CONFIG_SCHEMA",
-                f"Nearest output-root parent is not writable: {parent}",
-                field="run.output_root",
-                hint="Choose an output root below a writable directory.",
-            )
-        )
-
-
-def _date_value(
-    loaded: LoadedYaml,
-    value: object,
-    field: str,
-    diagnostics: list[Diagnostic],
-) -> date | None:
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    if not isinstance(value, str):
-        diagnostics.append(
-            _diagnostic(loaded, "CONFIG_SCHEMA", f"{field} must be an ISO date", field=field)
-        )
-        return None
-    try:
-        parsed = date.fromisoformat(value)
-    except ValueError:
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CONFIG_SCHEMA",
-                f"{field} must use YYYY-MM-DD",
-                field=field,
-            )
-        )
-        return None
-    if value != parsed.isoformat():
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CONFIG_SCHEMA",
-                f"{field} must use canonical YYYY-MM-DD",
-                field=field,
-            )
-        )
-        return None
-    return parsed
-
-
-def _missing_modules(modules: tuple[str, ...]) -> list[str]:
-    missing = []
-    for module in modules:
-        try:
-            found = importlib.util.find_spec(module) is not None
-        except (ImportError, ModuleNotFoundError, ValueError):
-            found = False
-        if not found:
-            missing.append(module)
-    return missing
-
-
-def _era5_credentials_available() -> bool:
-    if os.environ.get("ECMWF_DATASTORES_KEY"):
-        return True
-    configured = os.environ.get("ECMWF_DATASTORES_RC_FILE")
-    path = Path(configured).expanduser() if configured else Path.home() / ".ecmwfdatastoresrc"
-    try:
-        values = {
-            key.strip(): value.strip()
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if ":" in line
-            for key, value in [line.split(":", 1)]
-        }
-    except (OSError, UnicodeDecodeError):
-        return False
-    return bool(values.get("key"))
-
-
-def _validate_environment(
-    loaded: LoadedYaml,
-    provider: str,
-    pairwise: bool,
-    source_path: Path | None,
-    diagnostics: list[Diagnostic],
-) -> None:
-    required_extras = (["era5"] if provider == "era5" else []) + (["analysis"] if pairwise else [])
-    for extra in required_extras:
-        missing = _missing_modules(_EXTRA_MODULES[extra])
-        if missing:
-            diagnostics.append(
-                _diagnostic(
-                    loaded,
-                    "DEPENDENCY_MISSING",
-                    f"Required {extra} dependencies are missing",
-                    detail=f"Missing modules: {', '.join(missing)}",
-                    hint=f"Install them with `uv sync --extra {extra}`.",
-                )
-            )
-    if provider == "era5" and source_path is None and not _era5_credentials_available():
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "CREDENTIALS_MISSING",
-                "Copernicus CDS credentials are missing",
-                hint=(
-                    "Configure `~/.ecmwfdatastoresrc` or set `ECMWF_DATASTORES_KEY` "
-                    "before validating this ERA5 run."
-                ),
-            )
-        )
-    try:
-        result = subprocess.run(
-            ["docker", "version", "--format", "{{.Server.Os}}"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired) as error:
-        diagnostics.append(
-            _diagnostic(
-                loaded,
-                "DOCKER_UNAVAILABLE",
-                "Docker daemon is unavailable",
-                detail=str(error),
-                hint="Install Docker and start a Linux container daemon.",
-            )
-        )
-    else:
-        if result.returncode or result.stdout.strip().lower() != "linux":
-            detail = (
-                result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
-            )
-            diagnostics.append(
-                _diagnostic(
-                    loaded,
-                    "DOCKER_UNAVAILABLE",
-                    "A Linux Docker daemon is required",
-                    detail=detail,
-                    hint="Install Docker and start a Linux container daemon.",
-                )
-            )
-
-
 def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> ResolvedConfig:
     diagnostics: list[Diagnostic] = []
     metric_operations = _metric_operations()
@@ -424,14 +93,14 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         raise DiagnosticError(diagnostics)
 
     schema_version = _required(loaded, root, "schema_version", "", diagnostics)
-    if isinstance(schema_version, bool) or schema_version != 2:
+    if not compatible_run_contract(schema_version):
         diagnostics.append(
             _diagnostic(
                 loaded,
                 "CONFIG_SCHEMA",
                 f"Unsupported schema_version: {schema_version!r}",
                 field="schema_version",
-                hint="Set `schema_version: 2`.",
+                hint=f'Set `schema_version: "{RUN_CONTRACT_VERSION}"`.',
             )
         )
 
@@ -939,7 +608,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     if errors:
         raise DiagnosticError(diagnostics)
     return ResolvedConfig(
-        2,
+        RUN_CONTRACT_VERSION,
         "wbgt",
         metric_operations[0],
         DatasetConfig(
@@ -981,7 +650,7 @@ def template_yaml() -> str:
         )
     return "\n".join(
         [
-            "schema_version: 2",
+            f'schema_version: "{RUN_CONTRACT_VERSION}"',
             "",
             "metric: wbgt",
             "",

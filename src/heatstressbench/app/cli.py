@@ -19,6 +19,7 @@ from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
 from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError, render_diagnostics
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.targets.service import check as check_target
@@ -93,7 +94,7 @@ def _init(args: argparse.Namespace) -> object:
                 )
             ]
         ) from error
-    result = {"config": str(output), "schema_version": 2}
+    result = {"config": str(output), "schema_version": RUN_CONTRACT_VERSION}
     if args.json_output:
         _emit(result)
     else:

@@ -10,6 +10,7 @@ import pytest
 from heatstressbench.app.data import sharded
 from heatstressbench.app.data.sharded import MaterializedShard, PreparedDataset, TargetShard
 from heatstressbench.app.run import engine as runs_sharded
+from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import validation as run_validation
 from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.wbgt.realistic import TARGETS
@@ -386,7 +387,7 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
     monkeypatch.setattr(runs_sharded.tempfile, "mkdtemp", measured_mkdtemp)
     monkeypatch.setattr(runs_sharded.shutil, "rmtree", measured_rmtree)
-    monkeypatch.setattr(runs_sharded, "_seal_verification_coverage", lambda *_args: {})
+    monkeypatch.setattr(run_execution, "seal_verification_coverage", lambda *_args: {})
 
     adapter = ExecutingAdapter()
     result = runs_sharded._execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), shards)
@@ -442,7 +443,7 @@ def test_saturated_execution_backpressures_parallel_materialization(
     _initialize_run(root)
     run = _run_definition(maximum_materializers, maximum_workers)
     monkeypatch.setattr(runs_sharded, "_execute_unit", execute_unit)
-    monkeypatch.setattr(runs_sharded, "_seal_verification_coverage", lambda *_args: {})
+    monkeypatch.setattr(run_execution, "seal_verification_coverage", lambda *_args: {})
     adapter = SaturatedAdapter()
 
     with ThreadPoolExecutor(max_workers=1) as coordinator:

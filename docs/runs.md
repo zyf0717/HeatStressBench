@@ -22,7 +22,7 @@ RUN/
 scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
-Version 3 records only execution scheduling policy (`maximum_workers` and
+Contract version `3.0` records only execution scheduling policy (`maximum_workers` and
 `maximum_materializers`); audit concurrency is deliberately invocation-scoped.
 
 Each successful target/shard unit atomically checkpoints content-bound verification
@@ -58,9 +58,11 @@ hsb verify RUN --workers 8
 Without `--workers`, concurrency is the smaller of the available CPU count and
 the shard count. This policy is never written to `run-manifest.json`.
 
-Current code accepts only run-manifest version 3 and input-YAML schema version 2.
-Version 2 manifests and schema-v1 YAML have no migration or read-only compatibility
-path and must be used with the older HeatStressBench revision that created them.
+Input YAML and run manifests share contract version `3.0`. Readers accept the
+same major through their own current minor (for example, a `3.1` reader accepts
+`3.0` and `3.1`, but rejects `3.2`); incompatible majors and newer unknown minors
+fail closed. Numeric legacy manifests and schema-v1 YAML have no migration or
+read-only compatibility path and require their originating revision.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated

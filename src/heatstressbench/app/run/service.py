@@ -29,7 +29,7 @@ from heatstressbench.app.provenance import require_execution_source
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.run import engine
 from heatstressbench.app.run import performance as performance_run
-from heatstressbench.app.run.common import valid_image
+from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.manifests import (
     load_bundle_manifest,
     load_run_manifest,
@@ -694,10 +694,7 @@ def verify_run(
 ) -> dict[str, object]:
     """Force complete result verification and persist evidence when source-pinned."""
 
-    if workers is not None and (
-        not isinstance(workers, int) or isinstance(workers, bool) or workers < 1
-    ):
-        raise RunError("verification workers must be positive")
+    require_audit_workers(workers)
     root = root.expanduser().resolve()
     manifest = load_run_manifest(root)
     try:

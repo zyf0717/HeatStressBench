@@ -60,7 +60,7 @@ immutable execution manifest.
 
 ## Configuration
 
-The generated schema-v2 file selects:
+The generated schema `3.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
@@ -68,9 +68,10 @@ The generated schema-v2 file selects:
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
 
-Run manifests use strict format version 3. Earlier run manifests and schema-v1
-YAML require the HeatStressBench revision that created them; they are not
-migrated or opened by the current application.
+Input YAML and resolved run manifests share contract version `3.0`. A minor
+contract update remains backward-readable within major version 3; other majors
+and newer unknown minors are rejected. Earlier numeric manifest versions and
+schema-v1 YAML require the HeatStressBench revision that created them.
 
 Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are

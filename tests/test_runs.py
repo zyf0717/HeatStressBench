@@ -566,7 +566,7 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     manifest_path = output / "run-manifest.json"
     manifest = read_object(manifest_path)
-    manifest["manifest_version"] = 2
+    manifest["manifest_version"] = "2.0"
     manifest_path.chmod(0o644)
     manifest_path.write_bytes(canonical_json(manifest))
 
@@ -585,7 +585,7 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
         with pytest.raises(RunError, match="run manifest is invalid"):
             operation()
 
-    manifest["manifest_version"] = 3
+    manifest["manifest_version"] = "3.0"
     scheduler = manifest["scheduler"]
     assert isinstance(scheduler, dict)
     scheduler["verification_workers"] = 1
@@ -620,6 +620,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["reproduction"] == {
@@ -1087,7 +1088,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == 3
+    assert result["manifest_version"] == "3.0"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]
