@@ -1,0 +1,17 @@
+.hsb/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.log
+*.tmp
+.DS_Store
+.idea/
+.vscode/
+

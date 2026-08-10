@@ -1,0 +1,56 @@
+{
+  "acquisition": {
+    "mode": "r-github-exact-commit",
+    "package": "HeatStress",
+    "repository": "anacv/HeatStress",
+    "retention": "local-work-only",
+    "url": "https://github.com/anacv/HeatStress"
+  },
+  "citations": [
+    {
+      "title": "HeatStress",
+      "url": "https://github.com/anacv/HeatStress/blob/f77a263ba6820a79b7092518ff4376c787ac45b2/DESCRIPTION"
+    },
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    }
+  ],
+  "display_name": "HeatStress",
+  "format_version": 1,
+  "id": "heatstress",
+  "license": {
+    "concluded": "GPL-3.0-only",
+    "declared": "file LICENSE",
+    "redistribute_image": false
+  },
+  "provenance": {
+    "fork": false,
+    "fork_base_for": "https://github.com/zyf0717/HeatStressR",
+    "original_author": "Ana Casanueva"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "urls": [
+      "https://github.com/anacv/HeatStress/blob/f77a263ba6820a79b7092518ff4376c787ac45b2/man/wbgt.Liljegren.Rd",
+      "https://github.com/anacv/HeatStress/blob/f77a263ba6820a79b7092518ff4376c787ac45b2/R/wbgt.Liljegren.R"
+    ]
+  },
+  "repository": {
+    "canonical": "https://github.com/anacv/HeatStress",
+    "owner": "Ana Casanueva"
+  },
+  "revision": {
+    "commit": "f77a263ba6820a79b7092518ff4376c787ac45b2"
+  },
+  "runtime": {
+    "compatibility": "r >=2.10.0",
+    "resolution": "runtime-resolved"
+  },
+  "configurations": {
+    "decomposition": "decomposition-heatstress",
+    "era5": "era5-heatstress",
+    "generated": "generated-common",
+    "nasa-power": "nasa-power-heatstress"
+  }
+}

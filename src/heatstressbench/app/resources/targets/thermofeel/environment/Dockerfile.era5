@@ -1,0 +1,7 @@
+ARG BASE_IMAGE=scratch
+FROM ${BASE_IMAGE}
+
+USER root
+COPY adapter-era5.py /opt/adapter.py
+RUN chmod 0555 /opt/adapter.py && chmod a-w /opt
+USER 65532:65532

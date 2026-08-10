@@ -1,0 +1,9 @@
+ARG BASE_IMAGE=scratch
+FROM ${BASE_IMAGE}
+
+USER root
+COPY adapter-era5.py realistic_timestamp.py /opt/
+RUN mv /opt/adapter-era5.py /opt/adapter.py \
+    && chmod 0555 /opt/adapter.py /opt/realistic_timestamp.py \
+    && chmod a-w /opt
+USER 65532:65532

@@ -1,0 +1,105 @@
+{
+  "controls": {
+    "averaging_period_minutes": {
+      "mapping": "pywbgt.wbgt avg",
+      "mode": "fixed",
+      "value": "1"
+    },
+    "direct_fraction_policy": {
+      "mapping": "serialized field verified and ignored; pywbgt derives fdir",
+      "mode": "fixed",
+      "value": "verified-ignored-target-derived"
+    },
+    "globe_diameter_m": {
+      "mapping": "pywbgt.wbgt d_globe",
+      "mode": "fixed",
+      "value": "0.0508"
+    },
+    "gmt_offset_hours": {
+      "mapping": "pywbgt.wbgt gmt",
+      "mode": "fixed",
+      "value": "0"
+    },
+    "minimum_adjusted_wind_speed_knots": {
+      "mapping": "pywbgt.wbgt min_speed",
+      "mode": "fixed",
+      "value": "2"
+    },
+    "pressure_hpa": {
+      "mapping": "pywbgt.wbgt pres",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "solar_elevation_m": {
+      "mapping": "pywbgt solar_parameters elev",
+      "mode": "fixed",
+      "value": "0"
+    },
+    "solar_refraction_pressure_hpa": {
+      "mapping": "pywbgt solar_parameters pressure",
+      "mode": "fixed",
+      "value": "1013.25"
+    },
+    "solar_refraction_temperature_c": {
+      "mapping": "pywbgt solar_parameters temp",
+      "mode": "fixed",
+      "value": "15"
+    },
+    "solar_zenith_and_partition_method": {
+      "mapping": "pywbgt pvlib SPA and Liljegren clearness path",
+      "mode": "fixed",
+      "value": "pywbgt-pvlib-spa-liljegren-clearness"
+    },
+    "timestamp_policy": {
+      "mapping": "NumPy datetime64 values at exact UTC hours",
+      "mode": "configurable",
+      "value": "utc-hour"
+    },
+    "vertical_temperature_difference_c": {
+      "mapping": "pywbgt.wbgt dT",
+      "mode": "fixed",
+      "value": "-1"
+    },
+    "wind_environment": {
+      "mapping": "pywbgt.wbgt urban=false",
+      "mode": "fixed",
+      "value": "rural"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "pywbgt.wbgt zspeed",
+      "mode": "fixed",
+      "value": "10"
+    },
+    "workers": {
+      "mapping": "single process with OpenMP, Numba, and BLAS thread limits",
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "format_version": 1,
+  "implementation_observations": {
+    "direct_fraction": "derived internally from normalized GHI and target solar geometry",
+    "failure_sentinel": "target converts -9999 globe or natural-wet-bulb failure to NaN",
+    "numeric_precision": "target Liljegren arrays and outputs are float32",
+    "output": "Twbg quantity converted to Celsius by adapter"
+  },
+  "input": {
+    "batching": "row-aligned vector batch per cycle",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa",
+      "direct_fraction"
+    ],
+    "timestamp_precision": "integer UTC hour"
+  },
+  "mapping_revision": "pywbgt-3.0.7-liljegren-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
+  "target_id": "pywbgt"
+}

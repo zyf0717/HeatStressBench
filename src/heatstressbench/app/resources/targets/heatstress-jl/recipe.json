@@ -1,0 +1,49 @@
+{
+  "acquisition": {
+    "mode": "julia-general-exact-version",
+    "package": "HeatStress",
+    "retention": "local-work-only",
+    "url": "https://github.com/JuliaRegistries/General/tree/master/H/HeatStress"
+  },
+  "citations": [
+    {
+      "title": "HeatStress.jl in the Julia General registry",
+      "url": "https://github.com/JuliaRegistries/General/tree/master/H/HeatStress"
+    },
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    }
+  ],
+  "display_name": "HeatStress.jl",
+  "format_version": 1,
+  "id": "heatstress-jl",
+  "license": {
+    "concluded": "MIT",
+    "declared": "MIT",
+    "redistribute_image": false
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "urls": [
+      "https://github.com/zyf0717/HeatStress.jl/tree/main/docs/src"
+    ]
+  },
+  "repository": {
+    "canonical": "https://github.com/zyf0717/HeatStress.jl",
+    "owner": "Yifei Zheng"
+  },
+  "revision": {
+    "version": "0.3.2"
+  },
+  "runtime": {
+    "compatibility": "julia >=1.10",
+    "resolution": "runtime-resolved"
+  },
+  "configurations": {
+    "decomposition": "decomposition-heatstress-jl",
+    "era5": "era5-heatstress-jl",
+    "generated": "generated-heatstress-jl",
+    "nasa-power": "nasa-power-heatstress-jl"
+  }
+}

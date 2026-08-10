@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "R >=2.10.0",
+  "tested": {
+    "base_image": "rocker/r-ver:4.6.1",
+    "packages": {
+      "assertthat": "0.2.1",
+      "magrittr": "2.0.5"
+    },
+    "r": "4.6.1",
+    "target_package": "HeatStress",
+    "target_version": "1.0.8.1"
+  }
+}

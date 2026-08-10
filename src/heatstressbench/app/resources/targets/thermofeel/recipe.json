@@ -1,0 +1,55 @@
+{
+  "acquisition": {
+    "mode": "pypi-exact-version",
+    "package": "thermofeel",
+    "retention": "local-work-only",
+    "url": "https://pypi.org/project/thermofeel/2.3.0/"
+  },
+  "citations": [
+    {
+      "doi": "10.1016/j.softx.2022.101005",
+      "title": "Thermofeel: A python thermal comfort indices library"
+    },
+    {
+      "title": "thermofeel 2.3.0 calculate_wbgt_liljegren",
+      "url": "https://pypi.org/project/thermofeel/2.3.0/"
+    }
+  ],
+  "display_name": "thermofeel 2.3.0",
+  "format_version": 1,
+  "id": "thermofeel",
+  "license": {
+    "concluded": "Apache-2.0",
+    "declared": "Apache Software License",
+    "redistribute_image": false,
+    "redistribute_source": true
+  },
+  "provenance": {
+    "canonical_repository": "https://github.com/ecmwf/thermofeel",
+    "publisher": "European Centre for Medium-Range Weather Forecasts (ECMWF)",
+    "pypi_project": "https://pypi.org/project/thermofeel/2.3.0/"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbol": "thermofeel.calculate_wbgt_liljegren",
+    "url": "https://pypi.org/project/thermofeel/2.3.0/"
+  },
+  "repository": {
+    "canonical": true,
+    "owner": "ecmwf",
+    "url": "https://github.com/ecmwf/thermofeel"
+  },
+  "revision": {
+    "version": "2.3.0"
+  },
+  "runtime": {
+    "abi": "python>=3.10",
+    "resolution": "runtime-resolved"
+  },
+  "configurations": {
+    "decomposition": "decomposition-thermofeel",
+    "era5": "era5-thermofeel",
+    "generated": "generated-thermofeel",
+    "nasa-power": "nasa-power-thermofeel"
+  }
+}

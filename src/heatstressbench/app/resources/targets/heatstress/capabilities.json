@@ -1,0 +1,76 @@
+{
+  "controls": {
+    "dew_point_tolerance_c": {
+      "mapping": "wbgt.Liljegren tolerance",
+      "mode": "equivalent",
+      "value": "0.0001"
+    },
+    "direct_fraction": {
+      "evidence": "wbgt.Liljegren propDirect",
+      "mode": "fixed",
+      "value": "0.8"
+    },
+    "globe_diameter_m": {
+      "evidence": "fTg diam.globe",
+      "mode": "fixed",
+      "value": "0.05"
+    },
+    "legacy_tolerance": {
+      "mapping": "wbgt.Liljegren tolerance",
+      "mode": "configurable",
+      "value": "0.0001"
+    },
+    "minimum_wind_speed_m_s": {
+      "evidence": "wbgt.Liljegren MinWindSpeed",
+      "mode": "fixed",
+      "value": "0.1"
+    },
+    "pressure_hpa": {
+      "evidence": "wbgt.Liljegren Pair",
+      "mode": "fixed",
+      "value": "1010"
+    },
+    "residual_tolerance_k": {
+      "mapping": "legacy tolerance acceptance",
+      "mode": "equivalent",
+      "value": "0.0001"
+    },
+    "root_tolerance_k": {
+      "mapping": "stats::optimize tolerance 0.0001; closest modern location control 0.000001",
+      "mode": "equivalent",
+      "value": "0.000001"
+    },
+    "surface_albedo": {
+      "evidence": "fTg and fTnwb default SurfAlbedo",
+      "mode": "fixed",
+      "value": "0.4"
+    },
+    "timestamp_policy": {
+      "mapping": "hour=TRUE over projected timestamps",
+      "mode": "configurable",
+      "value": "utc-hour"
+    },
+    "workers": {
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "format_version": 1,
+  "input": {
+    "batching": "scalar-location public calls in row order",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north"
+    ],
+    "timestamp_precision": "integer UTC hour"
+  },
+  "mapping_revision": "heatstress-wbgt-legacy-common-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "f77a263ba6820a79b7092518ff4376c787ac45b2",
+  "target_id": "heatstress"
+}

@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from heatstressbench.app.data.era5.global_source import (
+    Era5DownloadRequest,
+    acquire_global_era5,
+    acquisition_requests,
+    expected_times,
+    verify_global_era5_acquisition,
+)
+from heatstressbench.errors import BundleError
+from heatstressbench.framework.locking import exclusive_file_lock
+
+
+def test_acquisition_rejects_concurrent_writer(tmp_path: Path) -> None:
+    tmp_path.mkdir(exist_ok=True)
+    with (
+        exclusive_file_lock(tmp_path / ".download.lock"),
+        pytest.raises(BundleError, match="another ERA5 downloader"),
+    ):
+        acquire_global_era5(2025, tmp_path)
+
+
+def test_requests_cover_full_common_and_leap_years() -> None:
+    common = acquisition_requests(2025)
+    leap = acquisition_requests(2024)
+    assert len(common) == len(leap) == 25
+    assert common[0].path == "raw/static/land-sea-mask.nc"
+    assert common[1].path == "raw/2025/01/instantaneous.nc"
+    assert common[-1].path == "raw/2025/12/accumulated.nc"
+    assert "area" not in common[1].payload
+    assert sum(len(expected_times(2025, request)) for request in common[1::2]) == 8760
+    assert sum(len(expected_times(2024, request)) for request in leap[1::2]) == 8784
+    assert len(common[3].payload["day"]) == 28  # type: ignore[arg-type]
+    assert len(leap[3].payload["day"]) == 29  # type: ignore[arg-type]
+
+
+class _Remote:
+    error = None
+
+    def __init__(self, client: _Client, request_id: str, status: str) -> None:
+        self.client = client
+        self.request_id = request_id
+        self.status = status
+
+    def download(self, target: str) -> str:
+        attempts = self.client.download_attempts.get(self.request_id, 0) + 1
+        self.client.download_attempts[self.request_id] = attempts
+        Path(target).write_bytes(self.request_id.encode("ascii"))
+        if self.request_id == "request-01" and attempts == 1:
+            raise ConnectionError("simulated interrupted transfer")
+        self.client.outstanding.remove(self.request_id)
+        return target
+
+
+class _Client:
+    def __init__(self) -> None:
+        self.counter = 0
+        self.maximum_outstanding = 0
+        self.outstanding: set[str] = set()
+        self.download_attempts: dict[str, int] = {}
+
+    def submit(self, _collection_id: str, _request: dict[str, object]) -> _Remote:
+        self.counter += 1
+        request_id = f"request-{self.counter:02d}"
+        self.outstanding.add(request_id)
+        self.maximum_outstanding = max(self.maximum_outstanding, len(self.outstanding))
+        return _Remote(self, request_id, "accepted")
+
+    def get_remote(self, request_id: str) -> _Remote:
+        assert request_id in self.outstanding
+        return _Remote(self, request_id, "successful")
+
+
+def _validate(path: Path, _year: int, request: Era5DownloadRequest) -> dict[str, object]:
+    assert path.is_file()
+    return {"group": request.group}
+
+
+class _RecoveryRemote:
+    error = None
+    status = "successful"
+
+    def __init__(self, request_id: str) -> None:
+        self.request_id = request_id
+
+    def download(self, _target: str) -> str:
+        raise AssertionError("finalized orphan must not be downloaded again")
+
+
+class _RecoveryClient:
+    def __init__(self, request_id: str) -> None:
+        self.request_id = request_id
+        self.counter = 0
+
+    def submit(self, _collection_id: str, _request: dict[str, object]) -> _RecoveryRemote:
+        self.counter += 1
+        raise AssertionError("no new request should be submitted")
+
+    def get_remote(self, request_id: str) -> _RecoveryRemote:
+        assert request_id == self.request_id
+        return _RecoveryRemote(request_id)
+
+
+def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> None:
+    client = _Client()
+    sleeps: list[float] = []
+    result = acquire_global_era5(
+        2025,
+        tmp_path,
+        maximum_active_jobs=2,
+        poll_seconds=0,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=client,
+        validator=_validate,
+        sleeper=sleeps.append,
+    )
+    assert result.request_count == 25
+    assert client.counter == 25
+    assert client.maximum_outstanding == 2
+    assert client.download_attempts["request-01"] == 2
+    assert sleeps
+    progress = json.loads((tmp_path / "acquisition-progress.json").read_text())
+    acquisition = json.loads((tmp_path / "acquisition.json").read_text())
+    assert progress["status"] == "completed"
+    assert progress["jobs"] == {}
+    assert len(progress["artifacts"]) == 25
+    assert acquisition["request_count"] == 25
+    verified = verify_global_era5_acquisition(tmp_path, validator=_validate)
+    assert verified.year == 2025
+    assert verified.total_bytes == result.total_bytes
+    assert len(verified.artifacts) == 25
+
+    orphan_path = "raw/2025/12/accumulated.nc"
+    orphan = progress["artifacts"].pop(orphan_path)
+    progress["jobs"][orphan_path] = {
+        "request_id": orphan["job_id"],
+        "status": "running",
+    }
+    progress.pop("year")
+    (tmp_path / "acquisition-progress.json").write_text(json.dumps(progress), encoding="utf-8")
+    resumed_client = _RecoveryClient(orphan["job_id"])
+    resumed = acquire_global_era5(
+        2025,
+        tmp_path,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=resumed_client,
+        validator=_validate,
+        sleeper=lambda _: None,
+    )
+    assert resumed.total_bytes == result.total_bytes
+    assert resumed_client.counter == 0

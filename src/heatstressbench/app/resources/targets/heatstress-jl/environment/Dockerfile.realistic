@@ -1,0 +1,9 @@
+ARG BASE_IMAGE=scratch
+FROM ${BASE_IMAGE}
+
+USER root
+COPY adapter-realistic.jl realistic_status.jl /opt/
+RUN mv /opt/adapter-realistic.jl /opt/adapter.jl \
+    && chmod 0555 /opt/adapter.jl /opt/realistic_status.jl \
+    && chmod a-w /opt
+USER 65532:65532

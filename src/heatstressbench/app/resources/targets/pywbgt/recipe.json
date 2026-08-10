@@ -1,0 +1,56 @@
+{
+  "acquisition": {
+    "mode": "pypi-exact-version",
+    "package": "pywbgt",
+    "retention": "local-work-only",
+    "url": "https://pypi.org/project/pywbgt/3.0.7/"
+  },
+  "citations": [
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    },
+    {
+      "title": "pywbgt 3.0.7 package documentation",
+      "url": "https://pypi.org/project/pywbgt/3.0.7/"
+    }
+  ],
+  "display_name": "pywbgt 3.0.7",
+  "format_version": 1,
+  "id": "pywbgt",
+  "license": {
+    "component": "LicenseRef-Argonne-WBGT-1.1",
+    "concluded": "GPL-3.0-only AND LicenseRef-Argonne-WBGT-1.1",
+    "declared": "GNU General Public License v3.0",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "provenance": {
+    "canonical_repository": "https://github.com/kwodzicki/pywbgt",
+    "publisher": "Kyle R. Wodzicki",
+    "pypi_project": "https://pypi.org/project/pywbgt/3.0.7/"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbol": "pywbgt.wbgt(method=\"liljegren\")",
+    "url": "https://pypi.org/project/pywbgt/3.0.7/"
+  },
+  "repository": {
+    "canonical": true,
+    "owner": "kwodzicki",
+    "url": "https://github.com/kwodzicki/pywbgt"
+  },
+  "revision": {
+    "version": "3.0.7"
+  },
+  "runtime": {
+    "compatibility": "cpython >=3.10,<3.13",
+    "resolution": "runtime-resolved"
+  },
+  "configurations": {
+    "decomposition": "decomposition-pywbgt",
+    "era5": "era5-pywbgt",
+    "generated": "generated-pywbgt",
+    "nasa-power": "nasa-power-pywbgt"
+  }
+}
