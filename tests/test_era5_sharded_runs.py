@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import parquet as parquet_module
 from heatstressbench.app import provenance
 from heatstressbench.app.data.era5.sharded import (
     SCHEMA_ID,
@@ -23,6 +24,7 @@ from heatstressbench.app.parquet import (
     convert_adapter_result,
     verify_parquet_result,
 )
+from heatstressbench.app.parquet import validation as parquet_validation
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
@@ -628,6 +630,111 @@ def test_parquet_conversion_is_deterministic_and_rejects_bad_values(tmp_path: Pa
         convert_adapter_result(
             adapter,
             tmp_path / "crlf",
+            workload,
+            target="thermofeel",
+            cycles=1,
+            configuration_sha256="b" * 64,
+            image_id="sha256:" + "a" * 64,
+            workload_sha256=sha256_file(workload),
+        )
+
+
+def test_vectorized_parquet_conversion_spans_batches_cycles_and_row_groups(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(parquet_module, "CSV_BLOCK_SIZE", 96)
+    monkeypatch.setattr(parquet_module, "ROW_GROUP_SIZE", 2)
+    monkeypatch.setattr(parquet_validation, "ROW_GROUP_SIZE", 2)
+    workload = tmp_path / "workload.csv"
+    workload.write_text("row_id,value\na,1\nb,2\nc,3\n", encoding="ascii")
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    results = (
+        "cycle_ordinal,row_id,row_ordinal,status,value_c\n"
+        "1,a,1,ok,30.5\n"
+        "1,b,2,target-error,\n"
+        "1,c,3,ok,31.5\n"
+        "2,a,1,ok,32.5\n"
+        "2,b,2,target-error,\n"
+        "2,c,3,ok,33.5\n"
+    ).encode("ascii")
+    (adapter / "results.csv").write_bytes(results)
+    (adapter / "result-manifest.json").write_bytes(
+        canonical_json(
+            {
+                "cycles": 2,
+                "image_id": "sha256:" + "a" * 64,
+                "result_rows": 6,
+                "results_sha256": hashlib.sha256(results).hexdigest(),
+                "run_configuration_sha256": "b" * 64,
+                "target_id": "thermofeel",
+            }
+        )
+    )
+    destination = tmp_path / "converted"
+
+    converted = convert_adapter_result(
+        adapter,
+        destination,
+        workload,
+        target="thermofeel",
+        cycles=2,
+        configuration_sha256="b" * 64,
+        image_id="sha256:" + "a" * 64,
+        workload_sha256=sha256_file(workload),
+    )
+
+    assert converted["converter_id"] == "hsb-result-csv-to-parquet-v2"
+    parquet = pq.ParquetFile(destination / "results.parquet")
+    assert [parquet.metadata.row_group(index).num_rows for index in range(3)] == [2, 2, 2]
+    assert verify_parquet_result(destination, workload=workload, cycles=2)["statuses"] == {
+        "ok": 4,
+        "target-error": 2,
+    }
+    manifest_path = destination / "result-manifest.json"
+    manifest = read_object(manifest_path)
+    manifest["converter_id"] = "hsb-result-csv-to-parquet-v1"
+    manifest_path.write_bytes(canonical_json(manifest))
+    assert verify_parquet_result(destination, workload=workload, cycles=2)["result_rows"] == 6
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("1,a,1,ok,\n", "successful row is malformed"),
+        ("1,a,1,target-error,30.5\n", "failed row carries a value"),
+        ("1,a,1,unknown,\n", "status differs"),
+        ("1,b,1,ok,30.5\n", "identities differ"),
+        ("1,a,1,ok,30.5\n1,a,1,ok,30.5\n", "extra rows"),
+        ("", "coverage differs"),
+    ],
+)
+def test_vectorized_parquet_conversion_rejects_invalid_batches(
+    tmp_path: Path, body: str, message: str
+) -> None:
+    workload = tmp_path / "workload.csv"
+    workload.write_text("row_id,value\na,1\n", encoding="ascii")
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    results = ("cycle_ordinal,row_id,row_ordinal,status,value_c\n" + body).encode("ascii")
+    (adapter / "results.csv").write_bytes(results)
+    (adapter / "result-manifest.json").write_bytes(
+        canonical_json(
+            {
+                "cycles": 1,
+                "image_id": "sha256:" + "a" * 64,
+                "result_rows": body.count("\n"),
+                "results_sha256": hashlib.sha256(results).hexdigest(),
+                "run_configuration_sha256": "b" * 64,
+                "target_id": "thermofeel",
+            }
+        )
+    )
+
+    with pytest.raises(RunError, match=message):
+        convert_adapter_result(
+            adapter,
+            tmp_path / "converted",
             workload,
             target="thermofeel",
             cycles=1,
