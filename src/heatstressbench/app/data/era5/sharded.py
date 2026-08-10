@@ -446,18 +446,23 @@ def _formatted_projection_columns(
     accepted_indices: object,
     invariants: dict[str, object],
     cell_slice: slice,
+    projection_names: frozenset[str],
 ) -> dict[str, object]:
     from heatstressbench.app.data.era5.materialization import (
         _formatted_projection_columns as format_columns,
     )
 
-    return format_columns(transformed, accepted_indices, invariants, cell_slice)
+    return format_columns(
+        transformed, accepted_indices, invariants, cell_slice, projection_names
+    )
 
 
-def _arrow_projections(columns: dict[str, object]) -> dict[str, object]:
+def _arrow_projections(
+    columns: dict[str, object], projection_names: frozenset[str]
+) -> dict[str, object]:
     from heatstressbench.app.data.era5.materialization import _arrow_projections as project
 
-    return project(columns)
+    return project(columns, projection_names)
 
 
 def _source_batches(
@@ -488,7 +493,10 @@ def _format_fixed_array(
 
 
 def materialize_target_shards(
-    dataset: Era5RunDataset, shard: Era5ExecutionShard, output: Path
+    dataset: Era5RunDataset,
+    shard: Era5ExecutionShard,
+    output: Path,
+    targets: tuple[str, ...] | None = None,
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -496,7 +504,7 @@ def materialize_target_shards(
         materialize_target_shards as materialize,
     )
 
-    return materialize(dataset, shard, output)
+    return materialize(dataset, shard, output, targets)
 
 
 class Era5ShardedAdapter:
@@ -594,9 +602,15 @@ class Era5ShardedAdapter:
         }
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path
+        self,
+        dataset: object,
+        shard: object,
+        output: Path,
+        targets: tuple[str, ...] | None = None,
     ) -> MaterializedShard:
-        return materialize_target_shards(self._dataset(dataset), self._shard(shard), output)
+        return materialize_target_shards(
+            self._dataset(dataset), self._shard(shard), output, targets
+        )
 
     @staticmethod
     def _shard(shard: object) -> Era5ExecutionShard:

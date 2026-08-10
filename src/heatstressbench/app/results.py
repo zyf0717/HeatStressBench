@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Protocol
 
 from heatstressbench.errors import RunError
@@ -22,6 +23,7 @@ def _csv_identity(
     cycles: int,
     configuration_sha256: str,
     image_id: str | None,
+    operational_timings_ns: dict[str, int] | None = None,
 ) -> dict[str, object]:
     from heatstressbench.app.analysis.results import read_results
 
@@ -69,26 +71,35 @@ def _csv_identity(
         or manifest.get("image_id") not in {None, image_id}
     ):
         raise RunError(f"run result identity differs: {target}")
+    def digest(path: Path) -> str:
+        started = perf_counter_ns()
+        value = sha256_file(path)
+        if operational_timings_ns is not None:
+            operational_timings_ns["hashing_ns"] = (
+                operational_timings_ns.get("hashing_ns", 0) + perf_counter_ns() - started
+            )
+        return value
+
     result: dict[str, object] = {
         "manifest_path": "result-manifest.json",
-        "manifest_sha256": sha256_file(output / "result-manifest.json"),
+        "manifest_sha256": digest(output / "result-manifest.json"),
         "results_path": "results.csv",
-        "results_sha256": sha256_file(output / "results.csv"),
+        "results_sha256": digest(output / "results.csv"),
         "statuses": dict(sorted(Counter(row.status for row in rows).items())),
     }
     diagnostics = output / "diagnostics.csv"
     if diagnostics.is_file():
-        digest = sha256_file(diagnostics)
+        diagnostics_digest = digest(diagnostics)
         if (
             manifest.get("diagnostics_rows") != len(expected)
-            or manifest.get("diagnostics_sha256") != digest
+            or manifest.get("diagnostics_sha256") != diagnostics_digest
         ):
             raise RunError(f"run diagnostics identity differs: {target}")
         result.update(
             {
                 "diagnostics": {"path": "diagnostics.csv"},
                 "diagnostics_path": "diagnostics.csv",
-                "diagnostics_sha256": digest,
+                "diagnostics_sha256": diagnostics_digest,
             }
         )
     elif "diagnostics_rows" in manifest or "diagnostics_sha256" in manifest:
@@ -113,6 +124,7 @@ class ResultStore(Protocol):
         configuration_sha256: str,
         image_id: str,
         workload_sha256: str,
+        operational_timings_ns: dict[str, int] | None = None,
     ) -> dict[str, object]: ...
 
     def verify(
@@ -158,7 +170,14 @@ def _csv_finalize(
     configuration_sha256: str,
     image_id: str,
     workload_sha256: str,
+    operational_timings_ns: dict[str, int] | None = None,
 ) -> dict[str, object]:
+    started = perf_counter_ns()
+    hashing_before = (
+        operational_timings_ns.get("hashing_ns", 0)
+        if operational_timings_ns is not None
+        else 0
+    )
     result = _csv_identity(
         adapter_output,
         workload,
@@ -166,7 +185,13 @@ def _csv_finalize(
         cycles=cycles,
         configuration_sha256=configuration_sha256,
         image_id=image_id,
+        operational_timings_ns=operational_timings_ns,
     )
+    if operational_timings_ns is not None:
+        hashing_duration = operational_timings_ns.get("hashing_ns", 0) - hashing_before
+        operational_timings_ns["csv_validation_ns"] = (
+            perf_counter_ns() - started - hashing_duration
+        )
     result.update(
         {
             "configuration_sha256": configuration_sha256,

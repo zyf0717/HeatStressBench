@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import threading
 import warnings
 from datetime import UTC, date, datetime
@@ -356,7 +357,12 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
 def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     dataset = _dataset(tmp_path / "dataset")
     calls: list[str] = []
-    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
+    workloads: list[tuple[str, Path]] = []
+    monkeypatch.setattr(
+        run_execution,
+        "run_process",
+        _fake_process(calls=calls, workloads=workloads),
+    )
     output = tmp_path / "run"
     selected = TARGETS[1:]
 
@@ -373,6 +379,28 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     assert result["execution"]["target_order"] == list(selected)
     assert set(result["targets"]) == set(selected)
     assert calls == list(selected) * 2
+    assert {path.name for _target, path in workloads} == {
+        "julia.csv",
+        "modern.csv",
+        "pywbgt.csv",
+    }
+    timing_events = [
+        json.loads(line)
+        for line in (output / "operational-timings.jsonl").read_text().splitlines()
+    ]
+    phases = {event["phase"] for event in timing_events}
+    assert {
+        "checkpoint_write",
+        "csv_validation",
+        "hashing",
+        "parquet_encoding",
+        "projection_assembly",
+        "source_read",
+    } <= phases
+    assert all(
+        isinstance(event["duration_ns"], int) and event["duration_ns"] >= 0
+        for event in timing_events
+    )
     assert not (output / "state" / "2025-01-01" / "0001" / f"{TARGETS[0]}.json").exists()
     assert runs.verify(output)["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
@@ -470,9 +498,9 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     original_materialize = run_execution.materialize_shard
     materialized: list[str] = []
 
-    def track_materialization(root, adapter, verified, shard):
+    def track_materialization(root, adapter, verified, shard, targets):
         materialized.append(adapter.shard_id(shard))
-        return original_materialize(root, adapter, verified, shard)
+        return original_materialize(root, adapter, verified, shard, targets)
 
     monkeypatch.setattr(run_execution, "materialize_shard", track_materialization)
     calls.clear()

@@ -75,7 +75,11 @@ class FakeAdapter:
         }
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path
+        self,
+        dataset: object,
+        shard: object,
+        output: Path,
+        targets: tuple[str, ...],
     ) -> MaterializedShard:
         raise NotImplementedError
 
@@ -90,14 +94,14 @@ def _prepared(adapter: FakeAdapter, dataset: FakeDataset) -> PreparedDataset:
     )
 
 
-def _materialized(output: Path) -> MaterializedShard:
+def _materialized(output: Path, targets: tuple[str, ...] = TARGETS) -> MaterializedShard:
     output.mkdir(parents=True)
     output.chmod(0o777)
     workload = output / "workload.csv"
     workload.write_text("row_id\nrow-1\n", encoding="ascii")
     workload.chmod(0o444)
     target = TargetShard(workload, 1, "c" * 64)
-    return MaterializedShard(1, 0, "b" * 64, {}, "a" * 64, dict.fromkeys(TARGETS, target))
+    return MaterializedShard(1, 0, "b" * 64, {}, "a" * 64, dict.fromkeys(targets, target))
 
 
 def _run_definition(maximum_materializers: int, maximum_workers: int) -> dict[str, object]:
@@ -276,9 +280,13 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
 
     class FailingVerificationAdapter(FakeAdapter):
         def materialize_target_shards(
-            self, dataset: object, shard: object, output: Path
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
         ) -> MaterializedShard:
-            del dataset
+            del dataset, targets
             assert isinstance(shard, FakeShard)
             output.mkdir(parents=True)
             raise RuntimeError(f"verification failure: {shard.id}")
@@ -319,7 +327,11 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
 
     class ExecutingAdapter(FakeAdapter):
         def materialize_target_shards(
-            self, dataset: object, shard: object, output: Path
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
         ) -> MaterializedShard:
             nonlocal active_materializations, maximum_materializations, overlap_observed
             assert isinstance(shard, FakeShard)
@@ -334,7 +346,7 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
             threading.Event().wait(0.01)
             with metrics_lock:
                 active_materializations -= 1
-            return _materialized(output)
+            return _materialized(output, targets)
 
     def execute_unit(
         root: Path,
@@ -421,11 +433,15 @@ def test_saturated_execution_backpressures_parallel_materialization(
 
     class SaturatedAdapter(FakeAdapter):
         def materialize_target_shards(
-            self, dataset: object, shard: object, output: Path
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
         ) -> MaterializedShard:
             nonlocal materialized_count
             del dataset, shard
-            result = _materialized(output)
+            result = _materialized(output, targets)
             with metrics_lock:
                 materialized_count += 1
                 if materialized_count == maximum_materializers + maximum_workers:
@@ -488,7 +504,11 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
 
     class FailingAdapter(FakeAdapter):
         def materialize_target_shards(
-            self, dataset: object, shard: object, output: Path
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
         ) -> MaterializedShard:
             del dataset
             assert isinstance(shard, FakeShard)
@@ -497,7 +517,7 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
                 failure_started.set()
                 threading.Timer(0.1, active_release.set).start()
                 raise RuntimeError("unexpected materialization failure")
-            return _materialized(output)
+            return _materialized(output, targets)
 
     original_mkdtemp = run_execution.tempfile.mkdtemp
 
@@ -537,10 +557,14 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
 
     class InterruptibleAdapter(FakeAdapter):
         def materialize_target_shards(
-            self, dataset: object, shard: object, output: Path
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
         ) -> MaterializedShard:
             del dataset, shard
-            return _materialized(output)
+            return _materialized(output, targets)
 
     def interrupt(*args: object, **kwargs: object) -> bool:
         raise KeyboardInterrupt
