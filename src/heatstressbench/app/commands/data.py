@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import calendar
+from datetime import datetime
 from pathlib import Path
 
 from heatstressbench.app.catalog import describe, ids, load
@@ -21,6 +23,16 @@ def _preset(reference: str) -> tuple[str, Path]:
     return provider_id, path
 
 
+def _month(value: str, option: str) -> tuple[int, int]:
+    try:
+        parsed = datetime.strptime(value, "%Y-%m")
+    except ValueError as error:
+        raise RecordError(f"{option} must use YYYY-MM") from error
+    if parsed.strftime("%Y-%m") != value:
+        raise RecordError(f"{option} must use YYYY-MM")
+    return parsed.year, parsed.month
+
+
 def data(args: argparse.Namespace) -> int:
     preset = args.preset
     provider_id, preset_path = _preset(preset)
@@ -28,7 +40,17 @@ def data(args: argparse.Namespace) -> int:
     if args.action == "acquire":
         if provider.acquire is None:
             raise RecordError(f"preset does not acquire remote data: {preset}")
-        emit(provider.acquire(preset_path, Path(args.output)))
+        start_year, start_month = _month(args.from_month, "--from")
+        end_year, end_month = _month(args.to_month, "--to")
+        start = datetime(start_year, start_month, 1).date()
+        end = datetime(
+            end_year,
+            end_month,
+            calendar.monthrange(end_year, end_month)[1],
+        ).date()
+        if start > end:
+            raise RecordError("--from must not be after --to")
+        emit(provider.acquire(preset_path, Path(args.output), start, end))
         return 0
 
     bundle = Path(args.output if args.action == "build" else args.bundle)

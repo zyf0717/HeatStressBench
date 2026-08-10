@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import shutil
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,16 +12,24 @@ import pytest
 
 from heatstressbench.app.data.generator_n.serialization import canonical_json_bytes, sha256_hex
 from heatstressbench.app.data.nasa_power import (
-    EXPECTED_REQUESTS,
-    EXPECTED_ROWS,
     PARAMETERS,
     acquire_nasa_power,
     build_nasa_power_bundle,
     requests,
     verify_nasa_power_bundle,
 )
-from heatstressbench.app.data.nasa_power.source import _normalized_radiation_partition
-from heatstressbench.errors import VerificationError
+from heatstressbench.app.data.nasa_power.source import (
+    LOCATIONS,
+    _normalized_radiation_partition,
+    expected_rows,
+)
+from heatstressbench.errors import BundleError, VerificationError
+
+TEST_START = date(2025, 3, 15)
+TEST_END = date(2025, 3, 28)
+SPECIFICATIONS = requests(TEST_START, TEST_END)
+EXPECTED_REQUESTS = len(SPECIFICATIONS)
+EXPECTED_ROWS = expected_rows(SPECIFICATIONS)
 
 
 class _Response:
@@ -38,9 +46,16 @@ class _Response:
         return self.content
 
 
-def _payload(start: str, *, fill_first: bool = False, api_version: str = "v2.9.6") -> bytes:
+def _payload(
+    start: str,
+    end: str,
+    *,
+    fill_first: bool = False,
+    api_version: str = "v2.9.6",
+) -> bytes:
     first = datetime.strptime(start, "%Y%m%d")
-    end = (first + timedelta(days=13)).strftime("%Y%m%d")
+    last = datetime.strptime(end, "%Y%m%d")
+    hours = ((last - first).days + 1) * 24
     series: dict[str, dict[str, float]] = {}
     values = {
         "T2M": 30.0,
@@ -54,7 +69,7 @@ def _payload(start: str, *, fill_first: bool = False, api_version: str = "v2.9.6
     for parameter in PARAMETERS:
         series[parameter] = {
             (first + timedelta(hours=hour)).strftime("%Y%m%d%H"): value
-            for hour, value in ((ordinal, values[parameter]) for ordinal in range(14 * 24))
+            for hour, value in ((ordinal, values[parameter]) for ordinal in range(hours))
         }
     if fill_first:
         series["T2M"][first.strftime("%Y%m%d%H")] = -999
@@ -102,11 +117,22 @@ def _source_notes(path: Path) -> None:
 
 
 def test_frozen_requests_are_complete_and_canonical() -> None:
-    specifications = requests()
+    specifications = SPECIFICATIONS
     assert len(specifications) == EXPECTED_REQUESTS
     assert len({item.filename for item in specifications}) == EXPECTED_REQUESTS
     assert "time-standard=UTC" in specifications[0].url
     assert "parameters=T2M,T2MDEW,RH2M,PS,WS10M" in specifications[0].url
+
+
+def test_requests_support_inclusive_cross_year_month_ranges() -> None:
+    specifications = requests(date(2024, 12, 1), date(2025, 1, 31))
+    assert len(specifications) == len(LOCATIONS) * 2
+    assert {item.location_id for item in specifications} == {item[0] for item in LOCATIONS}
+    assert specifications[0].window_id == "2024-12"
+    assert specifications[1].window_id == "2025-01"
+    assert expected_rows(specifications) == 12 * (31 + 31) * 24
+    with pytest.raises(BundleError, match="starts at 2001-01"):
+        requests(date(2000, 12, 1), date(2001, 1, 31))
 
 
 @pytest.mark.parametrize(
@@ -134,16 +160,18 @@ def test_low_ghi_boundary_discards_positive_direct_noise() -> None:
 
 
 def test_acquire_build_and_verify_promoted_bundle(tmp_path: Path) -> None:
-    specifications = iter(requests())
+    specifications = iter(SPECIFICATIONS)
 
     def opener(url: str) -> _Response:
         specification = next(specifications)
         assert url == specification.url
-        return _Response(_payload(specification.start, api_version="v-next"))
+        return _Response(_payload(specification.start, specification.end, api_version="v-next"))
 
     acquisition = tmp_path / "acquisition"
     acquire_nasa_power(
         acquisition,
+        start=TEST_START,
+        end=TEST_END,
         accessed_at=datetime(2026, 7, 31, tzinfo=UTC),
         opener=opener,
     )
@@ -181,19 +209,19 @@ def test_acquire_build_and_verify_promoted_bundle(tmp_path: Path) -> None:
 
 
 def test_fill_value_is_explicitly_rejected_without_imputation(tmp_path: Path) -> None:
-    specifications = iter(requests())
+    specifications = iter(SPECIFICATIONS)
     first_call = True
 
     def opener(url: str) -> _Response:
         nonlocal first_call
         specification = next(specifications)
         assert url == specification.url
-        content = _payload(specification.start, fill_first=first_call)
+        content = _payload(specification.start, specification.end, fill_first=first_call)
         first_call = False
         return _Response(content)
 
     acquisition = tmp_path / "acquisition"
-    acquire_nasa_power(acquisition, opener=opener)
+    acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=opener)
     rights = tmp_path / "source-notes.json"
     _source_notes(rights)
     bundle = tmp_path / "bundle"
@@ -206,15 +234,15 @@ def test_fill_value_is_explicitly_rejected_without_imputation(tmp_path: Path) ->
 @pytest.fixture(scope="module")
 def verified_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
     tmp_path = tmp_path_factory.mktemp("nasa-power-bundle")
-    specifications = iter(requests())
+    specifications = iter(SPECIFICATIONS)
 
     def opener(url: str) -> _Response:
         specification = next(specifications)
         assert url == specification.url
-        return _Response(_payload(specification.start))
+        return _Response(_payload(specification.start, specification.end))
 
     acquisition = tmp_path / "acquisition"
-    acquire_nasa_power(acquisition, opener=opener)
+    acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=opener)
     rights = tmp_path / "source-notes.json"
     _source_notes(rights)
     bundle = tmp_path / "bundle"
@@ -226,7 +254,7 @@ def verified_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.mark.parametrize(
     "relative",
     [
-        "raw/singapore-march.json",
+        "raw/singapore-2025-03.json",
         "acquisition.json",
         "source-notes.json",
         "requests.json",
@@ -289,7 +317,7 @@ def test_verification_rejects_rebound_source_identity_changes(
 ) -> None:
     bundle = tmp_path / field
     shutil.copytree(verified_bundle, bundle)
-    relative = "raw/singapore-march.json"
+    relative = "raw/singapore-2025-03.json"
     payload = json.loads((bundle / relative).read_bytes())
     if field == "units":
         payload["parameters"]["T2M"]["units"] = value
@@ -307,7 +335,7 @@ def test_verification_rejects_removed_and_extra_raw_files(
 ) -> None:
     removed = tmp_path / "removed"
     shutil.copytree(verified_bundle, removed)
-    (removed / "raw/singapore-march.json").unlink()
+    (removed / "raw/singapore-2025-03.json").unlink()
     with pytest.raises(VerificationError, match="paths differ"):
         verify_nasa_power_bundle(removed)
 

@@ -13,8 +13,6 @@ from pathlib import Path
 
 from heatstressbench.app.data.nasa_power.source import (
     ACQUISITION_FILENAME,
-    EXPECTED_REQUESTS,
-    EXPECTED_ROWS,
     HEADER,
     MANIFEST_FILENAME,
     RAW_DIRECTORY,
@@ -30,8 +28,9 @@ from heatstressbench.app.data.nasa_power.source import (
     _is_whole_second_utc,
     _load_response,
     _utc_text,
+    expected_rows,
+    load_request_specifications,
     request_record,
-    requests,
 )
 from heatstressbench.errors import BundleError, VerificationError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_hex
@@ -52,13 +51,12 @@ def build_nasa_power_bundle(
     if output.exists() or output.is_symlink():
         raise BundleError(f"output already exists: {output}")
     request_bytes = (source / REQUESTS_FILENAME).read_bytes()
-    if request_bytes != canonical_json_bytes(request_record()):
-        raise BundleError("NASA POWER request record differs from the frozen design")
+    specifications = load_request_specifications(source / REQUESTS_FILENAME)
+    source_row_count = expected_rows(specifications)
     acquisition = _canonical_json_record(source / ACQUISITION_FILENAME)
     acquisition_artifacts = acquisition.get("artifacts")
-    if (
-        not isinstance(acquisition_artifacts, list)
-        or len(acquisition_artifacts) != EXPECTED_REQUESTS
+    if not isinstance(acquisition_artifacts, list) or len(acquisition_artifacts) != len(
+        specifications
     ):
         raise BundleError("NASA POWER acquisition artifact count differs")
     notes_bytes = (
@@ -84,7 +82,7 @@ def build_nasa_power_bundle(
     artifacts_by_path = {
         item.get("path"): item for item in acquisition_artifacts if isinstance(item, dict)
     }
-    for specification in requests():
+    for specification in specifications:
         relative = f"{RAW_DIRECTORY}/{specification.filename}"
         path = source / relative
         content = path.read_bytes()
@@ -113,7 +111,7 @@ def build_nasa_power_bundle(
         response_records.append(
             {"bytes": len(content), "path": relative, "sha256": sha256_hex(content)}
         )
-    if len(workload_lines) + len(rejection_lines) != EXPECTED_ROWS:
+    if len(workload_lines) + len(rejection_lines) != source_row_count:
         raise BundleError("NASA POWER normalized and rejected row coverage differs")
     workload = (",".join(HEADER) + "\n").encode("ascii") + b"".join(workload_lines)
     row_digests = b"row_id,sha256\n" + b"".join(
@@ -160,7 +158,7 @@ def build_nasa_power_bundle(
         "schema": {"id": SCHEMA_ID},
         "snapshot": {"id": SNAPSHOT_ID, "revision": "1", "state": "Exploratory"},
         "source_metadata": metadata_records,
-        "source_row_count": EXPECTED_ROWS,
+        "source_row_count": source_row_count,
         "executable_row_count": len(workload_lines),
         "rejected_row_count": len(rejection_lines),
         "transformations": [
@@ -185,7 +183,7 @@ def build_nasa_power_bundle(
         _write_exclusive(temporary / SOURCE_NOTES_FILENAME, notes_bytes)
         raw_output = temporary / RAW_DIRECTORY
         raw_output.mkdir()
-        for specification in requests():
+        for specification in specifications:
             _write_exclusive(
                 raw_output / specification.filename,
                 (source / RAW_DIRECTORY / specification.filename).read_bytes(),
@@ -233,7 +231,6 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         or not _is_whole_second_utc(manifest.get("created_at_utc"))
         or manifest.get("exploratory") is not True
         or manifest.get("schema") != {"id": SCHEMA_ID}
-        or manifest.get("source_row_count") != EXPECTED_ROWS
         or manifest.get("transformations")
         != [
             "interval-start-to-midpoint-v1",
@@ -247,9 +244,14 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     snapshot = manifest.get("snapshot")
     if snapshot != {"id": SNAPSHOT_ID, "revision": "1", "state": "Exploratory"}:
         raise VerificationError("NASA POWER snapshot identity differs")
-    expected_request_bytes = canonical_json_bytes(request_record())
-    if (bundle / REQUESTS_FILENAME).read_bytes() != expected_request_bytes:
-        raise VerificationError("NASA POWER request record differs")
+    try:
+        specifications = load_request_specifications(bundle / REQUESTS_FILENAME)
+    except (BundleError, OSError) as error:
+        raise VerificationError("NASA POWER request record differs") from error
+    expected_request_bytes = canonical_json_bytes(request_record(specifications))
+    source_row_count = expected_rows(specifications)
+    if manifest.get("source_row_count") != source_row_count:
+        raise VerificationError("NASA POWER source row count differs")
     records = manifest.get("records")
     if not isinstance(records, dict) or not {
         "acquisition",
@@ -292,14 +294,14 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         or not _is_whole_second_utc(acquisition.get("accessed_at_utc"))
         or canonical_json_bytes(acquisition) != acquisition_content
         or acquisition.get("format_version") != 1
-        or acquisition.get("request_count") != EXPECTED_REQUESTS
+        or acquisition.get("request_count") != len(specifications)
         or acquisition.get("requests_sha256") != sha256_hex(expected_request_bytes)
     ):
         raise VerificationError("NASA POWER acquisition record differs")
     if not isinstance(notes, dict) or canonical_json_bytes(notes) != notes_content:
         raise VerificationError("NASA POWER source notes differ")
 
-    expected_relative_paths = [f"{RAW_DIRECTORY}/{item.filename}" for item in requests()]
+    expected_relative_paths = [f"{RAW_DIRECTORY}/{item.filename}" for item in specifications]
     raw_directory = bundle / RAW_DIRECTORY
     try:
         actual_relative_paths = sorted(
@@ -310,9 +312,8 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         raw_entries = list(raw_directory.iterdir())
     except OSError as error:
         raise VerificationError("NASA POWER raw response directory is absent") from error
-    if (
-        actual_relative_paths != sorted(expected_relative_paths)
-        or len(raw_entries) != EXPECTED_REQUESTS
+    if actual_relative_paths != sorted(expected_relative_paths) or len(raw_entries) != len(
+        specifications
     ):
         raise VerificationError("NASA POWER raw response paths differ")
 
@@ -321,8 +322,8 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     if (
         not isinstance(acquisition_artifacts, list)
         or not isinstance(response_records, list)
-        or len(acquisition_artifacts) != EXPECTED_REQUESTS
-        or len(response_records) != EXPECTED_REQUESTS
+        or len(acquisition_artifacts) != len(specifications)
+        or len(response_records) != len(specifications)
     ):
         raise VerificationError("NASA POWER response record count differs")
     acquisition_by_path: dict[str, dict[str, object]] = {}
@@ -346,7 +347,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     workload_lines: list[bytes] = []
     rejection_lines: list[bytes] = []
     parsed_metadata: list[dict[str, object]] = []
-    for specification in requests():
+    for specification in specifications:
         relative = f"{RAW_DIRECTORY}/{specification.filename}"
         content = (bundle / relative).read_bytes()
         digest = sha256_hex(content)
@@ -417,7 +418,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
     if (
         not isinstance(row_count, int)
         or not isinstance(rejected_row_count, int)
-        or row_count + rejected_row_count != EXPECTED_ROWS
+        or row_count + rejected_row_count != source_row_count
     ):
         raise VerificationError("NASA POWER manifest row coverage differs")
     if not rows or tuple(rows[0]) != HEADER or len(rows) - 1 != row_count:

@@ -191,7 +191,15 @@ def _source(tmp_path: Path) -> tuple[VerifiedEra5Acquisition, Path, Path]:
         artifacts[f"raw/2025/{month:02d}/instantaneous.nc"] = instantaneous
         artifacts[f"raw/2025/{month:02d}/accumulated.nc"] = accumulated
     return (
-        VerifiedEra5Acquisition(source, 2025, "a" * 64, "sha256:" + "b" * 64, 123, artifacts),
+        VerifiedEra5Acquisition(
+            source,
+            2025,
+            "a" * 64,
+            "sha256:" + "b" * 64,
+            123,
+            artifacts,
+            frozenset((2025, month) for month in range(1, 13)),
+        ),
         instantaneous,
         accumulated,
     )
@@ -202,7 +210,7 @@ def test_manifest_only_bundle_and_adapter_dispatch(tmp_path: Path, monkeypatch) 
     monkeypatch.setattr(
         era5_monthly_sharded,
         "verify_global_era5_acquisition",
-        lambda path: acquisition,
+        lambda path, **_kwargs: acquisition,
     )
     output = tmp_path / "bundle"
 
@@ -226,11 +234,11 @@ def test_manifest_only_bundle_and_adapter_dispatch(tmp_path: Path, monkeypatch) 
 
 def test_run_preparation_verifies_only_selected_month_once(tmp_path: Path, monkeypatch) -> None:
     acquisition, _, _ = _source(tmp_path)
-    calls: list[frozenset[int] | None] = []
+    calls: list[frozenset[tuple[int, int]] | None] = []
 
-    def verify(path: Path, *, months=None) -> VerifiedEra5Acquisition:
+    def verify(path: Path, *, periods=None) -> VerifiedEra5Acquisition:
         assert path == acquisition.root
-        calls.append(months)
+        calls.append(periods)
         return acquisition
 
     monkeypatch.setattr(era5_monthly_sharded, "verify_global_era5_acquisition", verify)
@@ -242,7 +250,7 @@ def test_run_preparation_verifies_only_selected_month_once(tmp_path: Path, monke
         date(2025, 1, 1),
     )
 
-    assert calls == [frozenset({1})]
+    assert calls == [frozenset({(2025, 1)})]
     assert tuple(day.date for day in dataset.days) == (date(2025, 1, 1),)
 
 

@@ -7,7 +7,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
@@ -25,7 +25,7 @@ from heatstressbench.errors import ExecutionError, RunError, TargetError
 from heatstressbench.framework.execution import inspect_image
 from heatstressbench.framework.records import canonical_json, read_object, sha256_bytes
 
-DEFAULT_GLOBAL_ERA5_SOURCE = Path(".hsb/acquired/era5-global-2025")
+DEFAULT_GLOBAL_ERA5_SOURCE = Path(".hsb/acquired/era5-global")
 CONTENT_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
@@ -34,6 +34,12 @@ class ResolvedDataset:
     prepared: PreparedDataset
     availability: str
     metadata: dict[str, object]
+
+
+def default_global_era5_source(start: date, end: date) -> Path:
+    return DEFAULT_GLOBAL_ERA5_SOURCE / (
+        f"{start.year:04d}-{start.month:02d}_to_{end.year:04d}-{end.month:02d}"
+    )
 
 
 def external_dataset_source(
@@ -56,10 +62,16 @@ def external_dataset_source(
     content_id = source.get("content_id") if isinstance(source, dict) else None
     if not isinstance(content_id, str) or CONTENT_ID.fullmatch(content_id) is None:
         raise RunError("external dataset content identity differs")
+    descriptor_source = descriptor.get("source")
+    try:
+        start = datetime.strptime(str(descriptor_source["date_from"]), "%Y-%m").date()  # type: ignore[index]
+        end = datetime.strptime(str(descriptor_source["date_to"]), "%Y-%m").date()  # type: ignore[index]
+    except (KeyError, TypeError, ValueError) as error:
+        raise RunError("external dataset date range differs") from error
     candidate = (
         explicit.expanduser().resolve()
         if explicit is not None
-        else DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
+        else default_global_era5_source(start, end).resolve()
     )
     if not candidate.is_dir():
         raise RunError(
@@ -119,9 +131,6 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
         manifest_path = existing / "manifest.json"
         adapter = adapter_for_manifest(manifest_path) if manifest_path.is_file() else None
         expected_schema = definition.get("schema")
-        if provider_id == "era5" and expected_schema is None:
-            from heatstressbench.app.data.era5 import SCHEMA_ID as expected_schema
-
         manifest = read_object(manifest_path) if adapter is not None else {}
         actual_schema = manifest.get("schema_id")
         if actual_schema is None:
@@ -139,7 +148,19 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
                 )
                 if not isinstance(content_id, str):
                     raise RunError("external dataset content identity differs")
-                external_source = DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
+                descriptor_source = manifest.get("source")
+                try:
+                    source_start = datetime.strptime(
+                        str(descriptor_source["date_from"]),
+                        "%Y-%m",  # type: ignore[index]
+                    ).date()
+                    source_end = datetime.strptime(
+                        str(descriptor_source["date_to"]),
+                        "%Y-%m",  # type: ignore[index]
+                    ).date()
+                except (KeyError, TypeError, ValueError) as error:
+                    raise RunError("external dataset date range differs") from error
+                external_source = default_global_era5_source(source_start, source_end).resolve()
                 if not external_source.is_dir():
                     raise RunError(
                         f"external dataset source is required: {content_id}; "
@@ -148,8 +169,8 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
             return ResolvedDataset(
                 prepare_dataset(
                     existing,
-                    start=config.dataset.date_from,
-                    end=config.dataset.date_to,
+                    start=config.dataset.date_from if provider_id == "era5" else None,
+                    end=config.dataset.date_to if provider_id == "era5" else None,
                     external_source=external_source,
                 ),
                 "external-content-addressed" if external_source is not None else "bundled",
@@ -166,12 +187,15 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
         source = existing
         source_metadata = {"input_source": {"kind": "acquisition"}}
     elif implementation.acquire is not None:
+        assert config.dataset.date_from is not None and config.dataset.date_to is not None
         source = (
-            DEFAULT_GLOBAL_ERA5_SOURCE.resolve()
-            if provider_id == "era5" and preset_id == "era5-global-2025"
+            default_global_era5_source(config.dataset.date_from, config.dataset.date_to).resolve()
+            if provider_id == "era5" and preset_id == "era5-global"
             else workspace / "acquisition"
         )
-        implementation.acquire(preset_path, source)
+        implementation.acquire(
+            preset_path, source, config.dataset.date_from, config.dataset.date_to
+        )
     inputs = BuildInputs(preset_path, source=source)
     prepare = getattr(implementation, "prepare", None)
     verified = (
@@ -191,13 +215,13 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
     return ResolvedDataset(
         prepare_dataset(
             output,
-            start=config.dataset.date_from,
-            end=config.dataset.date_to,
+            start=config.dataset.date_from if provider_id == "era5" else None,
+            end=config.dataset.date_to if provider_id == "era5" else None,
             verified=verified,
         ),
         (
             "bundled"
-            if provider_id != "era5" or preset_id != "era5-global-2025"
+            if provider_id != "era5" or preset_id != "era5-global"
             else "external-content-addressed"
         ),
         {

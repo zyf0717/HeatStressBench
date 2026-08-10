@@ -278,7 +278,6 @@ _SINGLE_SHARD_SCHEMAS = {
     "hsb-wbgt-input-v1": ("generator-n", "generated"),
     "hsb-wbgt-dataset-v1": ("local-csv", "generated"),
     "hsb-wbgt-realistic-input-v1": ("nasa-power", "nasa-power"),
-    "hsb-wbgt-era5-land-hourly-v1": ("era5", "era5"),
     "hsb-wbgt-decomposition-sweep-v1": ("decomposition-sweep", "decomposition"),
     "hsb-wbgt-decomposition-sweep-v2": ("decomposition-sweep", "decomposition"),
 }

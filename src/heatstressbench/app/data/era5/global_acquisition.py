@@ -130,6 +130,7 @@ def _final_record(
     request_bytes: bytes,
     started_at: str,
 ) -> dict[str, object]:
+    valid_time_range = _request_record(year, requests)["valid_time_range"]
     return {
         "artifacts": [artifacts[request.path] for request in requests],
         "completed_at_utc": _utc_now(),
@@ -148,10 +149,7 @@ def _final_record(
         },
         "started_at_utc": started_at,
         "total_bytes": sum(int(record["bytes"]) for record in artifacts.values()),
-        "valid_time_range": [
-            f"{year}-01-01T00:00:00Z",
-            f"{year}-12-31T23:00:00Z",
-        ],
+        "valid_time_range": valid_time_range,
     }
 
 
@@ -159,6 +157,7 @@ def _acquire_global_era5_locked(
     year: int,
     output: Path,
     *,
+    months: frozenset[int] | None = None,
     maximum_active_jobs: int = DEFAULT_MAXIMUM_ACTIVE_JOBS,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     minimum_free_bytes: int = DEFAULT_MINIMUM_FREE_BYTES,
@@ -168,9 +167,9 @@ def _acquire_global_era5_locked(
     validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
     sleeper: Callable[[float], None] = time.sleep,
 ) -> Era5DownloadSummary:
-    """Acquire one full global year with bounded asynchronous CDS jobs."""
+    """Acquire selected global ERA5 months with bounded asynchronous CDS jobs."""
 
-    requests = acquisition_requests(year)
+    requests = acquisition_requests(year, months)
     by_path = {request.path: request for request in requests}
     request_record = _request_record(year, requests)
     request_bytes = canonical_json_bytes(request_record)
@@ -367,6 +366,7 @@ def acquire_global_era5(
     year: int,
     output: Path,
     *,
+    months: frozenset[int] | None = None,
     maximum_active_jobs: int = DEFAULT_MAXIMUM_ACTIVE_JOBS,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     minimum_free_bytes: int = DEFAULT_MINIMUM_FREE_BYTES,
@@ -376,7 +376,7 @@ def acquire_global_era5(
     validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
     sleeper: Callable[[float], None] = time.sleep,
 ) -> Era5DownloadSummary:
-    """Acquire one full global year under an exclusive output lock."""
+    """Acquire selected global ERA5 months under an exclusive output lock."""
 
     if not 1 <= maximum_active_jobs <= 10:
         raise BundleError("ERA5 maximum active jobs must be between 1 and 10")
@@ -396,6 +396,7 @@ def acquire_global_era5(
             return _acquire_global_era5_locked(
                 year,
                 resolved_output,
+                months=months,
                 maximum_active_jobs=maximum_active_jobs,
                 poll_seconds=poll_seconds,
                 minimum_free_bytes=minimum_free_bytes,

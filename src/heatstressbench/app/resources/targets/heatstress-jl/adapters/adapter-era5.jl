@@ -140,7 +140,7 @@ diagnostics_manifest = diagnostics_enabled ? string(
 open(joinpath(output_dir, "result-manifest.json"), "w") do stream
     print(
         stream,
-        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-era5-land-wind-height-v2\",",
+        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-era5-global-wind-height-v2\",",
         "\"cycles\":", cycles, ",",
         diagnostics_manifest,
         "\"format_version\":1,",

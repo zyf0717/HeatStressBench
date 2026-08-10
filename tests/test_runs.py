@@ -52,16 +52,18 @@ def test_external_dataset_source_is_resolved_by_content_identity(
             {
                 "source": {
                     "content_id": content_id,
+                    "date_from": "2025-01",
+                    "date_to": "2025-01",
                     "kind": "era5-global-acquisition",
-                    "year": 2025,
                 }
             }
         )
     )
     manifest = {"reproduction": {"dataset": "external-content-addressed"}}
-    cached = tmp_path / "acquired"
+    cached_root = tmp_path / "acquired"
+    cached = cached_root / "2025-01_to_2025-01"
     cached.mkdir(parents=True)
-    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", cached)
+    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", cached_root)
     assert run_resolution.external_dataset_source(root, manifest, None) == cached
 
     relocated = tmp_path / "relocated"
@@ -206,7 +208,7 @@ def _synthetic_bundle(root: Path, profile: str) -> tuple[str, str, DatasetBundle
         }
     else:
         variant = "era5"
-        schema = "hsb-era5-land-hourly-v1"
+        schema = "hsb-wbgt-era5-global-hourly-v1"
         row = {
             **canonical,
             "wind_speed_10m_m_s": canonical["wind_speed_m_s"],
@@ -954,7 +956,7 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
         template_yaml().replace(
             "dataset:\n  preset: generator-n",
             "dataset:\n"
-            "  preset: era5-global-2025\n"
+            "  preset: era5-global\n"
             "  path: acquired/raw/2025/01/instantaneous.nc\n"
             "  date_from: 2025-01-01\n"
             "  date_to: 2025-01-07",
@@ -998,14 +1000,18 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
 def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        template_yaml().replace("preset: generator-n", "preset: era5-global-2025"),
+        template_yaml().replace(
+            "preset: generator-n",
+            "preset: era5-global\n  date_from: 2025-01-01\n  date_to: 2025-01-31",
+        ),
         encoding="utf-8",
     )
     config = resolve_config(load_yaml(config_path), check_environment=False)
-    durable = tmp_path / "acquired" / "era5-global-2025"
+    durable_root = tmp_path / "acquired" / "era5-global"
+    durable = durable_root / "2025-01_to_2025-01"
     acquired: list[Path] = []
 
-    def acquire(_preset: Path, output: Path) -> None:
+    def acquire(_preset: Path, output: Path, _start, _end) -> None:
         acquired.append(output)
         output.mkdir(parents=True)
 
@@ -1016,7 +1022,7 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
         assert adapter is not None
         return adapter.verify_dataset(output)
 
-    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", durable)
+    monkeypatch.setattr(run_resolution, "DEFAULT_GLOBAL_ERA5_SOURCE", durable_root)
     monkeypatch.setattr(
         run_resolution,
         "data_provider",

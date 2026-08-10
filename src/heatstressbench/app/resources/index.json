@@ -5,10 +5,9 @@
   },
   "presets": {
     "decomposition-sweep": "presets/decomposition-sweep.json",
-    "era5-global-2025": "presets/era5-global-2025.json",
-    "era5-land-2025-pilot": "presets/era5-land-2025-pilot.json",
+    "era5-global": "presets/era5-global.json",
     "generator-n": "presets/generator-n.json",
-    "nasa-power-2025": "presets/nasa-power-2025.json"
+    "nasa-power": "presets/nasa-power.json"
   },
   "targets": {
     "heatstress": "targets/heatstress/recipe.json",

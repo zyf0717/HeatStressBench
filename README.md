@@ -98,9 +98,8 @@ never modified automatically.
 
 ## Data
 
-Packaged presets are `generator-n`, `nasa-power-2025`,
-`era5-land-2025-pilot`, `era5-global-2025`, and the advanced
-`decomposition-sweep` design. Local CSV can use exact canonical headers or an
+Packaged presets are `generator-n`, `nasa-power`, `era5-global`, and the
+advanced `decomposition-sweep` design. Local CSV can use exact canonical headers or an
 explicit mapping JSON. NetCDF has a schema boundary but is intentionally not
 executable in this release.
 
@@ -111,24 +110,36 @@ uv sync --extra era5 --extra analysis
 uv run hsb doctor run.yaml
 ```
 
-An existing ERA5 acquisition or built bundle can be reused without credentials.
-Point the preset at its directory (or at a file inside it) and optionally select
-an inclusive date window:
+Acquire any inclusive calendar-month range supported by the upstream source:
+
+```sh
+uv run hsb data acquire era5-global .hsb/acquired/era5-global/2024-12_to_2025-01 \
+  --from 2024-12 --to 2025-01
+uv run hsb data acquire nasa-power .hsb/acquired/nasa-power/2024-12_to_2025-01 \
+  --from 2024-12 --to 2025-01
+```
+
+Only canonical `YYYY-MM` values are accepted. ERA5 begins at `1940-01`; NASA
+POWER hourly UTC data begins at `2001-01`. The providers decide upper-range
+availability. An existing ERA5 acquisition or built bundle can be reused without
+credentials. Point the preset at its directory (or at a file inside it) and
+optionally select an inclusive daily execution window:
 
 ```yaml
 dataset:
-  preset: era5-global-2025
-  path: .hsb/acquired/era5-global-2025
+  preset: era5-global
+  path: .hsb/acquired/era5-global/2025-01_to_2025-01
   date_from: 2025-01-01
   date_to: 2025-01-07
 ```
 
-Global acquisitions are retained at `.hsb/acquired/era5-global-2025` by default.
+Automatic global acquisitions are retained under
+`.hsb/acquired/era5-global/FROM_to_TO` by default.
 A manifest-only run can be relocated independently of its large source:
 
 ```sh
-hsb run RUN/run-manifest.json --dataset-source /data/era5-2025
-hsb resume RUN --dataset-source /data/era5-2025
+hsb run RUN/run-manifest.json --dataset-source /data/era5-range
+hsb resume RUN --dataset-source /data/era5-range
 ```
 
 Locations are supplied at execution time; the recorded content ID remains the

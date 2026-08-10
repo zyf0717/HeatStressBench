@@ -5,8 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from heatstressbench.app.data.bundle import DatasetBundle, verify_dataset_bundle
-from heatstressbench.app.data.era5 import SCHEMA_ID as ERA5_SCHEMA_ID
-from heatstressbench.app.data.era5 import verify_era5_bundle
 from heatstressbench.app.data.generator_n.bundle import verify_bundle
 from heatstressbench.app.data.nasa_power import verify_nasa_power_bundle
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
@@ -113,11 +111,6 @@ def wbgt_bundle(root: Path) -> tuple[str, str, DatasetBundle]:
 
     if schema_id in SUPPORTED_SCHEMA_IDS:
         return "decomposition-sweep", "decomposition", decomposition_bundle(root)
-    if schema_id == ERA5_SCHEMA_ID:
-        verify_era5_bundle(root)
-        bundle = verify_dataset_bundle(root)
-        executable = _declared_artifact(root, _data_artifact_path(manifest))
-        return "era5", "era5", _with_executable(bundle, executable)
     if schema_id == LOCAL_CSV_SCHEMA_ID:
         bundle = verify_dataset_bundle(root)
         executable = _declared_artifact(root, _data_artifact_path(manifest))

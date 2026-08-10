@@ -17,9 +17,7 @@ versions:
       - {dataset: decomposition-sweep, mode: performance}
       - {dataset: csv, mode: comparison}
       - {dataset: csv, mode: performance}
-      - {dataset: nasa-power-2025, mode: comparison}
-      - {dataset: nasa-power-2025, mode: performance}
-      - {dataset: era5-land-2025-pilot, mode: comparison}
-      - {dataset: era5-land-2025-pilot, mode: performance}
-      - {dataset: era5-global-2025, mode: comparison}
-      - {dataset: era5-global-2025, mode: performance}
+      - {dataset: nasa-power, mode: comparison}
+      - {dataset: nasa-power, mode: performance}
+      - {dataset: era5-global, mode: comparison}
+      - {dataset: era5-global, mode: performance}

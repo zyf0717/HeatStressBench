@@ -243,7 +243,10 @@ def test_netcdf_has_explicit_unsupported_diagnostic(tmp_path: Path) -> None:
 def test_era5_credentials_are_checked_before_acquisition(tmp_path: Path, monkeypatch) -> None:
     content = (
         template_yaml()
-        .replace("preset: generator-n", "preset: era5-land-2025-pilot")
+        .replace(
+            "preset: generator-n",
+            "preset: era5-global\n  date_from: 2025-01-01\n  date_to: 2025-01-31",
+        )
         .replace("pairwise: true", "pairwise: false")
     )
     path = _write_config(tmp_path / "run.yaml", content)
@@ -284,7 +287,7 @@ def test_era5_preset_accepts_existing_source_and_date_window(tmp_path: Path) -> 
     content = template_yaml().replace(
         "dataset:\n  preset: generator-n",
         "dataset:\n"
-        "  preset: era5-global-2025\n"
+        "  preset: era5-global\n"
         "  path: era5-acquisition\n"
         "  date_from: 2025-01-01\n"
         "  date_to: 2025-01-07",
@@ -305,7 +308,7 @@ def test_validate_json_serializes_dataset_dates(tmp_path: Path, capsys, monkeypa
     content = template_yaml().replace(
         "dataset:\n  preset: generator-n",
         "dataset:\n"
-        "  preset: era5-global-2025\n"
+        "  preset: era5-global\n"
         "  path: era5-acquisition\n"
         "  date_from: 2025-01-01\n"
         "  date_to: 2025-01-01",

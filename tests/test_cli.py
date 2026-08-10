@@ -67,6 +67,27 @@ def test_legacy_orchestration_surfaces_are_removed() -> None:
         importlib.import_module("heatstressbench.app.wbgt.decomposition.matched")
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("heatstressbench.app.runs")
+
+
+def test_acquisition_cli_uses_only_inclusive_year_month_range() -> None:
+    parsed = parser().parse_args(
+        [
+            "data",
+            "acquire",
+            "era5-global",
+            "output",
+            "--from",
+            "2024-12",
+            "--to",
+            "2025-01",
+        ]
+    )
+    assert parsed.from_month == "2024-12"
+    assert parsed.to_month == "2025-01"
+    with pytest.raises(SystemExit):
+        parser().parse_args(
+            ["data", "acquire", "era5-global", "output", "--year", "2025", "--month", "1"]
+        )
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("heatstressbench.app.runs")
 
@@ -95,7 +116,7 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
             [
                 "data",
                 "build",
-                "era5-global-2025",
+                "era5-global",
                 str(output),
                 "--source",
                 str(source),
@@ -109,7 +130,7 @@ def test_global_era5_profile_builds_and_verifies_monthly_descriptor(
             [
                 "data",
                 "verify",
-                "era5-global-2025",
+                "era5-global",
                 str(output),
                 "--source",
                 str(source),
