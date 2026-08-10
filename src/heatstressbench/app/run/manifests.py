@@ -32,6 +32,27 @@ def load_run_manifest(root: Path) -> dict[str, object]:
     return value
 
 
+def load_bundle_manifest(root: Path) -> dict[str, object]:
+    """Load terminal metadata without re-inventorying large artifacts."""
+
+    root = root.resolve()
+    path = root / BUNDLE_MANIFEST_FILENAME
+    try:
+        value = read_object(path)
+    except (OSError, ValueError) as error:
+        raise RunError(f"bundle manifest is invalid: {path}") from error
+    run = load_run_manifest(root)
+    if (
+        canonical_json(value) != path.read_bytes()
+        or value.get("manifest_type") != "bundle"
+        or value.get("verification") != "succeeded"
+        or value.get("run_id") != run.get("id")
+        or value.get("run_manifest_sha256") != sha256_file(root / RUN_MANIFEST_FILENAME)
+    ):
+        raise RunError(f"bundle manifest is invalid: {path}")
+    return value
+
+
 def _inventory(root: Path, directory: str) -> list[dict[str, object]]:
     base = root / directory
     if not base.is_dir():

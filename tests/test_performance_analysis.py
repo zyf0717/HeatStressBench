@@ -109,7 +109,16 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
         "heatstressbench.app.run.service._images",
         lambda config, workspace: {"heatstress": image},
     )
-    monkeypatch.setattr(run_engine, "resolve_source_identity", lambda: {"version": "test"})
+    monkeypatch.setattr(
+        run_engine,
+        "resolve_source_identity",
+        lambda: {
+            "version": "1.0.0.dev0",
+            "git_commit": "a" * 40,
+            "source_state": "clean",
+            "source": "environment",
+        },
+    )
     monkeypatch.setattr(performance_run, "run_process", _performance_process(calls))
 
     result = execute_config(config)
@@ -125,5 +134,11 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert (root / "results/performance/summary.json").is_file()
     assert (root / "bundle-manifest.json").is_file()
     assert not (root / "performance-progress.json").exists()
-    with pytest.raises(RunError, match="already terminal"):
-        resume_run(root)
+    state_bytes = (root / "state.json").read_bytes()
+    bundle_bytes = (root / "bundle-manifest.json").read_bytes()
+    resumed = resume_run(root)
+    assert resumed["already_completed"] is True
+    assert resumed["state"] == state
+    assert len(calls) == 4
+    assert (root / "state.json").read_bytes() == state_bytes
+    assert (root / "bundle-manifest.json").read_bytes() == bundle_bytes

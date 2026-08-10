@@ -131,6 +131,12 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "target_order": list(TARGETS),
                 },
                 "id": "run-test",
+                "heatstressbench": {
+                    "git_commit": "a" * 40,
+                    "source": "environment",
+                    "source_state": "clean",
+                    "version": "1.0.0.dev0",
+                },
                 "manifest_type": "run",
                 "manifest_version": 2,
                 "mode": "comparison",
@@ -230,7 +236,18 @@ def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
     assert comparison["mutually_ok_rows"] == 20
 
 
-def test_analysis_writes_stable_csv_markdown_and_cli_output(tmp_path: Path, capsys) -> None:
+def test_analysis_writes_stable_csv_markdown_and_cli_output(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.run.engine.resolve_source_identity",
+        lambda: {
+            "git_commit": "a" * 40,
+            "source": "environment",
+            "source_state": "clean",
+            "version": "1.0.0.dev0",
+        },
+    )
     root = _run(tmp_path)
     analysis = analyze_run(root)
     output = default_analysis_output(root)

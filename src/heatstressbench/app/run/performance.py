@@ -13,7 +13,11 @@ from heatstressbench.app.analysis.performance import (
     validate_wbgt_performance_output,
 )
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
-from heatstressbench.app.provenance import capture_dirty_patch, capture_source_identity
+from heatstressbench.app.provenance import (
+    capture_dirty_patch,
+    capture_source_identity,
+    require_execution_source,
+)
 from heatstressbench.app.run import engine
 from heatstressbench.app.run.common import now, write_manifest
 from heatstressbench.app.run.state import initialize, read, set_phase, unit, write_unit
@@ -145,6 +149,9 @@ def prepare(
         try:
             source_identity = capture_dirty_patch(
                 capture_source_identity(engine.resolve_source_identity), output
+            )
+            require_execution_source(
+                source_identity, root=output, resolver=engine.resolve_source_identity
             )
             input_record = None
             if input_bytes is not None:

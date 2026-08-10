@@ -33,7 +33,7 @@ def read(root: Path) -> dict[str, object]:
     if canonical_json(value) != content:
         raise RunError(f"run state is not canonical JSON: {path}")
     if (
-        value.get("format_version") != 1
+        value.get("format_version") not in {1, 2}
         or not isinstance(value.get("run_id"), str)
         or not isinstance(value.get("units"), dict)
     ):
@@ -47,7 +47,7 @@ def initialize(root: Path, run_id: str) -> dict[str, object]:
         "analysis": {"completed_at_utc": None, "failure": None, "status": "pending"},
         "execution": {"completed_at_utc": None, "failure": None, "status": "pending"},
         "finished_at_utc": None,
-        "format_version": 1,
+        "format_version": 2,
         "phase": "preparing",
         "run_id": run_id,
         "started_at_utc": created,
@@ -79,7 +79,7 @@ def unit(root: Path, key: str) -> dict[str, object] | None:
     assert isinstance(units, dict)
     value = units.get(key)
     if value is not None and not isinstance(value, dict):
-        raise RunError(f"run unit state differs: {key}")
+        return None
     return value
 
 

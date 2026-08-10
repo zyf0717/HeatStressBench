@@ -34,6 +34,7 @@ Inspect or continue a run with:
 ```sh
 uv run hsb status .hsb/runs/wbgt-comparison-20250809-120000
 uv run hsb resume .hsb/runs/wbgt-comparison-20250809-120000
+uv run hsb verify .hsb/runs/wbgt-comparison-20250809-120000
 uv run hsb analyze .hsb/runs/wbgt-comparison-20250809-120000
 ```
 
@@ -49,6 +50,11 @@ The editable YAML records intent. `run-manifest.json` is the immutable resolved
 execution authority. `state.json` is the only mutable checkpoint record.
 `bundle-manifest.json` is the immutable terminal artifact inventory. The exact
 input YAML bytes are retained as `input.yaml`.
+
+Resume is manifest-authoritative and idempotent. It skips shards whose result
+verification is already checkpointed, retries only incomplete target units, and
+reports an already completed run without re-reading large results. `hsb verify`
+forces complete artifact validation when an independent integrity check is needed.
 
 ## Configuration
 

@@ -23,6 +23,17 @@ scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
 
+Each successful target/shard unit atomically checkpoints content-bound verification
+evidence in `state.json`. Resume trusts that evidence, skips fully verified shards,
+and materializes only shards containing incomplete units. A successful terminal
+resume is a read-only status response. Use `hsb verify RUN` to deliberately
+re-materialize and validate every workload and result again.
+
+Incomplete resume, manifest rerun, and new analysis require the recorded
+HeatStressBench version, Git revision, source state, and dirty-patch digest to
+match the executing controller. Status, audit, terminal resume, and read-only
+verification reports remain available from other revisions.
+
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated
 configuration, workload, and immutable image identities.

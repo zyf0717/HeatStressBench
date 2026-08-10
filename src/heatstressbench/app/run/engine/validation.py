@@ -16,6 +16,7 @@ from heatstressbench.app.run.engine import (
     DEFAULT_VERIFICATION_WORKERS,
     MANIFEST_VERSION,
     TARGETS,
+    _complete_cached_verification,
     _initialize_materializer_process,
     _load_run_manifest,
     _load_state,
@@ -24,7 +25,9 @@ from heatstressbench.app.run.engine import (
     _require_verification_workers,
     _result_path,
     _run_shards,
+    _set_verified,
     _state_key,
+    _write_state,
 )
 from heatstressbench.app.run.state import set_phase
 from heatstressbench.errors import RecordError, RunError
@@ -253,10 +256,12 @@ def verify(
     prepared: PreparedDataset,
     *,
     verification_workers: int = DEFAULT_VERIFICATION_WORKERS,
+    persist: bool = True,
 ) -> dict[str, object]:
     _require_verification_workers(verification_workers)
     root = root.resolve()
-    set_phase(root, "verifying", section="verification", status="running")
+    if persist:
+        set_phase(root, "verifying", section="verification", status="running")
     run = _load_run_manifest(root, terminal=True)
     adapter = prepared.adapter
     verified = prepared.value
@@ -314,12 +319,23 @@ def verify(
     for result in _verify_shards(root, run, adapter, verified, shards, verification_workers):
         succeeded += result.succeeded
     expected_status = "succeeded" if succeeded == len(shards) * len(target_order) else "failed"
-    set_phase(
-        root,
-        "analyzing" if expected_status == "succeeded" else "failed",
-        section="verification",
-        status=expected_status,
-        failure=None if expected_status == "succeeded" else "result verification failed",
-        terminal=expected_status != "succeeded",
-    )
+    if expected_status == "succeeded" and persist:
+        for shard in shards:
+            for target in target_order:
+                key = _state_key(adapter, shard, target)
+                state = _load_state(root, key)
+                if not isinstance(state, dict):
+                    raise RunError(f"run shard state is unavailable: {key}")
+                _set_verified(run, state)
+                _write_state(root, key, state)
+        _complete_cached_verification(root, run, adapter, shards)
+    elif expected_status != "succeeded" and persist:
+        set_phase(
+            root,
+            "failed",
+            section="verification",
+            status="failed",
+            failure="result verification failed",
+            terminal=True,
+        )
     return run

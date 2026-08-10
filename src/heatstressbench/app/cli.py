@@ -363,7 +363,12 @@ def _resume_run(args: argparse.Namespace) -> object:
     if args.json_output:
         _emit(result)
     else:
-        print(f"Run resumed successfully: {Path(args.run).resolve()}")
+        label = (
+            "Run already completed"
+            if result.get("already_completed")
+            else "Run resumed successfully"
+        )
+        print(f"{label}: {Path(args.run).resolve()}")
     return result
 
 
@@ -389,6 +394,21 @@ def _status_run(args: argparse.Namespace) -> object:
     return result
 
 
+def _verify_run(args: argparse.Namespace) -> object:
+    from heatstressbench.app.run.service import verify_run
+
+    result = verify_run(
+        Path(args.run),
+        dataset_source=Path(args.dataset_source) if args.dataset_source else None,
+    )
+    if args.json_output:
+        _emit(result)
+    else:
+        suffix = " and checkpointed" if result["persisted"] else " without changing state"
+        print(f"Run verified{suffix}: {Path(args.run).resolve()}")
+    return result
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="hsb")
     root.add_argument("--work-root", default=".hsb/work", metavar="PATH")
@@ -408,6 +428,10 @@ def parser() -> argparse.ArgumentParser:
     resume_command.add_argument("run")
     resume_command.add_argument("--dataset-source")
     resume_command.add_argument("--json", action="store_true", dest="json_output")
+    verify_command = commands.add_parser("verify")
+    verify_command.add_argument("run")
+    verify_command.add_argument("--dataset-source")
+    verify_command.add_argument("--json", action="store_true", dest="json_output")
     status_command = commands.add_parser("status")
     status_command.add_argument("run")
     status_command.add_argument("--json", action="store_true", dest="json_output")
@@ -491,6 +515,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "resume":
             _resume_run(args)
+            return 0
+        if args.command == "verify":
+            _verify_run(args)
             return 0
         if args.command == "status":
             _status_run(args)

@@ -291,9 +291,32 @@ def test_source_identity_rejects_unavailable_git(monkeypatch) -> None:
         provenance.resolve_source_identity()
 
 
-def test_run_creation_records_unavailable_source_without_gating(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_execution_source_requires_exact_dirty_patch(tmp_path: Path, monkeypatch) -> None:
+    patch = b"dirty source\n"
+    path = tmp_path / "diagnostics/source.patch"
+    path.parent.mkdir()
+    path.write_bytes(patch)
+    digest = hashlib.sha256(patch).hexdigest()
+    recorded = {
+        **SOURCE_IDENTITY,
+        "source": "git",
+        "source_state": "dirty",
+        "patch": {"path": "diagnostics/source.patch", "sha256": digest},
+    }
+    current = {key: value for key, value in recorded.items() if key != "patch"}
+    monkeypatch.setattr(provenance, "dirty_patch_bytes", lambda: patch)
+
+    assert (
+        provenance.require_execution_source(recorded, root=tmp_path, resolver=lambda: current)
+        == current
+    )
+
+    monkeypatch.setattr(provenance, "dirty_patch_bytes", lambda: b"different\n")
+    with pytest.raises(RunError, match="dirty source patch differs"):
+        provenance.require_execution_source(recorded, root=tmp_path, resolver=lambda: current)
+
+
+def test_run_creation_requires_available_source(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(
@@ -303,10 +326,11 @@ def test_run_creation_records_unavailable_source_without_gating(
     )
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
 
-    result = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
+    output = tmp_path / "run"
+    with pytest.raises(RunError, match="source unavailable"):
+        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
 
-    assert result["heatstressbench"]["source"] == "unavailable"  # type: ignore[index]
-    assert result["heatstressbench"]["source_state"] == "unknown"  # type: ignore[index]
+    assert not output.exists()
 
 
 def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monkeypatch) -> None:
@@ -449,9 +473,24 @@ def test_run_success_resume_verify_and_closed_inventory(
     monkeypatch.setattr(run_engine, "run_process", _fake_process())
     output = tmp_path / "run"
     result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    state = read_object(output / "state.json")
+    assert state["format_version"] == 2
+    assert state["verification"]["coverage_sha256"]
+    assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
     assert result["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
     assert runs.verify(output)["status"] == "succeeded"
+    state_before_read_only_verify = (output / "state.json").read_bytes()
+    monkeypatch.setattr(
+        run_engine,
+        "resolve_source_identity",
+        lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
+    )
+    monkeypatch.setattr(run_service, "_external_dataset_source", lambda *_args: None)
+    verification = run_service.verify_run(output)
+    assert verification["persisted"] is False
+    assert (output / "state.json").read_bytes() == state_before_read_only_verify
+    monkeypatch.setattr(run_engine, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
     assert result["manifest_type"] == "run"
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["verification"] == {  # type: ignore[index]
@@ -955,6 +994,16 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
     assert len(roots) == 1
     root = roots[0]
     failed_bundle = (root / "bundle-manifest.json").read_bytes()
+    state_before_mismatch = (root / "state.json").read_bytes()
+    monkeypatch.setattr(
+        run_engine,
+        "resolve_source_identity",
+        lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
+    )
+    with pytest.raises(RunError, match="source identity differs"):
+        resume_run(root)
+    assert (root / "state.json").read_bytes() == state_before_mismatch
+    monkeypatch.setattr(run_engine, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
     failures.clear()
     result = resume_run(root)
     assert result["state"]["phase"] == "succeeded"
@@ -1014,7 +1063,7 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     assert len(retried_state["attempts"]) == 2
 
 
-def test_resume_allows_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:
+def test_resume_rejects_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     calls: list[str] = []
@@ -1029,8 +1078,10 @@ def test_resume_allows_stale_source_and_audit_reports_it(tmp_path: Path, monkeyp
     def current() -> dict[str, str]:
         return {**SOURCE_IDENTITY, "git_commit": "d" * 40}
 
-    assert runs.resume(output)["status"] == "succeeded"
-    assert calls == ["heatstress-jl"]
+    monkeypatch.setattr(run_engine, "resolve_source_identity", current)
+    with pytest.raises(RunError, match="source identity differs"):
+        runs.resume(output)
+    assert calls == []
     codes = {item["code"] for item in audit_run(output, source_resolver=current)["findings"]}
     assert "source-identity-differs" in codes
 

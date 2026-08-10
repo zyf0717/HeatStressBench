@@ -25,11 +25,16 @@ from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
 from heatstressbench.app.data.sharded import PreparedDataset, adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.csv import build_csv_bundle
+from heatstressbench.app.provenance import require_execution_source
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.run import engine
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.common import valid_image
-from heatstressbench.app.run.manifests import load_run_manifest, write_bundle_manifest
+from heatstressbench.app.run.manifests import (
+    load_bundle_manifest,
+    load_run_manifest,
+    write_bundle_manifest,
+)
 from heatstressbench.app.run.state import read as read_state
 from heatstressbench.app.run.state import set_phase
 from heatstressbench.app.targets.contribution import write_candidates
@@ -354,6 +359,10 @@ def _r_source_identity(package: str, version: str, repositories: object) -> dict
 
 
 def _finish(root: Path, *, pairwise: bool) -> dict[str, object]:
+    manifest = load_run_manifest(root)
+    require_execution_source(
+        manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+    )
     if pairwise:
         set_phase(root, "analyzing", section="analysis", status="running")
         try:
@@ -409,6 +418,17 @@ def _archive_failure_bundle(root: Path) -> None:
     while (destination := diagnostics / f"failed-bundle-{ordinal:03d}.json").exists():
         ordinal += 1
     source.rename(destination)
+
+
+def _archive_recovery_state(root: Path) -> None:
+    source = root / "state.json"
+    diagnostics = root / "diagnostics"
+    diagnostics.mkdir(exist_ok=True)
+    ordinal = 1
+    while (destination := diagnostics / f"recovery-state-{ordinal:03d}.json").exists():
+        ordinal += 1
+    atomic_write(destination, source.read_bytes())
+    destination.chmod(0o444)
 
 
 def execute_config(path: Path) -> dict[str, object]:
@@ -483,6 +503,9 @@ def execute_manifest(
     path = path.expanduser().resolve()
     source_root = path.parent
     manifest = load_run_manifest(source_root)
+    require_execution_source(
+        manifest.get("heatstressbench"), root=source_root, resolver=engine.resolve_source_identity
+    )
     execution = manifest.get("execution")
     scheduler = manifest.get("scheduler")
     targets = manifest.get("targets")
@@ -604,8 +627,21 @@ def resume_run(
     manifest = load_run_manifest(root)
     existing_state = read_state(root)
     if (root / "bundle-manifest.json").exists() and existing_state.get("phase") == "succeeded":
-        raise RunError("run is already terminal; use `hsb analyze RUN` for new analysis")
+        return {
+            "already_completed": True,
+            "bundle": load_bundle_manifest(root),
+            "contributions": [],
+            "manifest": manifest,
+            "run": str(root.resolve()),
+            "state": existing_state,
+        }
+    require_execution_source(
+        manifest.get("heatstressbench"),
+        root=root.resolve(),
+        resolver=engine.resolve_source_identity,
+    )
     _archive_failure_bundle(root)
+    _archive_recovery_state(root)
     external_source = _external_dataset_source(root.resolve(), manifest, dataset_source)
     try:
         if manifest.get("mode") == "performance":
@@ -615,13 +651,20 @@ def resume_run(
                 engine._restore_dataset(root, manifest, None, external_source),
             )
         else:
-            engine.resume(root, external_source=external_source)
+            scheduler = manifest.get("scheduler")
+            if not isinstance(scheduler, dict):
+                raise RunError("run scheduler definition differs")
+            engine.resume(
+                root,
+                external_source=external_source,
+                verification_workers=int(scheduler.get("verification_workers", 1)),
+            )
     except Exception:
         _failure_bundle(root)
         raise
     analysis = manifest.get("analysis")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
-    return _finish(root, pairwise=pairwise)
+    return {**_finish(root, pairwise=pairwise), "already_completed": False}
 
 
 def status(root: Path) -> dict[str, object]:
@@ -654,11 +697,49 @@ def status(root: Path) -> dict[str, object]:
     }
 
 
+def verify_run(
+    root: Path,
+    *,
+    dataset_source: Path | None = None,
+) -> dict[str, object]:
+    """Force complete result verification and persist evidence when source-pinned."""
+
+    root = root.expanduser().resolve()
+    manifest = load_run_manifest(root)
+    scheduler = manifest.get("scheduler")
+    if not isinstance(scheduler, dict):
+        raise RunError("run scheduler definition differs")
+    try:
+        require_execution_source(
+            manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+        )
+    except RunError:
+        persist = False
+    else:
+        persist = True
+    external_source = _external_dataset_source(root, manifest, dataset_source)
+    result = engine.verify(
+        root,
+        external_source=external_source,
+        verification_workers=int(scheduler.get("verification_workers", 1)),
+        persist=persist,
+    )
+    return {
+        "manifest": result,
+        "persisted": persist,
+        "run": str(root),
+        "status": result.get("status"),
+    }
+
+
 def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
     """Add or retry pairwise analysis without executing targets."""
 
     root = root.expanduser().resolve()
     manifest = load_run_manifest(root)
+    require_execution_source(
+        manifest.get("heatstressbench"), root=root, resolver=engine.resolve_source_identity
+    )
     if manifest.get("mode") != "comparison":
         raise RunError("pairwise analysis requires a comparison run")
     state = read_state(root)

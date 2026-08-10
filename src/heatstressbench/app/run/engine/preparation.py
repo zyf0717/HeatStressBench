@@ -6,7 +6,11 @@ import uuid
 from pathlib import Path
 
 from heatstressbench.app.data.sharded import PreparedDataset
-from heatstressbench.app.provenance import capture_dirty_patch, capture_source_identity
+from heatstressbench.app.provenance import (
+    capture_dirty_patch,
+    capture_source_identity,
+    require_execution_source,
+)
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run import engine as runtime
 from heatstressbench.app.run.common import write_manifest as _write
@@ -118,6 +122,9 @@ def _prepare(
     output.mkdir()
     try:
         source_identity = capture_dirty_patch(source_identity, output)
+        require_execution_source(
+            source_identity, root=output, resolver=runtime.resolve_source_identity
+        )
         input_record = None
         if input_bytes is not None:
             input_path = output / "input.yaml"

@@ -462,9 +462,21 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
         )
     assert sorted(calls) == sorted(TARGETS * 2)
     assert runs.verify(output)["status"] == "failed"
+    state = runs_sharded.read_object(output / "state.json")
+    failed_key = next(key for key, value in state["units"].items() if value["status"] == "failed")
+    failed_shard = failed_key.split("::", 1)[0]
+    original_materialize = runs_sharded._materialize_shard
+    materialized: list[str] = []
+
+    def track_materialization(root, adapter, verified, shard):
+        materialized.append(adapter.shard_id(shard))
+        return original_materialize(root, adapter, verified, shard)
+
+    monkeypatch.setattr(runs_sharded, "_materialize_shard", track_materialization)
     calls.clear()
     assert runs.resume(output)["status"] == "succeeded"
     assert calls == ["heatstress-jl"]
+    assert materialized == [failed_shard]
 
 
 def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, monkeypatch) -> None:
@@ -542,6 +554,7 @@ def test_run_verification_rejects_corrupted_parquet(tmp_path: Path, monkeypatch)
         maximum_rows_per_shard=1_000_000,
     )
     result = output / "results" / "2025-01-01" / "0001" / "thermofeel" / "results.parquet"
+    result.chmod(0o644)
     result.write_bytes(result.read_bytes() + b"tamper")
     with pytest.raises(RunError, match="identity"):
         runs.verify(output)
