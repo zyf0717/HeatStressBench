@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from heatstressbench.app.data.era5 import (
+from heatstressbench.app.data.era5.core import (
     DATASET_ID,
     PROFILE_ID,
     RETRIEVAL_CLIENT,

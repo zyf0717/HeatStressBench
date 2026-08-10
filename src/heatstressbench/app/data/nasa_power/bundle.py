@@ -11,7 +11,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from heatstressbench.app.data.nasa_power import (
+from heatstressbench.app.data.nasa_power.source import (
     ACQUISITION_FILENAME,
     EXPECTED_REQUESTS,
     EXPECTED_ROWS,

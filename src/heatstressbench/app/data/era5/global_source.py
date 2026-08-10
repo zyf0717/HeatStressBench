@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from heatstressbench.app.data.era5 import (
+from heatstressbench.app.data.era5.core import (
     DATASET_ID,
     EXPECTED_UNITS,
     NETCDF_NAMES,

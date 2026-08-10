@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from heatstressbench.app.data.era5 import EXPECTED_UNITS, NETCDF_NAMES, VARIABLES
+from heatstressbench.app.data.era5.core import EXPECTED_UNITS, NETCDF_NAMES, VARIABLES
 from heatstressbench.app.data.era5.global_source import (
     VerifiedEra5Acquisition,
     verify_global_era5_acquisition,

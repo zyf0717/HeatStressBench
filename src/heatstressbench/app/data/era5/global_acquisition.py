@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from heatstressbench.app.data.era5 import RETRIEVAL_CLIENT
+from heatstressbench.app.data.era5.core import RETRIEVAL_CLIENT
 from heatstressbench.app.data.era5.global_source import (
     DATASET_ID,
     DEFAULT_DOWNLOAD_FREE_FLOOR,

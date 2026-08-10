@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.data.era5 import _fixed, coordinate_token
 from heatstressbench.app.data.era5 import monthly as era5_monthly_sharded
 from heatstressbench.app.data.era5 import sharded as era5_sharded
+from heatstressbench.app.data.era5.core import _fixed, coordinate_token
 from heatstressbench.app.data.era5.global_source import VerifiedEra5Acquisition
 from heatstressbench.app.data.era5.monthly import (
     Era5MonthlyDataset,

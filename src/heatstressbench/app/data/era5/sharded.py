@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Protocol
 
-from heatstressbench.app.data.era5 import (
+from heatstressbench.app.data.era5.core import (
     EXPECTED_UNITS,
 )
 from heatstressbench.app.data.sharded import MaterializedShard
