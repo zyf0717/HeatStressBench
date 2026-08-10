@@ -12,4 +12,4 @@ grep -F '"mode":"native-use"' "$4" >/dev/null || fail "run mode differs"
 config_sha=$(sha256sum "$4" | cut -d ' ' -f 1)
 result_rows=$(/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3")
 result_sha=$(sha256sum "$2/results.csv" | cut -d ' ' -f 1)
-printf '%s\n' "{\"adapter_revision\":\"liljegren-c-era5-land-native-v1\",\"cycles\":$3,\"format_version\":1,\"image_id\":\"$HSB_IMAGE_ID\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$result_sha\",\"run_configuration_sha256\":\"$config_sha\",\"target_commit\":\"cd672a886880b67f3f27bdbf75038d8f7ff0bac2\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" > "$2/result-manifest.json"
+printf '%s\n' "{\"adapter_revision\":\"liljegren-c-era5-global-native-v2\",\"cycles\":$3,\"format_version\":1,\"image_id\":\"$HSB_IMAGE_ID\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$result_sha\",\"run_configuration_sha256\":\"$config_sha\",\"target_commit\":\"cd672a886880b67f3f27bdbf75038d8f7ff0bac2\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" > "$2/result-manifest.json"

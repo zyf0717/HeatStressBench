@@ -31,5 +31,5 @@ for (cycle in seq_len(cycles)) for (ordinal in seq_len(nrow(input))) {
 }
 close(stream)
 digest <- strsplit(system2("sha256sum", results_path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
-manifest <- sprintf('{"adapter_revision":"heatstress-era5-land-native-v1","cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
+manifest <- sprintf('{"adapter_revision":"heatstress-era5-global-native-v2","cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
 writeChar(manifest, file.path(args[[2L]], "result-manifest.json"), eos = NULL, useBytes = TRUE)

@@ -23,10 +23,9 @@ def test_resource_index_is_complete() -> None:
     }
     assert set(ids("presets")) == {
         "decomposition-sweep",
-        "era5-global-2025",
-        "era5-land-2025-pilot",
+        "era5-global",
         "generator-n",
-        "nasa-power-2025",
+        "nasa-power",
     }
     assert index()["format_version"] == 1
     assert set(index()) == {"format_version", "metrics", "presets", "targets"}

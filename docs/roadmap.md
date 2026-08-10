@@ -2,7 +2,7 @@
 
 The initial release intentionally defers a graphical interface, remote scheduler,
 multi-user authentication, arbitrary climate-NetCDF interpretation, arbitrary
-NASA POWER or ERA5 query construction, additional heat-stress metrics, runtime
+additional NASA POWER or ERA5 query dimensions, additional heat-stress metrics, runtime
 plugin discovery, a public third-party provider API, fuzzy CSV inference, and
 target correctness ranking or certification.
 

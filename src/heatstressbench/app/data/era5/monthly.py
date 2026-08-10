@@ -37,6 +37,16 @@ ACCUMULATED = tuple(NETCDF_NAMES[name] for name in VARIABLES["accumulated"])
 CONTENT_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
+def _periods_between(start: date, end: date) -> frozenset[tuple[int, int]]:
+    result = set()
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        result.add((year, month))
+        month = 1 if month == 12 else month + 1
+        year += 1 if month == 1 else 0
+    return frozenset(result)
+
+
 @dataclass(frozen=True, slots=True)
 class Era5MonthlyFiles:
     month: int
@@ -188,14 +198,15 @@ def _land_grid(
 
 def _days(acquisition: VerifiedEra5Acquisition) -> tuple[Era5MonthlyDay, ...]:
     result = []
-    for month in range(1, 13):
+    periods = acquisition.periods or frozenset((acquisition.year, month) for month in range(1, 13))
+    for year, month in sorted(periods):
         files = Era5MonthlyFiles(
             month,
-            acquisition.artifacts[f"raw/{acquisition.year}/{month:02d}/instantaneous.nc"],
-            acquisition.artifacts[f"raw/{acquisition.year}/{month:02d}/accumulated.nc"],
+            acquisition.artifacts[f"raw/{year}/{month:02d}/instantaneous.nc"],
+            acquisition.artifacts[f"raw/{year}/{month:02d}/accumulated.nc"],
         )
-        for day_number in range(1, calendar.monthrange(acquisition.year, month)[1] + 1):
-            day_date = date(acquisition.year, month, day_number)
+        for day_number in range(1, calendar.monthrange(year, month)[1] + 1):
+            day_date = date(year, month, day_number)
             result.append(
                 Era5MonthlyDay(
                     day_date,
@@ -203,7 +214,7 @@ def _days(acquisition: VerifiedEra5Acquisition) -> tuple[Era5MonthlyDay, ...]:
                     (day_number - 1) * 24,
                     tuple(
                         datetime(
-                            acquisition.year,
+                            year,
                             month,
                             day_number,
                             hour,
@@ -245,31 +256,25 @@ def verify_monthly_era5_dataset(
         or manifest.get("schema_id") != SCHEMA_ID
         or manifest.get("classification") != "model-derived"
         or not isinstance(source, dict)
-        or set(source) != {"content_id", "kind", "year"}
+        or set(source) != {"content_id", "date_from", "date_to", "kind"}
         or source.get("kind") != "era5-global-acquisition"
         or not isinstance(source.get("content_id"), str)
         or CONTENT_ID.fullmatch(str(source["content_id"])) is None
-        or not isinstance(source.get("year"), int)
-        or isinstance(source.get("year"), bool)
+        or re.fullmatch(r"\d{4}-\d{2}", str(source.get("date_from"))) is None
+        or re.fullmatch(r"\d{4}-\d{2}", str(source.get("date_to"))) is None
     ):
         raise BundleError("monthly ERA5 manifest identity differs")
-    year = source.get("year")
-    if start is not None and end is not None and (start.year != year or end.year != year):
-        raise BundleError("monthly ERA5 date range is unavailable or incomplete")
     if acquisition_root is None:
         raise BundleError(f"monthly ERA5 acquisition is required: {source['content_id']}")
-    months = (
-        frozenset(range(start.month, end.month + 1))
-        if start is not None and end is not None
-        else None
+    acquisition = verify_global_era5_acquisition(
+        acquisition_root,
+        periods=(_periods_between(start, end) if start is not None and end is not None else None),
     )
-    acquisition = (
-        verify_global_era5_acquisition(acquisition_root, months=months)
-        if months is not None
-        else verify_global_era5_acquisition(acquisition_root)
-    )
+    available = sorted(acquisition.periods)
     if (
-        acquisition.year != source["year"]
+        not available
+        or source.get("date_from") != f"{available[0][0]:04d}-{available[0][1]:02d}"
+        or source.get("date_to") != f"{available[-1][0]:04d}-{available[-1][1]:02d}"
         or acquisition.content_id != source.get("content_id")
         or manifest.get("bundle_id") != _bundle_id(acquisition.content_id)
     ):
@@ -319,6 +324,9 @@ def _write_monthly_era5_bundle(
 ) -> Era5MonthlyDataset:
     if output.exists() or output.is_symlink():
         raise BundleError(f"monthly ERA5 output already exists: {output}")
+    periods = sorted(acquisition.periods)
+    if not periods:
+        raise BundleError("monthly ERA5 acquisition contains no calendar months")
     manifest = {
         "bundle_id": _bundle_id(acquisition.content_id),
         "classification": "model-derived",
@@ -327,7 +335,8 @@ def _write_monthly_era5_bundle(
         "source": {
             "content_id": acquisition.content_id,
             "kind": "era5-global-acquisition",
-            "year": acquisition.year,
+            "date_from": f"{periods[0][0]:04d}-{periods[0][1]:02d}",
+            "date_to": f"{periods[-1][0]:04d}-{periods[-1][1]:02d}",
         },
     }
     output = output.absolute()
@@ -368,20 +377,14 @@ def prepare_monthly_era5_bundle(
 
     if (start is None) != (end is None) or (start is not None and end is not None and start > end):
         raise BundleError("monthly ERA5 date range is invalid")
-    months = (
-        frozenset(range(start.month, end.month + 1))
-        if start is not None and end is not None
-        else None
-    )
-    acquisition = (
-        verify_global_era5_acquisition(source, months=months)
-        if months is not None
-        else verify_global_era5_acquisition(source)
+    acquisition = verify_global_era5_acquisition(
+        source,
+        periods=(_periods_between(start, end) if start is not None and end is not None else None),
     )
     if (
         start is not None
         and end is not None
-        and (start.year != acquisition.year or end.year != acquisition.year)
+        and any((day.year, day.month) not in acquisition.periods for day in (start, end))
     ):
         raise BundleError("monthly ERA5 date range is unavailable or incomplete")
     dataset = _write_monthly_era5_bundle(acquisition, output)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import json
 import math
 import shutil
@@ -11,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -20,7 +21,7 @@ from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_hex
 from heatstressbench.framework.records import write_exclusive as _write_exclusive
 
-SNAPSHOT_ID = "hsb-wbgt-nasa-power-2025-v1"
+SNAPSHOT_ID = "hsb-wbgt-nasa-power-hourly-v2"
 SCHEMA_ID = "hsb-wbgt-realistic-input-v1"
 API_ENDPOINT = "https://power.larc.nasa.gov/api/temporal/hourly/point"
 PARAMETERS = (
@@ -58,15 +59,6 @@ LOCATIONS = (
     ("sydney", "-33.8688", "151.2093"),
     ("yakutsk", "62.0355", "129.6755"),
 )
-WINDOWS = (
-    ("march", "20250315", "20250328"),
-    ("june", "20250615", "20250628"),
-    ("september", "20250915", "20250928"),
-    ("december", "20251215", "20251228"),
-)
-EXPECTED_REQUESTS = len(LOCATIONS) * len(WINDOWS)
-EXPECTED_ROWS_PER_REQUEST = 14 * 24
-EXPECTED_ROWS = EXPECTED_REQUESTS * EXPECTED_ROWS_PER_REQUEST
 RAW_DIRECTORY = "raw"
 REQUESTS_FILENAME = "requests.json"
 ACQUISITION_FILENAME = "acquisition.json"
@@ -145,15 +137,44 @@ class PowerBundleSummary:
     manifest_sha256: str
 
 
-def requests() -> tuple[PowerRequest, ...]:
+def requests(start: date, end: date) -> tuple[PowerRequest, ...]:
+    return _requests(start, end)
+
+
+def _month_windows(start: date, end: date) -> tuple[tuple[str, str, str], ...]:
+    if start < date(2001, 1, 1):
+        raise BundleError("NASA POWER hourly acquisition starts at 2001-01")
+    if start > end:
+        raise BundleError("NASA POWER acquisition start date is after its end date")
+    result = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        first = start if (year, month) == (start.year, start.month) else date(year, month, 1)
+        last = (
+            end
+            if (year, month) == (end.year, end.month)
+            else date(year, month, calendar.monthrange(year, month)[1])
+        )
+        result.append(
+            (f"{year:04d}-{month:02d}", first.strftime("%Y%m%d"), last.strftime("%Y%m%d"))
+        )
+        month += 1
+        if month == 13:
+            year += 1
+            month = 1
+    return tuple(result)
+
+
+def _requests(start: date, end: date) -> tuple[PowerRequest, ...]:
+    windows = _month_windows(start, end)
     return tuple(
-        PowerRequest(location, latitude, longitude, window, start, end)
+        PowerRequest(location, latitude, longitude, window, window_start, window_end)
         for location, latitude, longitude in LOCATIONS
-        for window, start, end in WINDOWS
+        for window, window_start, window_end in windows
     )
 
 
-def request_record() -> dict[str, object]:
+def request_record(specifications: tuple[PowerRequest, ...]) -> dict[str, object]:
     return {
         "api_endpoint": API_ENDPOINT,
         "community": "SB",
@@ -170,11 +191,71 @@ def request_record() -> dict[str, object]:
                 "url": item.url,
                 "window_id": item.window_id,
             }
-            for item in requests()
+            for item in specifications
         ],
         "time_standard": "UTC",
         "units": "metric",
     }
+
+
+def load_request_specifications(path: Path) -> tuple[PowerRequest, ...]:
+    """Load and validate the canonical request plan bound to an acquisition."""
+
+    record = _canonical_json_record(path)
+    items = record.get("requests")
+    if not isinstance(items, list) or not items:
+        raise BundleError("NASA POWER request plan is empty or malformed")
+    specifications = []
+    location_coordinates = {
+        location: (latitude, longitude) for location, latitude, longitude in LOCATIONS
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            raise BundleError("NASA POWER request plan is malformed")
+        location = item.get("location_id")
+        coordinates = location_coordinates.get(str(location))
+        if coordinates is None:
+            raise BundleError("NASA POWER request location is unsupported")
+        specification = PowerRequest(
+            str(location),
+            str(item.get("latitude")),
+            str(item.get("longitude")),
+            str(item.get("window_id")),
+            str(item.get("start")),
+            str(item.get("end")),
+        )
+        try:
+            start = datetime.strptime(specification.start, "%Y%m%d").date()
+            end = datetime.strptime(specification.end, "%Y%m%d").date()
+        except ValueError as error:
+            raise BundleError("NASA POWER request dates are malformed") from error
+        if (
+            (specification.latitude, specification.longitude) != coordinates
+            or start > end
+            or start < date(2001, 1, 1)
+            or item.get("filename") != f"{RAW_DIRECTORY}/{specification.filename}"
+            or item.get("url") != specification.url
+        ):
+            raise BundleError("NASA POWER request plan differs")
+        specifications.append(specification)
+    result = tuple(specifications)
+    if len({item.filename for item in result}) != len(result) or record != request_record(result):
+        raise BundleError("NASA POWER request plan differs")
+    return result
+
+
+def expected_rows(specifications: tuple[PowerRequest, ...]) -> int:
+    return (
+        sum(
+            (
+                datetime.strptime(item.end, "%Y%m%d").date()
+                - datetime.strptime(item.start, "%Y%m%d").date()
+            ).days
+            + 1
+            for item in specifications
+        )
+        * 24
+    )
 
 
 def _utc_text(value: datetime | None = None) -> str:
@@ -196,6 +277,8 @@ def _open_url(url: str) -> _HTTPResponse:
 def acquire_nasa_power(
     output: Path,
     *,
+    start: date,
+    end: date,
     accessed_at: datetime | None = None,
     opener: object = _open_url,
 ) -> Path:
@@ -208,9 +291,10 @@ def acquire_nasa_power(
     temporary = Path(tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent))
     raw = temporary / RAW_DIRECTORY
     raw.mkdir()
+    specifications = _requests(start, end)
     artifacts: list[dict[str, object]] = []
     try:
-        for specification in requests():
+        for specification in specifications:
             content: bytes | None = None
             for attempt, delay in enumerate((0, 1, 2, 4), start=1):
                 if delay:
@@ -241,13 +325,13 @@ def acquire_nasa_power(
                     "sha256": sha256_hex(content),
                 }
             )
-        request_bytes = canonical_json_bytes(request_record())
+        request_bytes = canonical_json_bytes(request_record(specifications))
         acquisition = canonical_json_bytes(
             {
                 "accessed_at_utc": _utc_text(accessed_at),
                 "artifacts": artifacts,
                 "format_version": 1,
-                "request_count": EXPECTED_REQUESTS,
+                "request_count": len(specifications),
                 "requests_sha256": sha256_hex(request_bytes),
             }
         )
@@ -349,9 +433,10 @@ def _load_response(
         ):
             raise BundleError(f"NASA POWER {parameter} metadata differs: {path}")
     first = datetime.strptime(specification.start, "%Y%m%d")
+    last = datetime.strptime(specification.end, "%Y%m%d")
+    expected_rows = ((last - first).days + 1) * 24
     expected_times = {
-        (first + timedelta(hours=hour)).strftime("%Y%m%d%H")
-        for hour in range(EXPECTED_ROWS_PER_REQUEST)
+        (first + timedelta(hours=hour)).strftime("%Y%m%d%H") for hour in range(expected_rows)
     }
     for parameter in PARAMETERS:
         values = series.get(parameter)

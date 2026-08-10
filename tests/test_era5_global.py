@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from heatstressbench.app.data.era5 import global_source
 from heatstressbench.app.data.era5.global_source import (
     Era5DownloadRequest,
     acquire_global_era5,
+    acquire_global_era5_range,
     acquisition_content_id,
     acquisition_requests,
     expected_times,
@@ -39,6 +41,17 @@ def test_requests_cover_full_common_and_leap_years() -> None:
     assert sum(len(expected_times(2024, request)) for request in leap[1::2]) == 8784
     assert len(common[3].payload["day"]) == 28  # type: ignore[arg-type]
     assert len(leap[3].payload["day"]) == 29  # type: ignore[arg-type]
+
+
+def test_requests_support_any_available_month() -> None:
+    requests = acquisition_requests(1940, frozenset({2}))
+    assert [request.path for request in requests] == [
+        "raw/static/land-sea-mask.nc",
+        "raw/1940/02/instantaneous.nc",
+        "raw/1940/02/accumulated.nc",
+    ]
+    with pytest.raises(BundleError, match="1940 or later"):
+        acquisition_requests(1939, frozenset({12}))
 
 
 class _Remote:
@@ -158,6 +171,33 @@ def test_acquisition_is_bounded_checkpointed_and_resumable(tmp_path: Path) -> No
     )
     assert resumed.total_bytes == result.total_bytes
     assert resumed_client.counter == 0
+
+
+def test_cross_year_month_range_is_composed_and_verified(tmp_path: Path) -> None:
+    client = _Client()
+    result = acquire_global_era5_range(
+        date(2024, 12, 1),
+        date(2025, 1, 31),
+        tmp_path,
+        maximum_active_jobs=2,
+        poll_seconds=0,
+        minimum_free_bytes=0,
+        download_free_floor=0,
+        client=client,
+        validator=_validate,
+        sleeper=lambda _: None,
+    )
+    verified = verify_global_era5_acquisition(tmp_path, validator=_validate)
+
+    assert result.request_count == 6
+    assert verified.periods == frozenset({(2024, 12), (2025, 1)})
+    assert set(verified.artifacts) == {
+        "raw/static/land-sea-mask.nc",
+        "raw/2024/12/instantaneous.nc",
+        "raw/2024/12/accumulated.nc",
+        "raw/2025/01/instantaneous.nc",
+        "raw/2025/01/accumulated.nc",
+    }
 
 
 def test_acquisition_content_id_ignores_location_and_session_metadata() -> None:

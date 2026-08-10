@@ -83,6 +83,8 @@ def parser() -> argparse.ArgumentParser:
     acquire = _command(data_commands.add_parser("acquire"), data.data)
     acquire.add_argument("preset")
     acquire.add_argument("output")
+    acquire.add_argument("--from", dest="from_month", required=True, metavar="YYYY-MM")
+    acquire.add_argument("--to", dest="to_month", required=True, metavar="YYYY-MM")
     build = _command(data_commands.add_parser("build"), data.data)
     build.add_argument("preset")
     build.add_argument("output")

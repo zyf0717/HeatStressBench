@@ -12,7 +12,6 @@ from heatstressbench.app.data.decomposition import (
     generate_decomposition_bundle,
     verify_decomposition_bundle,
 )
-from heatstressbench.app.data.era5 import acquire_era5, build_era5_bundle, verify_era5_bundle
 from heatstressbench.app.data.generator_n import generate_bundle, verify_bundle
 from heatstressbench.app.data.nasa_power import (
     acquire_nasa_power,
@@ -38,7 +37,7 @@ class BuildInputs:
 class DataProvider:
     build: Callable[[Path, BuildInputs], object]
     verify: Callable[[Path, Path, Path | None], object]
-    acquire: Callable[[Path, Path], object] | None = None
+    acquire: Callable[[Path, Path, date, date], object] | None = None
     prepare: Callable[[Path, BuildInputs, date | None, date | None], object | None] | None = None
 
 
@@ -72,44 +71,42 @@ def _nasa(output: Path, inputs: BuildInputs) -> object:
 
 
 def _era5(output: Path, inputs: BuildInputs) -> object:
-    if read_object(inputs.preset).get("id") == "era5-global-2025":
-        from heatstressbench.app.data.era5.monthly import build_monthly_era5_bundle
+    from heatstressbench.app.data.era5.monthly import build_monthly_era5_bundle
 
-        return build_monthly_era5_bundle(_source(inputs, "global ERA5"), output)
-    return build_era5_bundle(_source(inputs, "ERA5"), inputs.preset, output)
+    return build_monthly_era5_bundle(_source(inputs, "global ERA5"), output)
 
 
 def _prepare_era5(
     output: Path, inputs: BuildInputs, start: date | None, end: date | None
 ) -> object | None:
-    if read_object(inputs.preset).get("id") == "era5-global-2025":
-        from heatstressbench.app.data.era5.monthly import prepare_monthly_era5_bundle
+    from heatstressbench.app.data.era5.monthly import prepare_monthly_era5_bundle
 
-        return prepare_monthly_era5_bundle(_source(inputs, "global ERA5"), output, start, end)
-    _era5(output, inputs)
-    return None
+    return prepare_monthly_era5_bundle(_source(inputs, "global ERA5"), output, start, end)
 
 
-def _acquire_era5(preset: Path, output: Path) -> object:
-    definition = read_object(preset)
-    if definition.get("id") == "era5-global-2025":
-        from heatstressbench.app.data.era5.global_source import acquire_global_era5
+def _acquisition_range(start: date, end: date, provider: str) -> None:
+    if start > end:
+        raise RecordError(f"{provider} acquisition start date is after its end date")
 
-        year = definition.get("year")
-        if not isinstance(year, int) or isinstance(year, bool):
-            raise RecordError("global ERA5 preset year is invalid")
-        return acquire_global_era5(year, output)
-    return acquire_era5(preset, output)
+
+def _acquire_era5(_preset: Path, output: Path, start: date, end: date) -> object:
+    from heatstressbench.app.data.era5.global_source import acquire_global_era5_range
+
+    _acquisition_range(start, end, "ERA5")
+    return acquire_global_era5_range(start, end, output)
 
 
 def _verify_era5(bundle: Path, preset: Path, source: Path | None = None) -> object:
-    if read_object(preset).get("id") == "era5-global-2025":
-        from heatstressbench.app.data.era5.monthly import verify_monthly_era5_bundle
+    from heatstressbench.app.data.era5.monthly import verify_monthly_era5_bundle
 
-        if source is None:
-            raise RecordError("global ERA5 descriptor verification requires --source")
-        return verify_monthly_era5_bundle(bundle, source)
-    return verify_era5_bundle(bundle)
+    if source is None:
+        raise RecordError("global ERA5 descriptor verification requires --source")
+    return verify_monthly_era5_bundle(bundle, source)
+
+
+def _acquire_nasa(_preset: Path, output: Path, start: date, end: date) -> object:
+    _acquisition_range(start, end, "NASA POWER")
+    return acquire_nasa_power(output, start=start, end=end)
 
 
 PROVIDERS: Mapping[str, DataProvider] = {
@@ -121,7 +118,7 @@ PROVIDERS: Mapping[str, DataProvider] = {
     "nasa-power": DataProvider(
         _nasa,
         lambda bundle, _preset, _source=None: verify_nasa_power_bundle(bundle),
-        lambda _profile, output: acquire_nasa_power(output),
+        _acquire_nasa,
     ),
 }
 _REGISTRY = Registry("data provider", PROVIDERS)

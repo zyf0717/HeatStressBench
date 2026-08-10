@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -22,6 +22,7 @@ from heatstressbench.app.data.era5.core import (
 )
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
+    atomic_write,
     canonical_json_bytes,
     read_object,
     sha256_file,
@@ -93,6 +94,11 @@ class VerifiedEra5Acquisition:
     content_id: str
     total_bytes: int
     artifacts: dict[str, Path]
+    periods: frozenset[tuple[int, int]] = frozenset()
+
+    @property
+    def months(self) -> frozenset[int]:
+        return frozenset(month for year, month in self.periods if year == self.year)
 
 
 def _utc_now() -> str:
@@ -115,8 +121,20 @@ def _request(
     )
 
 
-def acquisition_requests(year: int) -> tuple[Era5DownloadRequest, ...]:
-    """Return the static mask and 24 monthly global requests for one year."""
+def _months(value: frozenset[int] | None) -> tuple[int, ...]:
+    months = tuple(range(1, 13)) if value is None else tuple(sorted(value))
+    if not months or any(
+        isinstance(month, bool) or not isinstance(month, int) or month not in range(1, 13)
+        for month in months
+    ):
+        raise BundleError("ERA5 acquisition months are invalid")
+    return months
+
+
+def acquisition_requests(
+    year: int, months: frozenset[int] | None = None
+) -> tuple[Era5DownloadRequest, ...]:
+    """Return the static mask and monthly global requests for one year."""
 
     if year < 1940:
         raise BundleError("ERA5 acquisition year must be 1940 or later")
@@ -138,7 +156,7 @@ def acquisition_requests(year: int) -> tuple[Era5DownloadRequest, ...]:
             },
         )
     ]
-    for month in range(1, 13):
+    for month in _months(months):
         for group, variables in TIME_VARIABLES.items():
             result.append(
                 _request(
@@ -271,6 +289,11 @@ def validate_netcdf(path: Path, year: int, request: Era5DownloadRequest) -> dict
 
 
 def _request_record(year: int, requests: tuple[Era5DownloadRequest, ...]) -> dict[str, object]:
+    selected = tuple(request.month for request in requests if request.month is not None)
+    months = tuple(dict.fromkeys(selected))
+    if not months:
+        raise BundleError("ERA5 request record contains no monthly data")
+    first, last = months[0], months[-1]
     return {
         "dataset": DATASET_ID,
         "format_version": FORMAT_VERSION,
@@ -278,8 +301,8 @@ def _request_record(year: int, requests: tuple[Era5DownloadRequest, ...]) -> dic
         "request_count": len(requests),
         "requests": [request.record() for request in requests],
         "valid_time_range": [
-            f"{year}-01-01T00:00:00Z",
-            f"{year}-12-31T23:00:00Z",
+            f"{year}-{first:02d}-01T00:00:00Z",
+            f"{year}-{last:02d}-{calendar.monthrange(year, last)[1]:02d}T23:00:00Z",
         ],
     }
 
@@ -304,7 +327,7 @@ def acquisition_content_id(year: int, artifacts: list[dict[str, object]]) -> str
     return f"sha256:{sha256_hex(canonical_json_bytes(identity))}"
 
 
-def verify_global_era5_acquisition(
+def _verify_single_global_era5_acquisition(
     root: Path,
     *,
     months: frozenset[int] | None = None,
@@ -313,8 +336,7 @@ def verify_global_era5_acquisition(
     """Verify a completed acquisition and payloads needed for selected months."""
 
     if months is not None and (
-        not months
-        or any(
+        any(
             isinstance(month, bool) or not isinstance(month, int) or month not in range(1, 13)
             for month in months
         )
@@ -356,7 +378,7 @@ def verify_global_era5_acquisition(
     }
     time_range = acquisition.get("valid_time_range")
     match = (
-        re.fullmatch(r"(\d{4})-01-01T00:00:00Z", str(time_range[0]))
+        re.fullmatch(r"(\d{4})-(\d{2})-01T00:00:00Z", str(time_range[0]))
         if isinstance(time_range, list) and len(time_range) == 2
         else None
     )
@@ -366,19 +388,31 @@ def verify_global_era5_acquisition(
         or acquisition.get("format_version") != FORMAT_VERSION
         or acquisition.get("grid") != ["0.25", "0.25"]
         or match is None
-        or time_range[1] != f"{match.group(1)}-12-31T23:00:00Z"
     ):
         raise BundleError("ERA5 acquisition identity differs")
     year = int(match.group(1))
-    requests = acquisition_requests(year)
+    record_requests = request_record.get("requests")
+    recorded_months = (
+        frozenset(
+            item.get("month")
+            for item in record_requests
+            if isinstance(item, dict) and isinstance(item.get("month"), int)
+        )
+        if isinstance(record_requests, list)
+        else frozenset()
+    )
+    requests = acquisition_requests(year, recorded_months)
     expected_request_record = _request_record(year, requests)
     request_bytes = canonical_json_bytes(expected_request_record)
     if (
         request_record != expected_request_record
+        or acquisition.get("valid_time_range") != expected_request_record["valid_time_range"]
         or acquisition.get("requests_sha256") != sha256_hex(request_bytes)
         or acquisition.get("request_count") != len(requests)
     ):
         raise BundleError("ERA5 acquisition request identity differs")
+    if months is not None and not months <= recorded_months:
+        raise BundleError("ERA5 acquisition does not contain the requested months")
     records = acquisition.get("artifacts")
     progress_artifacts = progress.get("artifacts")
     if (
@@ -442,13 +476,202 @@ def verify_global_era5_acquisition(
         content_id,
         total_bytes,
         paths,
+        frozenset((year, month) for month in recorded_months),
     )
+
+
+def _periods(start: date, end: date) -> tuple[tuple[int, int], ...]:
+    if start > end:
+        raise BundleError("ERA5 acquisition start date is after its end date")
+    if start.year < 1940:
+        raise BundleError("ERA5 acquisition starts at 1940-01")
+    result = []
+    year, month = start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        result.append((year, month))
+        month += 1
+        if month == 13:
+            year += 1
+            month = 1
+    return tuple(result)
+
+
+def _range_plan(start: date, end: date) -> dict[str, object]:
+    periods = _periods(start, end)
+    years = tuple(dict.fromkeys(year for year, _month in periods))
+    return {
+        "children": [
+            {
+                "months": [month for period_year, month in periods if period_year == year],
+                "path": str(year),
+                "year": year,
+            }
+            for year in years
+        ],
+        "format_version": FORMAT_VERSION,
+        "from": f"{periods[0][0]:04d}-{periods[0][1]:02d}",
+        "to": f"{periods[-1][0]:04d}-{periods[-1][1]:02d}",
+    }
+
+
+def verify_global_era5_acquisition(
+    root: Path,
+    *,
+    months: frozenset[int] | None = None,
+    periods: frozenset[tuple[int, int]] | None = None,
+    validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
+) -> VerifiedEra5Acquisition:
+    """Verify a single-year acquisition or a completed inclusive month range."""
+
+    if root.is_symlink():
+        raise BundleError(f"ERA5 acquisition root cannot be a symlink: {root}")
+    if months is not None and periods is not None:
+        raise BundleError("ERA5 verification selection is ambiguous")
+    range_path = root / "acquisition-range.json"
+    if not range_path.is_file():
+        if periods is not None:
+            years = {year for year, _month in periods}
+            if len(years) != 1:
+                raise BundleError("ERA5 verification periods are outside one acquisition year")
+            months = frozenset(month for _year, month in periods)
+        return _verify_single_global_era5_acquisition(root, months=months, validator=validator)
+    if months is not None:
+        raise BundleError("month-only verification is invalid for an ERA5 range acquisition")
+    try:
+        record = read_object(range_path)
+        start = datetime.strptime(str(record.get("from")), "%Y-%m").date()
+        end = datetime.strptime(str(record.get("to")), "%Y-%m").date()
+    except (OSError, RecordError, ValueError) as error:
+        raise BundleError("ERA5 range acquisition record is invalid") from error
+    plan = _range_plan(start, end)
+    available_periods = frozenset(_periods(start, end))
+    if periods is not None and not periods <= available_periods:
+        raise BundleError("ERA5 acquisition does not contain the requested periods")
+    children = record.get("children")
+    plan_path = root / "acquisition-range-plan.json"
+    if (
+        range_path.read_bytes() != canonical_json_bytes(record)
+        or not plan_path.is_file()
+        or plan_path.read_bytes() != canonical_json_bytes(plan)
+        or not isinstance(children, list)
+        or record.get("format_version") != FORMAT_VERSION
+        or record.get("from") != plan["from"]
+        or record.get("to") != plan["to"]
+    ):
+        raise BundleError("ERA5 range acquisition identity differs")
+    verified_children = []
+    expected_children = plan["children"]
+    if not isinstance(expected_children, list) or len(children) != len(expected_children):
+        raise BundleError("ERA5 range acquisition children differ")
+    for expected, child in zip(expected_children, children, strict=True):
+        if not isinstance(expected, dict) or not isinstance(child, dict):
+            raise BundleError("ERA5 range acquisition children differ")
+        if not {
+            "content_id",
+            "months",
+            "path",
+            "total_bytes",
+            "year",
+        } <= set(child) or any(child.get(key) != expected.get(key) for key in expected):
+            raise BundleError("ERA5 range acquisition child identity differs")
+        child_root = root / str(expected["path"])
+        selected_months = frozenset(
+            month for year, month in (periods or frozenset()) if year == expected["year"]
+        )
+        verified = _verify_single_global_era5_acquisition(
+            child_root,
+            months=(selected_months if periods is not None else frozenset(expected["months"])),  # type: ignore[arg-type]
+            validator=validator,
+        )
+        if (
+            child.get("content_id") != verified.content_id
+            or child.get("total_bytes") != verified.total_bytes
+        ):
+            raise BundleError("ERA5 range acquisition child content differs")
+        verified_children.append(verified)
+    artifacts: dict[str, Path] = {}
+    periods: set[tuple[int, int]] = set()
+    for child in verified_children:
+        periods.update(child.periods)
+        for relative, path in child.artifacts.items():
+            if relative == "raw/static/land-sea-mask.nc" and relative in artifacts:
+                continue
+            artifacts[relative] = path
+    identity = {
+        "children": [child.content_id for child in verified_children],
+        "format_version": FORMAT_VERSION,
+        "from": record["from"],
+        "to": record["to"],
+    }
+    return VerifiedEra5Acquisition(
+        root.resolve(),
+        min(year for year, _month in periods),
+        sha256_file(range_path),
+        f"sha256:{sha256_hex(canonical_json_bytes(identity))}",
+        sum(child.total_bytes for child in verified_children),
+        artifacts,
+        frozenset(periods),
+    )
+
+
+def acquire_global_era5_range(
+    start: date,
+    end: date,
+    output: Path,
+    **options: object,
+) -> Era5DownloadSummary:
+    """Acquire an inclusive month range, partitioned into resumable yearly plans."""
+
+    plan = _range_plan(start, end)
+    range_validator = options.get("validator", validate_netcdf)
+    if not callable(range_validator):
+        raise BundleError("ERA5 range validator is invalid")
+    output = output.expanduser()
+    if output.is_symlink():
+        raise BundleError(f"ERA5 range acquisition output cannot be a symlink: {output}")
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    plan_path = output / "acquisition-range-plan.json"
+    plan_bytes = canonical_json_bytes(plan)
+    if plan_path.exists() and plan_path.read_bytes() != plan_bytes:
+        raise BundleError("existing ERA5 range acquisition plan differs")
+    if not plan_path.exists():
+        atomic_write(plan_path, plan_bytes)
+    children = []
+    request_count = 0
+    total_bytes = 0
+    for item in plan["children"]:  # type: ignore[union-attr]
+        assert isinstance(item, dict)
+        child = output / str(item["path"])
+        summary = acquire_global_era5(
+            int(item["year"]),
+            child,
+            months=frozenset(item["months"]),  # type: ignore[arg-type]
+            **options,
+        )
+        verified = _verify_single_global_era5_acquisition(
+            child,
+            validator=range_validator,  # type: ignore[arg-type]
+        )
+        request_count += summary.request_count
+        total_bytes += summary.total_bytes
+        children.append(
+            {
+                **item,
+                "content_id": verified.content_id,
+                "total_bytes": verified.total_bytes,
+            }
+        )
+    final = {**plan, "children": children}
+    atomic_write(output / "acquisition-range.json", canonical_json_bytes(final))
+    return Era5DownloadSummary(output, request_count, total_bytes)
 
 
 def acquire_global_era5(
     year: int,
     output: Path,
     *,
+    months: frozenset[int] | None = None,
     maximum_active_jobs: int = DEFAULT_MAXIMUM_ACTIVE_JOBS,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     minimum_free_bytes: int = DEFAULT_MINIMUM_FREE_BYTES,
@@ -458,13 +681,14 @@ def acquire_global_era5(
     validator: Callable[[Path, int, Era5DownloadRequest], dict[str, object]] = validate_netcdf,
     sleeper: Callable[[float], None] = time.sleep,
 ) -> Era5DownloadSummary:
-    """Acquire one full global year under an exclusive output lock."""
+    """Acquire selected global ERA5 months under an exclusive output lock."""
 
     from heatstressbench.app.data.era5.global_acquisition import acquire_global_era5 as acquire
 
     return acquire(
         year,
         output,
+        months=months,
         maximum_active_jobs=maximum_active_jobs,
         poll_seconds=poll_seconds,
         minimum_free_bytes=minimum_free_bytes,
@@ -478,8 +702,9 @@ def acquire_global_era5(
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(prog="hsb-era5-download")
-    result.add_argument("year", type=int)
     result.add_argument("output", type=Path)
+    result.add_argument("--from", dest="from_month", required=True, metavar="YYYY-MM")
+    result.add_argument("--to", dest="to_month", required=True, metavar="YYYY-MM")
     result.add_argument(
         "--max-active-jobs", type=int, default=DEFAULT_MAXIMUM_ACTIVE_JOBS, metavar="N"
     )
@@ -505,11 +730,29 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
+def _month_value(value: str, option: str) -> date:
+    try:
+        parsed = datetime.strptime(value, "%Y-%m")
+    except ValueError as error:
+        raise BundleError(f"{option} must use YYYY-MM") from error
+    if parsed.strftime("%Y-%m") != value:
+        raise BundleError(f"{option} must use YYYY-MM")
+    return parsed.date()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
-        summary = acquire_global_era5(
-            args.year,
+        start = _month_value(args.from_month, "--from")
+        end_month = _month_value(args.to_month, "--to")
+        end = date(
+            end_month.year,
+            end_month.month,
+            calendar.monthrange(end_month.year, end_month.month)[1],
+        )
+        summary = acquire_global_era5_range(
+            start,
+            end,
             args.output,
             maximum_active_jobs=args.max_active_jobs,
             poll_seconds=args.poll_seconds,

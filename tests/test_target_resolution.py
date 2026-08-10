@@ -12,30 +12,30 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress",
-    ): "091041184d62c2f97a302e7cdc68f09868324d4d20ccc54ef1fbb8cf075573b6",
+    ): "a8815c6533cabd8073abd8393e1d3a7304f98cd62558ccef9a00cd2b27c672bd",
     (
         "nasa-power",
         "heatstress-r",
-    ): "76468d633c2a2f17fcc4023dbdad8086664ae98f8f2792684709d44ac3b64bb5",
+    ): "947bfe621f8a3b240bf56af54453bce92f2231c95ecf1966ce7d73737fe2d58c",
     (
         "nasa-power",
         "heatstress-jl",
-    ): "2e67bb362850148d12aa1dce7a6c0e60b9298b8458f1aaf23a752ef99f342cc4",
+    ): "55956e48b4ce7b22076b6ad4f75a4e45990ffc424d218d8fe7a03d11c7265b64",
     (
         "nasa-power",
         "liljegren-c",
-    ): "020abeb8164cfa6a6c2b350c53916b30f4517b24fa37480182081be0385b1c77",
+    ): "bfbd690063a33d3d99908b33b5d9b29a8034251bddc30ba53fd6acec6dc4b8d3",
     (
         "nasa-power",
         "thermofeel",
-    ): "5dccd477c55e50bf7ae5840ea5c0ca7db9ee82b914292955f3bfab472a927bf9",
-    ("nasa-power", "pywbgt"): "2af0d42058b11216be294a58aa7c0bd12bcc912ea2b267c01cdb970ad9857cbc",
-    ("era5", "heatstress"): "5e6abefd3eb1fa83948ae66f277854eb36b3df6bb15df646f9804d3756181195",
-    ("era5", "heatstress-r"): "782f9aee44ac23ceea71d2eff06fb466ded6e4dfad4c48963014d81a03e05a1a",
-    ("era5", "heatstress-jl"): "51ed6a57f46260452f797250c897969f15575fd5b08bfb0c2a80ad5ba412102b",
-    ("era5", "liljegren-c"): "c00d79bad45648153eed8d14f1b0c635ae6c038329fae92235fa914ad8dba748",
-    ("era5", "thermofeel"): "5691ad9024e46522b2da4ee608748e4fb88fb59a0714f6e13f2f0a55a0f86035",
-    ("era5", "pywbgt"): "f1cb485dca6c585e288c30f1108dce8dded1f004de38f02ca3fc4ec133e014ed",
+    ): "e520a5d6269575b1c6af79051fc33481c0b4be1b28afa72fa6be5f9139da100c",
+    ("nasa-power", "pywbgt"): "c05040c3ee05113292b62df5e34593fb59e86ecb476c6e18adb4e261aa3505b6",
+    ("era5", "heatstress"): "048dfba570bc6bb6389db610d24f391ed1f31a5f0681f7dc87718511d755ec42",
+    ("era5", "heatstress-r"): "95b5766e85cfdbda978ccaa61735bd572d89e2a9a4e273403c161d5f7e22ffc3",
+    ("era5", "heatstress-jl"): "837f46eff7ebdba98d7b05940d58c539caf7134052ce1543af4bc576253a4089",
+    ("era5", "liljegren-c"): "af2619e664dcd5c704065400333fe7d6cae22c43ac6f5ced1f69bcad8bdf244d",
+    ("era5", "thermofeel"): "6682b67078e79e9247164a2f2688eeb5343982907441ff47fd8ab387c4aa3549",
+    ("era5", "pywbgt"): "857ade1febfe2a7e07f12d1d1ec7a5282d21b53f99acd61b9d9522831180ee29",
 }
 _GOLDEN_FIELDS = (
     "controls",

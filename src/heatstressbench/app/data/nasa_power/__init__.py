@@ -5,8 +5,6 @@ from heatstressbench.app.data.nasa_power.bundle import (
     verify_nasa_power_bundle,
 )
 from heatstressbench.app.data.nasa_power.source import (
-    EXPECTED_REQUESTS,
-    EXPECTED_ROWS,
     PARAMETERS,
     SCHEMA_ID,
     SNAPSHOT_ID,
@@ -18,8 +16,6 @@ from heatstressbench.app.data.nasa_power.source import (
 )
 
 __all__ = [
-    "EXPECTED_REQUESTS",
-    "EXPECTED_ROWS",
     "PARAMETERS",
     "SCHEMA_ID",
     "SNAPSHOT_ID",

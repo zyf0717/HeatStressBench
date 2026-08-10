@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""ERA5 Land native-use adapter for pywbgt 3.0.7."""
+"""Global ERA5 native-use adapter for pywbgt 3.0.7."""
 
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ def main(arguments: list[str]) -> None:
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()
     manifest = {
-        "adapter_revision": "pywbgt-era5-land-native-v1",
+        "adapter_revision": "pywbgt-era5-global-native-v2",
         "cycles": cycles,
         "format_version": 1,
         "image_id": image_id,

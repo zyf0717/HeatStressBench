@@ -264,12 +264,12 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             date_to = _date_value(
                 loaded, dataset_raw.get("date_to"), "dataset.date_to", diagnostics
             )
-            if provider != "era5":
+            if provider not in {"era5", "nasa-power"}:
                 diagnostics.append(
                     _diagnostic(
                         loaded,
                         "CONFIG_INCOMPATIBLE_FIELDS",
-                        "Dataset date selection is supported only for ERA5",
+                        "Dataset date selection is supported only for ERA5 and NASA POWER",
                         field="dataset",
                     )
                 )
@@ -282,6 +282,19 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         field="dataset.date_from",
                     )
                 )
+        if (
+            preset in {"era5-global", "nasa-power"}
+            and source_path is None
+            and not (has_date_from and has_date_to)
+        ):
+            diagnostics.append(
+                _diagnostic(
+                    loaded,
+                    "CONFIG_REQUIRED",
+                    "Automatic remote acquisition requires dataset.date_from and dataset.date_to",
+                    field="dataset",
+                )
+            )
         csv_validation = _validate_source_files(
             loaded, provider, source_path, mapping_path, diagnostics
         )

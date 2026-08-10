@@ -146,13 +146,13 @@ _MAPPING_REVISIONS = {
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
     "era5": {
-        "heatstress": "heatstress-era5-land-native-v1",
-        "heatstress-r": "heatstress-r-era5-land-native-v1",
-        "heatstress-jl": "heatstress-jl-v0.3.2-era5-land-wind-height-v1",
-        "liljegren-c": "liljegren-c-era5-land-native-v1",
-        "meteor": "meteor-era5-land-native-v1",
-        "pywbgt": "pywbgt-era5-land-native-v1",
-        "thermofeel": "thermofeel-era5-land-native-v1",
+        "heatstress": "heatstress-era5-global-native-v2",
+        "heatstress-r": "heatstress-r-era5-global-native-v2",
+        "heatstress-jl": "heatstress-jl-v0.3.2-era5-global-wind-height-v2",
+        "liljegren-c": "liljegren-c-era5-global-native-v2",
+        "meteor": "meteor-era5-global-native-v2",
+        "pywbgt": "pywbgt-era5-global-native-v2",
+        "thermofeel": "thermofeel-era5-global-native-v2",
     },
 }
 _DECOMPOSITION_DIRECT = {
@@ -268,11 +268,11 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
 
 def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
     source = (
-        {"snapshot_id": "hsb-wbgt-nasa-power-2025-v1"}
+        {"snapshot_id": "hsb-wbgt-nasa-power-hourly-v2"}
         if variant == "nasa-power"
         else {
-            "preset_id": "era5-land-2025-pilot",
-            "schema_id": "hsb-wbgt-era5-land-hourly-v1",
+            "preset_id": "era5-global",
+            "schema_id": "hsb-wbgt-era5-global-hourly-monthly-v2",
         }
     )
     return {

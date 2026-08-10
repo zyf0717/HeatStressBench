@@ -97,7 +97,7 @@ verification is timed and reported separately:
 
 ```sh
 uv run --extra era5 python scripts/benchmark_era5_materialization.py \
-  .hsb/data/era5-global-2025 \
+  .hsb/data/era5-global \
   --work-root .hsb/benchmarks \
   --max-rows-per-shard 1000000 \
   --shard-id 2025-01-01-0001 \

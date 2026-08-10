@@ -46,7 +46,7 @@ def test_era5_preset_requires_docker_and_era5_extra(tmp_path: Path, monkeypatch)
         doctor, "_docker", lambda required: doctor.Check("docker", "error", "unavailable")
     )
 
-    report = doctor.diagnose(tmp_path, "era5-global-2025")
+    report = doctor.diagnose(tmp_path, "era5-global")
 
     assert report["ready"] is False
     assert report["summary"]["error"] == 2  # type: ignore[index]
