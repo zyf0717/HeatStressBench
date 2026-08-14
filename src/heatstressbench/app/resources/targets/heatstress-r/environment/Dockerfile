@@ -10,7 +10,7 @@ LABEL org.opencontainers.image.title="HeatStressBench HeatStressR common-run tar
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
 COPY adapter-common.R /opt/adapter.R
-COPY adapter-realistic.R adapter-era5.R adapter-dispatch.sh /opt/
+COPY adapter-realistic.R adapter-era5.R decomposition-adapter.R adapter-dispatch.sh /opt/
 
 RUN Rscript \
     -e "package <- '${TARGET_PACKAGE}'" \
@@ -42,7 +42,7 @@ RUN Rscript \
     -e 'stopifnot(identical(as.character(utils::packageVersion(package)), target))' \
     && rm /tmp/target.tar.gz \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
-    && chmod 0555 /opt/adapter-dispatch.sh \
+    && chmod 0555 /opt/adapter-dispatch.sh /opt/decomposition-adapter.R \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library
 

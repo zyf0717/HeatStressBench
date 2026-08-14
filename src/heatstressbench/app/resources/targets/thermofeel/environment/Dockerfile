@@ -14,8 +14,8 @@ RUN python -m venv /opt/venv \
     && rm -rf /root/.cache \
     && chmod -R a-w /opt/venv
 
-COPY adapter.py adapter-realistic.py adapter-era5.py adapter-dispatch.sh /opt/
-RUN chmod 0555 /opt/adapter.py /opt/adapter-realistic.py /opt/adapter-era5.py /opt/adapter-dispatch.sh \
+COPY adapter.py adapter-realistic.py adapter-era5.py decomposition-adapter.py adapter-dispatch.sh /opt/
+RUN chmod 0555 /opt/adapter.py /opt/adapter-realistic.py /opt/adapter-era5.py /opt/decomposition-adapter.py /opt/adapter-dispatch.sh \
     && chmod a-w /opt
 
 ENV HOME=/tmp

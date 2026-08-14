@@ -80,12 +80,72 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
         diagnostics = result.get("diagnostics")
         if isinstance(diagnostics, dict) and isinstance(diagnostics.get("path"), str):
             paths.add(str(diagnostics["path"]))
+    digests: dict[str, str] = {}
+    if "components_path" in result:
+        for path_field, digest_field in (
+            ("components_path", "components_sha256"),
+            ("manifest_path", "manifest_sha256"),
+            ("results_path", "results_sha256"),
+        ):
+            relative = result.get(path_field)
+            digest = result.get(digest_field)
+            if not isinstance(relative, str) or not isinstance(digest, str):
+                return False
+            digests[relative] = digest
     try:
-        return bool(paths) and all(
-            (destination / safe_relative(relative)).is_file() for relative in paths
+        resolved = {
+            relative: destination / safe_relative(relative) for relative in paths
+        }
+        return (
+            bool(paths)
+            and paths == set(resolved)
+            and all(path.is_file() for path in resolved.values())
+            and all(sha256_file(resolved[relative]) == digest for relative, digest in digests.items())
         )
     except RecordError:
         return False
+
+
+def run_artifacts_cached(
+    root: Path, run: dict[str, object], state: dict[str, object]
+) -> bool:
+    """Check terminal unit evidence without restoring the source dataset."""
+
+    execution = run.get("execution")
+    units = state.get("units")
+    if not isinstance(execution, dict) or not isinstance(units, dict):
+        return False
+    shards = execution.get("shard_order")
+    targets = execution.get("target_order")
+    if not isinstance(shards, list) or not isinstance(targets, list):
+        return False
+    try:
+        for shard in shards:
+            if not isinstance(shard, dict):
+                return False
+            shard_id = shard.get("id")
+            partition = shard.get("partition")
+            ordinal = shard.get("ordinal")
+            if (
+                not isinstance(shard_id, str)
+                or not isinstance(partition, str)
+                or not isinstance(ordinal, int)
+                or isinstance(ordinal, bool)
+                or ordinal < 1
+            ):
+                return False
+            destination = root / "results" / safe_relative(partition) / f"{ordinal:04d}"
+            for target in targets:
+                if not isinstance(target, str):
+                    return False
+                record = units.get(unit_key(shard_id, target))
+                if not cached_verified(run, record) or not cached_artifacts_present(
+                    destination / target, record
+                ):
+                    return False
+    except RecordError:
+        return False
+    return True
 
 
 def record_unit_verification(run: dict[str, object], state: dict[str, object]) -> None:

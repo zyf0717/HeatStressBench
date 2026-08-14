@@ -64,22 +64,10 @@ retry that analysis with:
 uv run --extra analysis hsb analyze .hsb/runs/wbgt-comparison-example
 ```
 
-Target-native `Tg`, `Tnwb`, and precursor extraction is a distinct developer
-diagnostic. Invoke its package API against a successfully verified decomposition
-run; its default output is outside the immutable run directory:
-
-```python
-from pathlib import Path
-
-from heatstressbench.app.wbgt.decomposition import (
-    analyze_decomposition,
-    default_decomposition_output,
-    write_decomposition_analysis,
-)
-
-run = Path(".hsb/runs/wbgt-comparison-example")
-write_decomposition_analysis(analyze_decomposition(run), default_decomposition_output(run))
-```
+Decomposition comparison targets emit `results.csv` and `components.csv` in one
+container execution. Component validation and hierarchical analysis are intrinsic
+to the run and are written atomically under `RUN/analysis/decomposition`. `hsb
+analyze RUN` regenerates controller-side analysis without rerunning targets.
 
 The precursor analysis includes only quantities with comparable semantics
 across all targets: effective pressure, humidity and vapour pressure, solar

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Extract target-native Tg and Tnwb from thermofeel or pywbgt."""
+"""In-target decomposition adapter for thermofeel and pywbgt."""
 
 from __future__ import annotations
 

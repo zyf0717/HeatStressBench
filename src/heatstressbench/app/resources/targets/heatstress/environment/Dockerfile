@@ -6,14 +6,14 @@ ARG TARGET_REPOSITORY
 LABEL org.opencontainers.image.title="HeatStressBench HeatStress target"
 LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 
-COPY adapter.R adapter-realistic.R adapter-era5.R adapter-dispatch.sh /opt/
+COPY adapter.R adapter-realistic.R adapter-era5.R decomposition-adapter.R adapter-dispatch.sh /opt/
 
 RUN Rscript -e \
     'install.packages(c("assertthat", "remotes"), repos=getOption("repos"))' \
     && Rscript -e \
     "remotes::install_github('${TARGET_REPOSITORY}@${TARGET_COMMIT}', dependencies=NA, upgrade='never')" \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
-    && chmod 0555 /opt/adapter-dispatch.sh \
+    && chmod 0555 /opt/adapter-dispatch.sh /opt/decomposition-adapter.R \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library
 

@@ -20,7 +20,11 @@ from heatstressbench.app.data.sharded import (
     PreparedDataset,
     ShardedDatasetAdapter,
 )
-from heatstressbench.app.results import result_store
+from heatstressbench.app.results import (
+    COMPONENT_SCHEMA_ID,
+    bind_component_manifest,
+    result_store,
+)
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.engine.attempts import adopt_orphan, attempt_state
 from heatstressbench.app.run.engine.planning import (
@@ -89,6 +93,9 @@ def execute_unit(
     destination = result_path(root, adapter, shard, target)
     previous = unit(root, key)
     store = result_store(execution.get("result_format", "parquet"))
+    components_required = execution.get("component_schema_id") == COMPONENT_SCHEMA_ID
+    if components_required and store.id != "csv":
+        raise RunError("component decomposition requires CSV results")
     projected = materialized.targets.get(target)
     if (
         projected is None
@@ -114,6 +121,7 @@ def execute_unit(
         configuration_sha256=str(configuration["sha256"]),
         image_id=str(image["resolved_id"]),
         result_format=store.id,
+        components_required=components_required,
     )
     if adopted is not None:
         adopted["projection"] = projection_record(materialized, projected)
@@ -178,6 +186,8 @@ def execute_unit(
                 f"{target}/{adapter.shard_id(shard)} {reason}; "
                 f"log: {log_path}; resume: hsb resume {root}"
             )
+        if components_required:
+            bind_component_manifest(adapter_output)
         result = store.finalize(
             adapter_output,
             converted,
@@ -188,6 +198,7 @@ def execute_unit(
             image_id=str(image["resolved_id"]),
             workload_sha256=projected.sha256,
             operational_timings_ns=finalization_timings,
+            components_required=components_required,
         )
         if target == "heatstress-jl" and (
             (result.get("diagnostics") is not None) is not execution["diagnostics"]

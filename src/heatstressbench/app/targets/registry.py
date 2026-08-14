@@ -15,7 +15,6 @@ class TargetProfile:
     id: str
     order: int
     projection: str
-    component_probe: str | None
 
 
 def profiles() -> tuple[TargetProfile, ...]:
@@ -25,17 +24,15 @@ def profiles() -> tuple[TargetProfile, ...]:
         capability = read_object(Path(recipe_path).parent / "capabilities.json")
         execution = capability.get("execution", {})
         projection = execution.get("projection", "base") if isinstance(execution, dict) else None
-        probe = execution.get("component_probe") if isinstance(execution, dict) else None
         order = recipe.get("order")
         if (
             not isinstance(order, int)
             or isinstance(order, bool)
             or order < 1
             or projection not in {"base", "julia", "legacy", "pywbgt"}
-            or (probe is not None and probe not in {"c", "julia", "python", "r"})
         ):
             raise TargetError(f"target execution profile is invalid: {target_id}")
-        result.append(TargetProfile(target_id, order, str(projection), probe))
+        result.append(TargetProfile(target_id, order, str(projection)))
     if len({item.order for item in result}) != len(result):
         raise TargetError("target catalogue order is duplicated")
     return tuple(sorted(result, key=lambda item: item.order))

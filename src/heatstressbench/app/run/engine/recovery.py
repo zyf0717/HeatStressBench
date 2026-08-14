@@ -9,10 +9,12 @@ from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdap
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run.engine.planning import (
     execution_shards,
+    result_path,
     scheduler_limits,
     selected_dates,
     state_key,
 )
+from heatstressbench.app.run.evidence import cached_artifacts_present, cached_verified
 from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.run.state import unit
 from heatstressbench.app.wbgt.realistic import TARGETS
@@ -143,7 +145,11 @@ def require_images(
         target
         for shard in shards
         for target in target_order
-        if (unit(root, state_key(adapter, shard, target)) or {}).get("status") != "succeeded"
+        if not cached_verified(run, unit(root, state_key(adapter, shard, target)))
+        or not cached_artifacts_present(
+            result_path(root, adapter, shard, target),
+            unit(root, state_key(adapter, shard, target)),
+        )
     }
     for target in incomplete:
         record = targets[target]
@@ -172,7 +178,16 @@ def resume(
     )
     prepared = restore_dataset(root, run, dataset, external_source)
     shards = run_shards(run, prepared)
-    if run["status"] == "succeeded":
-        return verify_prepared(root, prepared)
+    needs_execution = any(
+        not cached_verified(run, unit(root, state_key(prepared.adapter, shard, target)))
+        or not cached_artifacts_present(
+            result_path(root, prepared.adapter, shard, target),
+            unit(root, state_key(prepared.adapter, shard, target)),
+        )
+        for shard in shards
+        for target in run["execution"]["target_order"]  # type: ignore[index]
+    )
+    if not needs_execution:
+        return {**verify_prepared(root, prepared), "resumed_execution": False}
     require_images(run, prepared.adapter, shards, root)
-    return execute(root, run, prepared, shards)
+    return {**execute(root, run, prepared, shards), "resumed_execution": True}

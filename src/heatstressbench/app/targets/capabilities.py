@@ -310,7 +310,9 @@ def _generated(
     }
 
 
-def _decomposition(target: str, version: str) -> dict[str, object]:
+def _decomposition(
+    target: str, version: str, execution_mode: str
+) -> dict[str, object]:
     return {
         "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v1",
         "controls": {
@@ -323,6 +325,7 @@ def _decomposition(target: str, version: str) -> dict[str, object]:
             "timestamp_policy": "utc-hour",
         },
         "format_version": 1,
+        "execution_mode": execution_mode,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "target_id": target,
@@ -331,7 +334,11 @@ def _decomposition(target: str, version: str) -> dict[str, object]:
 
 
 def resolve_target_configuration(
-    target: str, variant: str, version: str | None = None
+    target: str,
+    variant: str,
+    version: str | None = None,
+    *,
+    execution_mode: str = "comparison",
 ) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
 
@@ -348,10 +355,12 @@ def resolve_target_configuration(
         or not isinstance(capability.get("controls"), dict)
     ):
         raise TargetError(f"target capability is invalid: {target}")
+    if execution_mode not in {"comparison", "performance"}:
+        raise TargetError(f"target execution mode is unavailable: {execution_mode}")
     if variant == "generated":
         value = _generated(target, resolved_version, capability, capability_digest)
     elif variant == "decomposition":
-        value = _decomposition(target, resolved_version)
+        value = _decomposition(target, resolved_version, execution_mode)
     elif variant in {"nasa-power", "era5"}:
         value = _realistic(variant, target, resolved_version)
     else:

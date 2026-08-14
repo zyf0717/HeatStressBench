@@ -34,5 +34,5 @@ upstream, adapter, and build environment—not on the selected dataset.
 
 Comparison and performance modes share dataset resolution, target snapshots,
 image identities, `run-manifest.json`, `state.json`, verification, and bundle
-inventory. Specialized decomposition and consequence logic extends analysis;
-it does not introduce another scheduler or checkpoint model.
+inventory. Decomposition component evidence is produced in-target during comparison;
+its cross-target analysis remains controller-side and uses the same checkpoints.

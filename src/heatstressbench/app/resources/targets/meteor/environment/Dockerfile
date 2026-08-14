@@ -8,7 +8,7 @@ ARG TARGET_SOURCE_URL
 LABEL org.opencontainers.image.title="HeatStressBench meteor target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY adapter.R adapter-dispatch.sh /opt/
+COPY adapter.R decomposition-adapter.R adapter-dispatch.sh /opt/
 RUN cp /opt/adapter.R /opt/adapter-realistic.R \
     && cp /opt/adapter.R /opt/adapter-era5.R \
     && Rscript \
@@ -37,7 +37,7 @@ RUN cp /opt/adapter.R /opt/adapter-realistic.R \
       -e 'stopifnot(identical(as.character(utils::packageVersion(package)), gsub("-", ".", target, fixed=TRUE)))' \
     && rm /tmp/target.tar.gz \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
-    && chmod 0555 /opt/adapter*.R /opt/adapter-dispatch.sh \
+    && chmod 0555 /opt/adapter*.R /opt/decomposition-adapter.R /opt/adapter-dispatch.sh \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library
 

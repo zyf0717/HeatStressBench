@@ -76,7 +76,7 @@
       "value": "1"
     }
   },
-  "execution": {"component_probe": "python", "projection": "pywbgt"},
+  "execution": {"projection": "pywbgt"},
   "format_version": 1,
   "implementation_observations": {
     "direct_fraction": "derived internally from normalized GHI and target solar geometry",

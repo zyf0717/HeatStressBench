@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app.wbgt.decomposition.components import (
+from heatstressbench.app.analysis.decomposition_components import (
     COMPONENT_HEADER,
     read_component_frame,
 )
-from heatstressbench.app.wbgt.decomposition.contributions import (
+from heatstressbench.app.analysis.decomposition_contributions import (
     analyze_component_contributions,
     design_row_metadata,
 )

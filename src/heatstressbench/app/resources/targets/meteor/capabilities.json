@@ -38,10 +38,7 @@
       "value": "1"
     }
   },
-  "execution": {
-    "component_probe": "r",
-    "projection": "base"
-  },
+  "execution": {"projection": "base"},
   "format_version": 1,
   "implementation_observations": {
     "ignored_transport_fields": ["longitude_deg_east", "pressure_hpa", "direct_fraction"],

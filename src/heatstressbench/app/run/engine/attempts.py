@@ -72,12 +72,16 @@ def adopt_orphan(
     configuration_sha256: str,
     image_id: str,
     result_format: str = "parquet",
+    components_required: bool = False,
 ) -> dict[str, object] | None:
     if not destination.exists() or state is None or state.get("status") != "running":
         return None
     try:
         result = result_store(result_format).verify(
-            destination, workload=projected.path, cycles=cycles
+            destination,
+            workload=projected.path,
+            cycles=cycles,
+            components_required=components_required,
         )
     except RunError:
         remove_tree(destination)

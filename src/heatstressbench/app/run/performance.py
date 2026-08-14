@@ -139,7 +139,11 @@ def prepare(
     dataset_path = dataset.root
     selected_range = date_range(dataset.start, dataset.end)
     target_records, configurations = configured_targets(
-        images, adapter.configuration_variant, target_order, expected_targets
+        images,
+        adapter.configuration_variant,
+        target_order,
+        expected_targets,
+        execution_mode="performance",
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
     try:

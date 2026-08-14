@@ -11,12 +11,12 @@ from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
     analyze_metric_contrasts,
 )
-from heatstressbench.app.wbgt.decomposition.components import (
+from heatstressbench.app.analysis.decomposition_components import (
     COMPONENT_METRICS,
     PRECOMPONENT_METRICS,
     ComponentMetric,
 )
-from heatstressbench.app.wbgt.decomposition.contributions import (
+from heatstressbench.app.analysis.decomposition_contributions import (
     ComponentContributionAnalysis,
     design_row_metadata,
 )

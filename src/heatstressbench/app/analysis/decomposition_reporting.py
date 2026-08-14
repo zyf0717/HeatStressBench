@@ -9,18 +9,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from heatstressbench.app.wbgt.decomposition.components import (
+from heatstressbench.app.analysis.decomposition_components import (
     PRECOMPONENT_METRICS,
     derive_precomponents,
-    extract_components,
     load_decomposition_run,
     validate_components,
 )
-from heatstressbench.app.wbgt.decomposition.contributions import (
+from heatstressbench.app.analysis.decomposition_contributions import (
     ComponentContributionAnalysis,
     analyze_component_contributions,
 )
-from heatstressbench.app.wbgt.decomposition.mechanisms import (
+from heatstressbench.app.analysis.decomposition_mechanisms import (
     MechanismAnalysis,
     analyze_mechanisms,
 )
@@ -47,23 +46,19 @@ class DecompositionAnalysis:
     component_validation: Any
     contributions: ComponentContributionAnalysis
     mechanisms: MechanismAnalysis
-    component_probe_sha256: dict[str, str] = field(default_factory=dict)
+    component_sha256: dict[str, str] = field(default_factory=dict)
 
 
 def default_decomposition_output(run: Path) -> Path:
-    """Return the standard derived-artifact path outside the run inventory."""
+    """Return the run-owned decomposition analysis path."""
 
-    run = run.resolve()
-    base = run.parent.parent if run.parent.name == "runs" else run.parent
-    return base / "analyses" / run.name / "decomposition-analysis"
+    return run.resolve() / "analysis" / "decomposition"
 
 
 def analyze_decomposition(
     run: Path,
-    *,
-    docker: Path | None = None,
 ) -> DecompositionAnalysis:
-    """Extract and analyze hierarchical Tg/Tnwb decomposition outputs."""
+    """Analyze committed target-native Tg/Tnwb decomposition outputs."""
 
     try:
         import pandas as pd
@@ -74,24 +69,25 @@ def analyze_decomposition(
     run = run.resolve(strict=True)
     run_record, _, _ = load_decomposition_run(run)
     cases = pd.read_csv(run / "dataset" / "design-cases.csv", dtype=str).fillna("")
-    with tempfile.TemporaryDirectory(prefix="hsb-decomposition-") as temporary_text:
-        temporary = Path(temporary_text)
-        component_root = temporary / "component-results"
-        extract_components(run, component_root, docker=docker)
-        component_probe_sha256 = {
-            path.stem: sha256_file(path) for path in sorted(component_root.glob("*.csv"))
-        }
-        component_frames, validation = validate_components(run, component_root)
-        derive_precomponents(run, component_frames)
-        contributions = analyze_component_contributions(component_frames, cases)
-        mechanisms = analyze_mechanisms(run, component_frames, contributions)
+    component_frames, validation = validate_components(run)
+    component_sha256 = {}
+    for target in component_frames:
+        paths = list(
+            (run / "results").glob(f"*/[0-9][0-9][0-9][0-9]/{target}/components.csv")
+        )
+        if len(paths) != 1:
+            raise RunError(f"component result path differs for {target}")
+        component_sha256[target] = sha256_file(paths[0])
+    derive_precomponents(run, component_frames)
+    contributions = analyze_component_contributions(component_frames, cases)
+    mechanisms = analyze_mechanisms(run, component_frames, contributions)
     return DecompositionAnalysis(
         run,
         run_record,
         validation,
         contributions,
         mechanisms,
-        component_probe_sha256,
+        component_sha256,
     )
 
 
@@ -159,7 +155,8 @@ def _report(analysis: DecompositionAnalysis) -> str:
         "Target B.\n\n"
         "## 1. Target identities and component validation\n\n"
         f"{identities}\n\n"
-        "Target-native probes run inside the exact recorded images. Probe WBGT and component "
+        "Target-native decomposition adapters run inside the exact recorded images. Their "
+        "WBGT and component "
         "recomposition must each agree within `1e-3 °C`.\n\n"
         f"{validation}\n\n"
         "## 2. Exact WBGT component contributions\n\n"
@@ -192,8 +189,7 @@ def _report(analysis: DecompositionAnalysis) -> str:
         f"{_STOPPING_RULE}\n\n"
         "Synthetic decomposition is an engineering mechanism analysis, not an estimate of "
         "real-world occurrence. Separate ERA5/NASA analyses provide realistic prevalence and "
-        "magnitude; separate NIOSH analysis assesses practical consequences; performance "
-        "analysis covers computational implications.\n"
+        "magnitude; performance analysis covers computational implications.\n"
     )
 
 
@@ -243,13 +239,13 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
         "run_id": analysis.run_record.get("id"),
         "run_path": str(analysis.run),
         "run_manifest_sha256": sha256_file(run_manifest),
-        "component_probe_sha256": analysis.component_probe_sha256,
+        "component_sha256": analysis.component_sha256,
         "dataset_input_sha256": dataset_input_hashes,
         "component_composition_tolerance_c": "0.001",
-        "component_probe_tolerance_c": "0.001",
+        "component_result_tolerance_c": "0.001",
         "design_schema_id": dataset.get("schema_id") if isinstance(dataset, dict) else None,
-        "analysis_schema_id": "hsb-wbgt-decomposition-analysis-v3",
-        "format_version": 3,
+        "analysis_schema_id": "hsb-wbgt-decomposition-run-analysis-v1",
+        "format_version": 1,
         "interaction_registry_revision": "decomposition-sweep-v2",
         "output_sha256": output_hashes,
         "target_images": target_images,
@@ -270,8 +266,9 @@ def write_decomposition_analysis(
     if output.is_symlink():
         raise RunError(f"decomposition analysis output is unsafe: {output}")
     output = output.resolve()
-    if output == run or output.is_relative_to(run) or run.is_relative_to(output):
-        raise RunError("decomposition analysis output must be outside the run")
+    expected_output = default_decomposition_output(run)
+    if output != expected_output:
+        raise RunError("decomposition analysis output must be RUN/analysis/decomposition")
     if output.exists() and not output.is_dir():
         raise RunError(f"decomposition analysis output is unsafe: {output}")
     if output.exists() and not overwrite:

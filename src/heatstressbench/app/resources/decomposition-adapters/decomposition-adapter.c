@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/* Reuse the production adapter's strict parser and target ABI declarations. */
+/* Reuse the production adapter's strict parser and target ABI declarations in-image. */
 #define main production_adapter_main
 #include "adapter.c"
 #undef main
 
 extern int calc_solar_parameters(
-    int year, int month, double day, float lat, float lon,
-    float *solar, float *cza, float *fdir
+    int year, int month, double day, double lat, double lon,
+    double *solar, double *cza, double *fdir
 );
-extern float emis_atm(float temperature_k, float relative_humidity);
+extern double emis_atm(double temperature_k, double relative_humidity);
 
 static const char *component_status(float value, const char *input_status, int target_status)
 {
@@ -101,9 +101,9 @@ static void write_components(
             print_component(stream, wet_status, wet);
             fputc(',', stream);
             print_component(stream, wbgt_status, wbgt);
-            float effective_solar = row->radiation_w_m2;
-            float cza = 0.0f;
-            float fdir = 0.0f;
+            double effective_solar = row->radiation_w_m2;
+            double cza = 0.0;
+            double fdir = 0.0;
             double decimal_day = row->day +
                 (row->hour + row->minute / 60.0) / 24.0;
             calc_solar_parameters(

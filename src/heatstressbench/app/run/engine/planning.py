@@ -115,6 +115,8 @@ def configured_targets(
     configuration_variant: str,
     target_order: tuple[str, ...],
     expected: dict[str, object] | None = None,
+    *,
+    execution_mode: str = "comparison",
 ) -> tuple[dict[str, dict[str, object]], dict[str, ResolvedTargetConfiguration]]:
     if set(images) != set(target_order) or any(not valid_image(image) for image in images.values()):
         raise RunError("run image identities differ")
@@ -130,7 +132,12 @@ def configured_targets(
         image_record.setdefault("version_resolution", checked["version"])
         recipe = checked["recipe"]
         assert isinstance(recipe, dict)
-        configuration = resolve_target_configuration(target, configuration_variant, image_version)
+        configuration = resolve_target_configuration(
+            target,
+            configuration_variant,
+            image_version,
+            execution_mode=execution_mode,
+        )
         configurations[target] = configuration
         records[target] = {
             "configuration": {

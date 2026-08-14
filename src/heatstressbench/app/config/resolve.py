@@ -614,9 +614,26 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                 rounds, warmups if warmups is not None else 1, performance_cycles, cpu
             )
 
+    component_decomposition = mode == "comparison" and preset == "decomposition-sweep"
+    if component_decomposition and sum(target.enabled for target in resolved_targets) < 2:
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "CONFIG_INCOMPATIBLE_FIELDS",
+                "Decomposition comparison requires at least two enabled targets",
+                field="targets",
+            )
+        )
+
     errors = [item for item in diagnostics if item.severity == "error"]
     if check_environment and not errors:
-        _validate_environment(loaded, provider, pairwise, source_path, diagnostics)
+        _validate_environment(
+            loaded,
+            provider,
+            pairwise or component_decomposition,
+            source_path,
+            diagnostics,
+        )
     errors = [item for item in diagnostics if item.severity == "error"]
     if errors:
         raise DiagnosticError(diagnostics)

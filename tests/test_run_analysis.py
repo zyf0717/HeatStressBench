@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app.analysis.decomposition_components import load_decomposition_run
 from heatstressbench.app.analysis.pairwise import (
     analyze_run,
     default_analysis_output,
     write_pairwise_analysis,
 )
 from heatstressbench.app.cli import main
-from heatstressbench.app.wbgt.decomposition.components import load_decomposition_run
+from heatstressbench.app.run import lifecycle
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json
@@ -40,6 +41,31 @@ OFFSETS = {
     "pywbgt": 1.5,
     "meteor": 2.0,
 }
+
+
+def test_decomposition_analysis_is_intrinsic_when_pairwise_is_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = {
+        "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
+        "mode": "comparison",
+    }
+    monkeypatch.setattr(lifecycle, "analyze_decomposition", lambda root: root)
+    monkeypatch.setattr(
+        lifecycle,
+        "write_decomposition_analysis",
+        lambda analysis, output, **_kwargs: {"output": str(output), "run": str(analysis)},
+    )
+    monkeypatch.setattr(
+        lifecycle,
+        "analyze_run",
+        lambda _root: pytest.fail("generic pairwise analysis was not requested"),
+    )
+
+    analyses = lifecycle.run_analyses(tmp_path, run, pairwise=False, overwrite=False)
+
+    assert set(analyses) == {"decomposition"}
+    assert Path(analyses["decomposition"]["output"]) == tmp_path.resolve() / "analysis" / "decomposition"
 
 
 def _write_result(
@@ -311,7 +337,7 @@ def test_analysis_rejects_invalid_run_results(tmp_path: Path, defect: str) -> No
         analyze_run(root)
 
 
-def test_analysis_ignores_legacy_interrupted_attempt_duration(tmp_path: Path) -> None:
+def test_analysis_rejects_legacy_interrupted_attempt(tmp_path: Path) -> None:
     root = _run(tmp_path)
     state_path = root / "state.json"
     root_state = json.loads(state_path.read_text())
@@ -328,10 +354,8 @@ def test_analysis_ignores_legacy_interrupted_attempt_duration(tmp_path: Path) ->
     )
     state_path.write_bytes(canonical_json(root_state))
 
-    analysis = analyze_run(root)
-    heatstress = analysis.frames["target_summary"].set_index("target").loc["heatstress"]
-
-    assert heatstress["operational_execution_seconds"] == pytest.approx(3)
+    with pytest.raises(RunError, match="state is malformed"):
+        analyze_run(root)
 
 
 def test_analysis_rejects_run_and_parent_as_outputs(tmp_path: Path) -> None:

@@ -55,7 +55,7 @@
       "value": "1"
     }
   },
-  "execution": {"component_probe": "r", "projection": "legacy"},
+  "execution": {"projection": "legacy"},
   "format_version": 1,
   "input": {
     "batching": "scalar-location public calls in row order",

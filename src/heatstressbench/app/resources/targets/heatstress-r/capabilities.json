@@ -56,7 +56,7 @@
       "value": "1"
     }
   },
-  "execution": {"component_probe": "r", "projection": "base"},
+  "execution": {"projection": "base"},
   "format_version": 1,
   "input": {
     "batching": "row-aligned vector batch",

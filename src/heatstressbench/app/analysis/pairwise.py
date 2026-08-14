@@ -407,11 +407,6 @@ def analyze_run(root: Path) -> RunAnalysis:
                     raise RunError(f"run analysis state is malformed: {shard_id}/{target}")
                 measurement = attempt.get("measurement")
                 if measurement is None:
-                    legacy_interruption = (
-                        attempt_index < len(attempts) - 1
-                        and attempt.get("completed_at_utc") is None
-                        and attempt.get("failure") is None
-                    )
                     adopted_success = (
                         attempt_index == len(attempts) - 1
                         and isinstance(state, dict)
@@ -421,7 +416,6 @@ def analyze_run(root: Path) -> RunAnalysis:
                     )
                     if (
                         not isinstance(attempt.get("failure"), str)
-                        and not legacy_interruption
                         and not adopted_success
                     ):
                         raise RunError(f"run analysis state is malformed: {shard_id}/{target}")

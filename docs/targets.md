@@ -41,8 +41,9 @@ and internal derivation policies.
 
 There is one normal runtime image per target. Generated, NASA POWER, ERA5, and
 strict CSV data are projected on the host to the adapter workload expected by
-that same image. A separate probe image is permitted only for advanced component
-decomposition when normal adapters cannot expose the probes safely.
+that same image. Decomposition comparison adapters emit authoritative WBGT and
+component evidence in the same container invocation; no probe image or host source
+mount is used.
 
 Normal runs build or reuse matching images automatically. `hsb target ...` is a
 secondary diagnostic interface for inspecting recipes and isolated adapters.

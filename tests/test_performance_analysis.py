@@ -135,7 +135,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
     assert manifest["mode"] == "performance"
-    assert manifest["manifest_version"] == "3.0"
+    assert manifest["manifest_version"] == "3.1"
     assert "verification_workers" not in manifest["scheduler"]
     assert "finalizing" in phases
     assert "verifying" not in phases
