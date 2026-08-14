@@ -2,13 +2,37 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Protocol
 
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_bytes
+
+
+def effective_wind_heights(
+    targets: tuple[str, ...], values: Mapping[str, object] | None = None
+) -> dict[str, int]:
+    """Validate and complete the target wind-height projection contract."""
+
+    supplied = {} if values is None else dict(values)
+    if set(supplied) - set(targets):
+        raise RunError("target wind-height configuration differs")
+    result: dict[str, int] = {}
+    for target in targets:
+        height = supplied.get(target, 10)
+        if (
+            isinstance(height, bool)
+            or not isinstance(height, int)
+            or height not in {2, 10}
+            or (target not in CONFIGURABLE_WIND_TARGETS and height != 10)
+        ):
+            raise RunError(f"target wind height differs: {target}")
+        result[target] = height
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +82,12 @@ class ShardedDatasetAdapter(Protocol):
     def shard_record(self, shard: object) -> dict[str, object]: ...
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path, targets: tuple[str, ...]
+        self,
+        dataset: object,
+        shard: object,
+        output: Path,
+        targets: tuple[str, ...],
+        wind_heights: Mapping[str, object] | None = None,
     ) -> MaterializedShard: ...
 
 
@@ -201,6 +230,7 @@ class SingleShardAdapter:
         shard: object,
         output: Path,
         targets: tuple[str, ...] | None = None,
+        wind_heights: Mapping[str, object] | None = None,
     ) -> MaterializedShard:
         from heatstressbench.app.data.decomposition import project_decomposition_workload
         from heatstressbench.app.wbgt.realistic import (
@@ -208,6 +238,7 @@ class SingleShardAdapter:
             project_canonical_workload,
             project_gridded_realistic_workload,
             project_realistic_workload,
+            projected_wind_values,
             validate_canonical_projection_maps,
             validate_gridded_projection_maps,
             validate_projection_maps,
@@ -215,6 +246,7 @@ class SingleShardAdapter:
 
         value = self._dataset(dataset)
         selected_targets = TARGETS if targets is None else targets
+        effective_heights = effective_wind_heights(selected_targets, wind_heights)
         if (
             not selected_targets
             or len(selected_targets) != len(set(selected_targets))
@@ -238,10 +270,27 @@ class SingleShardAdapter:
         )
         target_shards: dict[str, TargetShard] = {}
         map_paths: dict[str, Path] = {}
+        two_metre_winds = (
+            projected_wind_values(source, value.variant, 2)
+            if 2 in effective_heights.values()
+            else None
+        )
         for target in selected_targets:
             workload = output / f"{target}.csv"
             row_map = maps / f"{target}.csv"
-            projected = projector(source, workload, row_map, target)
+            height = effective_heights[target]
+            projected = (
+                projector(source, workload, row_map, target)
+                if height == 10
+                else projector(
+                    source,
+                    workload,
+                    row_map,
+                    target,
+                    wind_height_m=height,
+                    wind_values=two_metre_winds,
+                )
+            )
             target_shards[target] = TargetShard(
                 workload, projected.row_count, projected.input_sha256
             )

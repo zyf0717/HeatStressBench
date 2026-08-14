@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from heatstressbench.app import provenance
-from heatstressbench.app.data.sharded import PreparedDataset
+from heatstressbench.app.data.sharded import PreparedDataset, effective_wind_heights
 from heatstressbench.app.provenance import (
     capture_dirty_patch,
     capture_source_identity,
@@ -42,6 +42,7 @@ def prepare(
     maximum_materializers: int,
     diagnostics: bool,
     target_order: tuple[str, ...],
+    wind_heights: dict[str, int] | None = None,
     input_bytes: bytes | None,
     pairwise: bool,
     dataset_availability: str | None,
@@ -59,6 +60,7 @@ def prepare(
         or not set(target_order) <= set(TARGETS)
     ):
         raise RunError("run target order must be a distinct nonempty subset")
+    resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
     if (
         not isinstance(maximum_workers, int)
         or isinstance(maximum_workers, bool)
@@ -99,7 +101,11 @@ def prepare(
             max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
         )
     target_records, configurations = configured_targets(
-        images, adapter.configuration_variant, target_order, expected_targets
+        images,
+        adapter.configuration_variant,
+        target_order,
+        expected_targets,
+        wind_heights=resolved_wind_heights,
     )
     dataset_availability = dataset_availability or (
         "bundled"
@@ -108,7 +114,7 @@ def prepare(
             "hsb-wbgt-input-v1",
             "hsb-wbgt-dataset-v1",
             "hsb-wbgt-decomposition-sweep-v2",
-            "hsb-wbgt-nasa-power-hourly-sharded-v1",
+            "hsb-wbgt-nasa-power-hourly-sharded-v2",
         }
         else "external-content-addressed"
     )
@@ -178,6 +184,7 @@ def prepare(
                 ),
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(target_order),
+                "wind_height_m": resolved_wind_heights,
                 "timeout_seconds": effective_timeout,
             },
             "heatstressbench": source_identity,

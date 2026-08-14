@@ -10,7 +10,7 @@ from typing import Any
 from heatstressbench.errors import RecordError
 from heatstressbench.framework.records import read_object, safe_relative, sha256_file
 
-RUN_CONTRACT_VERSION = "3.1"
+RUN_CONTRACT_VERSION = "3.2"
 _CONTRACT_VERSION = re.compile(r"^(?P<major>[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)$")
 
 

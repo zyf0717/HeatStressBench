@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -24,8 +24,13 @@ from heatstressbench.app.data.era5.sharded import (
     Era5ExecutionShard,
     Era5RunDataset,
 )
-from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
+from heatstressbench.app.data.sharded import (
+    MaterializedShard,
+    TargetShard,
+    effective_wind_heights,
+)
 from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
+from heatstressbench.app.wind import wind_speed_2m_liljegren
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json, sha256_bytes
 
@@ -235,28 +240,30 @@ def _projection_invariants(
     import numpy as np
 
     cells = dataset.land_cells[shard.cell_start : shard.cell_stop]
-    longitude, _ = _format_fixed_array(
-        np.asarray([dataset.longitude[cell[1]] for cell in cells]), 4
-    )
-    latitude, _ = _format_fixed_array(np.asarray([dataset.latitude[cell[0]] for cell in cells]), 4)
+    solar_longitude = np.asarray([dataset.longitude[cell[1]] for cell in cells])
+    solar_latitude = np.asarray([dataset.latitude[cell[0]] for cell in cells])
+    longitude, _ = _format_fixed_array(solar_longitude, 4)
+    latitude, _ = _format_fixed_array(solar_latitude, 4)
     result: dict[str, object] = {
         "cells": cells,
         "latitude": latitude,
         "longitude": longitude,
         "row_suffix": np.asarray([value.strftime("%Y%m%d%H") for value in valid_times]),
+        "solar_latitude": solar_latitude,
+        "solar_longitude": solar_longitude,
         "token": np.asarray(
             [
                 coordinate_token(dataset.latitude[cell[0]], dataset.longitude[cell[1]])
                 for cell in cells
             ]
         ),
+        "solar_instant": np.asarray(
+            [value - timedelta(minutes=30) for value in valid_times], dtype=object
+        ),
     }
     if projection_names & {"legacy", "pywbgt"}:
         result["start"] = np.asarray(
-            [
-                (value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-                for value in valid_times
-            ]
+            [(value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
         )
     if projection_names & {"modern", "julia"}:
         result["midpoint"] = np.asarray(
@@ -266,9 +273,7 @@ def _projection_invariants(
             ]
         )
     if "pywbgt" in projection_names:
-        result["end"] = np.asarray(
-            [value.strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
-        )
+        result["end"] = np.asarray([value.strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times])
     return result
 
 
@@ -278,6 +283,7 @@ def _formatted_projection_columns(
     invariants: dict[str, object],
     cell_slice: slice,
     projection_names: frozenset[str],
+    wind_heights: frozenset[int] = frozenset({10}),
 ) -> dict[str, object]:
     """Build exact string columns for one accepted, cell-major projection batch."""
 
@@ -308,6 +314,22 @@ def _formatted_projection_columns(
         numeric_fields.extend((("pressure", 6), ("direct", 9)))
     for name, digits in numeric_fields:
         columns[name], _ = _format_fixed_array(np.asarray(transformed[name])[indices], digits)
+    columns["wind_10m"] = columns["wind"]
+    if 2 in wind_heights:
+        latitude = np.asarray(invariants["solar_latitude"])[cell_slice][cell_indices]
+        longitude = np.asarray(invariants["solar_longitude"])[cell_slice][cell_indices]
+        times = tuple(np.asarray(invariants["solar_instant"])[time_indices].tolist())
+        try:
+            wind_2m = wind_speed_2m_liljegren(
+                np.asarray(transformed["wind"])[indices],
+                np.asarray(transformed["ghi"])[indices],
+                latitude,
+                longitude,
+                times,
+            )
+        except ValueError as error:
+            raise BundleError("ERA5 wind-height conversion inputs differ") from error
+        columns["wind_2m"], _ = _format_fixed_array(wind_2m, 6)
 
     if not projection_names - {"legacy"}:
         return columns
@@ -356,6 +378,7 @@ def _arrow_projections(
         for name, value in columns.items()
         if name != "direct"
     }
+
     def table(names: tuple[str, ...], arrays: tuple[object, ...]) -> object:
         return pa.Table.from_arrays(arrays, names=names)
 
@@ -417,6 +440,7 @@ def materialize_target_shards(
     shard: Era5ExecutionShard,
     output: Path,
     targets: tuple[str, ...] | None = None,
+    wind_heights: Mapping[str, object] | None = None,
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -428,7 +452,21 @@ def materialize_target_shards(
         or not set(selected_targets) <= set(_PROJECTION_TARGETS)
     ):
         raise BundleError("ERA5 target projection selection differs")
-    projection_names = frozenset(_PROJECTION_TARGETS[target] for target in selected_targets)
+    effective_heights = effective_wind_heights(selected_targets, wind_heights)
+    target_projections = {
+        target: (
+            _PROJECTION_TARGETS[target]
+            if effective_heights[target] == 10
+            else f"{_PROJECTION_TARGETS[target]}-2m"
+        )
+        for target in selected_targets
+    }
+    projection_specs = {
+        target_projections[target]: (_PROJECTION_TARGETS[target], effective_heights[target])
+        for target in selected_targets
+    }
+    projection_names = frozenset(profile for profile, _height in projection_specs.values())
+    requested_heights = frozenset(height for _profile, height in projection_specs.values())
     timings = {
         "coverage_validation_ns": 0,
         "csv_close_ns": 0,
@@ -460,7 +498,7 @@ def materialize_target_shards(
     phase_started = perf_counter_ns()
     invariants = _projection_invariants(dataset, shard, valid_times, projection_names)
     timings["invariant_preparation_ns"] = perf_counter_ns() - phase_started
-    paths = {name: output / f"{name}.csv" for name in projection_names}
+    paths = {name: output / f"{name}.csv" for name in projection_specs}
     row_digest = hashlib.sha256()
     rejected = Counter[str]()
     accepted = 0
@@ -472,7 +510,7 @@ def materialize_target_shards(
         output.chmod(0o777)
         streams = {name: stack.enter_context(path.open("xb")) for name, path in paths.items()}
         for name in paths:
-            header = _PROJECTION_HEADERS[name]
+            header = _PROJECTION_HEADERS[projection_specs[name][0]]
             streams[name].write((",".join(header) + "\n").encode("ascii"))
         write_options = pa_csv.WriteOptions(include_header=False, quoting_style="none")
         timings["csv_setup_ns"] = perf_counter_ns() - phase_started
@@ -500,6 +538,7 @@ def materialize_target_shards(
                         invariants,
                         slice(cell_cursor + start, cell_cursor + stop),
                         projection_names,
+                        requested_heights,
                     )
                     timings["numeric_formatting_ns"] += perf_counter_ns() - phase_started
                     row_ids = np.asarray(columns["row_id"])
@@ -507,7 +546,20 @@ def materialize_target_shards(
                         row_digest.update(("\n".join(row_ids.tolist()) + "\n").encode("ascii"))
                     accepted += len(row_ids)
                     phase_started = perf_counter_ns()
-                    projections = runtime._arrow_projections(columns, projection_names)
+                    projections = {}
+                    for height in requested_heights:
+                        height_profiles = frozenset(
+                            profile
+                            for profile, candidate_height in projection_specs.values()
+                            if candidate_height == height
+                        )
+                        height_columns = dict(columns)
+                        height_columns["wind"] = columns[f"wind_{height}m"]
+                        for profile, projection in runtime._arrow_projections(
+                            height_columns, height_profiles
+                        ).items():
+                            key = profile if height == 10 else f"{profile}-2m"
+                            projections[key] = projection
                     timings["projection_assembly_ns"] += perf_counter_ns() - phase_started
                     phase_started = perf_counter_ns()
                     for name, projection in projections.items():
@@ -569,9 +621,6 @@ def materialize_target_shards(
         row_ids_sha256,
         rejection_counts,
         materialization_sha256,
-        {
-            target: projections[_PROJECTION_TARGETS[target]]
-            for target in selected_targets
-        },
+        {target: projections[target_projections[target]] for target in selected_targets},
         timings,
     )

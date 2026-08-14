@@ -12,24 +12,24 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress",
-    ): "a8815c6533cabd8073abd8393e1d3a7304f98cd62558ccef9a00cd2b27c672bd",
+    ): "a79a36fbf33673caf205fdbebf8e752353ff743aeef347f8e28b93dcf9c6de15",
     (
         "nasa-power",
         "heatstress-r",
-    ): "947bfe621f8a3b240bf56af54453bce92f2231c95ecf1966ce7d73737fe2d58c",
+    ): "6669757befd8f072716f3f1c5e9fc00f5d877ec74ce6ce334886df9de88eb406",
     (
         "nasa-power",
         "heatstress-jl",
-    ): "55956e48b4ce7b22076b6ad4f75a4e45990ffc424d218d8fe7a03d11c7265b64",
+    ): "c0ad1e1646147e3d89d70cfaca006a06ee34152d43d9f5de90351a2ecd07a7f0",
     (
         "nasa-power",
         "liljegren-c",
-    ): "bfbd690063a33d3d99908b33b5d9b29a8034251bddc30ba53fd6acec6dc4b8d3",
+    ): "0350f4a9c6c3c6c0d851d12918b2fd5ce0468f3cb96c20217d68dcc1745aa22b",
     (
         "nasa-power",
         "thermofeel",
-    ): "e520a5d6269575b1c6af79051fc33481c0b4be1b28afa72fa6be5f9139da100c",
-    ("nasa-power", "pywbgt"): "c05040c3ee05113292b62df5e34593fb59e86ecb476c6e18adb4e261aa3505b6",
+    ): "e6514aa60e47282e5b2ba4b11d9402f28ecbcaba6d2547ed51d73544beff5c15",
+    ("nasa-power", "pywbgt"): "e2b60a77574525884dba5cdd816d8b0c41ae9b80c52b137e2ac9c5888ed8f598",
     ("era5", "heatstress"): "048dfba570bc6bb6389db610d24f391ed1f31a5f0681f7dc87718511d755ec42",
     ("era5", "heatstress-r"): "95b5766e85cfdbda978ccaa61735bd572d89e2a9a4e273403c161d5f7e22ffc3",
     ("era5", "heatstress-jl"): "837f46eff7ebdba98d7b05940d58c539caf7134052ce1543af4bc576253a4089",

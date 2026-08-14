@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from multiprocessing import get_context
 from pathlib import Path
 
-from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
+from heatstressbench.app.data.sharded import (
+    PreparedDataset,
+    ShardedDatasetAdapter,
+    effective_wind_heights,
+)
 from heatstressbench.app.manifests import compatible_run_contract
 from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import require_audit_workers, valid_image
@@ -111,8 +115,14 @@ def verify_shard(
         target_order = list(TARGETS)
     try:
         selected_targets = tuple(target_order)
+        wind_heights = effective_wind_heights(
+            selected_targets,
+            execution.get("wind_height_m")
+            if isinstance(execution.get("wind_height_m"), dict)
+            else None,
+        )
         materialized = adapter.materialize_target_shards(
-            dataset, shard, temporary / "workloads", selected_targets
+            dataset, shard, temporary / "workloads", selected_targets, wind_heights
         )
         if set(materialized.targets) != set(selected_targets):
             raise RunError(f"run shard materialization differs: {shard_id}")

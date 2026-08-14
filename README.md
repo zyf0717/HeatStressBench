@@ -60,10 +60,11 @@ immutable execution manifest.
 
 ## Configuration
 
-The generated schema `3.1` file selects:
+The generated schema `3.2` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
+- 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
 - `comparison` or `performance` mode;
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
@@ -73,7 +74,7 @@ evidence and generate `RUN/analysis/decomposition`; the pairwise option affects
 only the generic WBGT comparison report. Decomposition performance runs remain
 WBGT-only.
 
-Input YAML and resolved run manifests share contract version `3.1`. A minor
+Input YAML and resolved run manifests share contract version `3.2`. A minor
 contract update remains backward-readable within major version 3; other majors
 and newer unknown minors are rejected. Earlier numeric manifest versions and
 schema-v1 YAML require the HeatStressBench revision that created them.
@@ -128,8 +129,10 @@ Only canonical `YYYY-MM` values are accepted. ERA5 begins at `1940-01`; NASA
 POWER hourly UTC data begins at `2001-01`. The providers decide upper-range
 availability. Interrupted NASA POWER acquisitions retain verified monthly responses in
 an adjacent `.OUTPUT.partial` directory; rerun the identical command to resume. An
-existing NASA POWER or ERA5 acquisition or built bundle can be reused without
-credentials. Point the preset at its directory (or at a file inside it) and
+existing ERA5 acquisition or current NASA POWER acquisition or bundle can be
+reused without credentials. NASA POWER inputs created before the dual-height
+contract must be re-downloaded to a new path because they lack `WS2M`. Point the
+preset at its directory (or at a file inside it) and
 optionally select an inclusive daily execution window:
 
 ```yaml
@@ -144,6 +147,14 @@ NASA POWER comparison runs require `uv sync --extra parquet` and write one
 Parquet result per target per year below
 `results/YYYY/0001/TARGET/results.parquet`. Performance mode retains one
 combined CSV workload per target.
+
+Canonical generated, CSV, decomposition, and ERA5 wind is 10 m. HeatStress,
+HeatStressR, and meteor default to `wind_height_m: 2`; their host-side projection
+uses `thermofeel.calculate_wind_speed_2m_liljegren` with earthkit-meteo solar
+geometry. Set their YAML field to `10` for sensitivity runs. Targets with an
+internal conversion always receive 10 m wind and do not accept this field. NASA
+POWER stores both `WS2M` and `WS10M`: the three configurable targets select native
+`WS2M`, while all other targets continue to receive `WS10M`.
 
 Automatic global acquisitions are retained under
 `.hsb/acquired/era5-global/FROM_to_TO` by default.

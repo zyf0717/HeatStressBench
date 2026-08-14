@@ -112,6 +112,49 @@ def existing_source_root(path: Path) -> Path:
     raise RunError(f"existing dataset path is not inside a bundle or completed acquisition: {path}")
 
 
+def require_nasa_power_wind_heights(root: Path) -> None:
+    """Reject legacy POWER inputs before bundle/schema resolution obscures the remedy."""
+
+    request_path = root / "requests.json"
+    if request_path.is_file():
+        try:
+            record = read_object(request_path)
+            parameters = record.get("parameters")
+            request_items = record.get("requests")
+        except Exception as error:
+            raise RunError("NASA POWER request plan is unreadable") from error
+        if isinstance(parameters, list) and {"WS2M", "WS10M"} <= set(parameters):
+            return
+        if not isinstance(request_items, list) or not request_items:
+            raise RunError("NASA POWER request plan is malformed")
+        try:
+            start = min(str(item["start"]) for item in request_items if isinstance(item, dict))
+            end = max(str(item["end"]) for item in request_items if isinstance(item, dict))
+            date_from = datetime.strptime(start, "%Y%m%d").strftime("%Y-%m")
+            date_to = datetime.strptime(end, "%Y%m%d").strftime("%Y-%m")
+        except (KeyError, ValueError) as error:
+            raise RunError("NASA POWER request dates are malformed") from error
+        replacement = root.with_name(f"{root.name}-wind-heights")
+        raise RunError(
+            "existing NASA POWER data lacks required WS2M and WS10M wind heights; "
+            "re-download without overwriting it: "
+            f"hsb data acquire nasa-power {replacement} --from {date_from} --to {date_to}"
+        )
+    manifest_path = root / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = read_object(manifest_path)
+        except Exception as error:
+            raise RunError("NASA POWER manifest is unreadable") from error
+        schema_id = manifest.get("schema_id")
+        if schema_id == "hsb-wbgt-nasa-power-hourly-sharded-v1":
+            raise RunError(
+                "existing NASA POWER bundle lacks required WS2M and WS10M wind heights; "
+                "re-download the source to a new path with `hsb data acquire nasa-power` "
+                "and rebuild the bundle"
+            )
+
+
 def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
     output = workspace / "dataset"
     if config.dataset.provider == "csv":
@@ -128,6 +171,8 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
     source_metadata: dict[str, object] = {}
     if config.dataset.path is not None:
         existing = existing_source_root(config.dataset.path)
+        if provider_id == "nasa-power":
+            require_nasa_power_wind_heights(existing)
         manifest_path = existing / "manifest.json"
         adapter = adapter_for_manifest(manifest_path) if manifest_path.is_file() else None
         expected_schema = definition.get("schema")

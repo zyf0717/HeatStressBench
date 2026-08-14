@@ -498,9 +498,9 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     original_materialize = run_execution.materialize_shard
     materialized: list[str] = []
 
-    def track_materialization(root, adapter, verified, shard, targets):
+    def track_materialization(root, adapter, verified, shard, targets, wind_heights=None):
         materialized.append(adapter.shard_id(shard))
-        return original_materialize(root, adapter, verified, shard, targets)
+        return original_materialize(root, adapter, verified, shard, targets, wind_heights)
 
     monkeypatch.setattr(run_execution, "materialize_shard", track_materialization)
     calls.clear()

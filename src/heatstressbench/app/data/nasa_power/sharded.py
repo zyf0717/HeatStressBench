@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -19,7 +19,11 @@ from heatstressbench.app.data.nasa_power.source import (
     PowerBundleSummary,
     PowerPartition,
 )
-from heatstressbench.app.data.sharded import MaterializedShard, TargetShard
+from heatstressbench.app.data.sharded import (
+    MaterializedShard,
+    TargetShard,
+    effective_wind_heights,
+)
 from heatstressbench.app.wbgt.realistic import (
     TARGETS,
     project_realistic_workload,
@@ -236,10 +240,12 @@ class NasaPowerShardedAdapter:
         shard: object,
         output: Path,
         targets: tuple[str, ...] | None = None,
+        wind_heights: Mapping[str, object] | None = None,
     ) -> MaterializedShard:
         value = self._dataset(dataset)
         partition = self._shard(shard).partition
         selected_targets = TARGETS if targets is None else targets
+        effective_heights = effective_wind_heights(selected_targets, wind_heights)
         if (
             not selected_targets
             or len(selected_targets) != len(set(selected_targets))
@@ -254,7 +260,13 @@ class NasaPowerShardedAdapter:
         for target in selected_targets:
             workload = output / f"{target}.csv"
             row_map = maps / f"{target}.csv"
-            projected = project_realistic_workload(source, workload, row_map, target)
+            projected = project_realistic_workload(
+                source,
+                workload,
+                row_map,
+                target,
+                wind_height_m=effective_heights[target],
+            )
             target_shards[target] = TargetShard(
                 workload, projected.row_count, projected.input_sha256
             )

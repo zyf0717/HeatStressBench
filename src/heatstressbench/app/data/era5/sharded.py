@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -447,13 +447,19 @@ def _formatted_projection_columns(
     invariants: dict[str, object],
     cell_slice: slice,
     projection_names: frozenset[str],
+    wind_heights: frozenset[int] = frozenset({10}),
 ) -> dict[str, object]:
     from heatstressbench.app.data.era5.materialization import (
         _formatted_projection_columns as format_columns,
     )
 
     return format_columns(
-        transformed, accepted_indices, invariants, cell_slice, projection_names
+        transformed,
+        accepted_indices,
+        invariants,
+        cell_slice,
+        projection_names,
+        wind_heights,
     )
 
 
@@ -497,6 +503,7 @@ def materialize_target_shards(
     shard: Era5ExecutionShard,
     output: Path,
     targets: tuple[str, ...] | None = None,
+    wind_heights: Mapping[str, object] | None = None,
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -504,7 +511,7 @@ def materialize_target_shards(
         materialize_target_shards as materialize,
     )
 
-    return materialize(dataset, shard, output, targets)
+    return materialize(dataset, shard, output, targets, wind_heights)
 
 
 class Era5ShardedAdapter:
@@ -607,9 +614,10 @@ class Era5ShardedAdapter:
         shard: object,
         output: Path,
         targets: tuple[str, ...] | None = None,
+        wind_heights: Mapping[str, object] | None = None,
     ) -> MaterializedShard:
         return materialize_target_shards(
-            self._dataset(dataset), self._shard(shard), output, targets
+            self._dataset(dataset), self._shard(shard), output, targets, wind_heights
         )
 
     @staticmethod

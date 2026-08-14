@@ -47,9 +47,14 @@ class FakeAdapter:
         return {"candidate_rows": 24, "id": shard.id}
 
     def materialize_target_shards(
-        self, dataset: object, shard: object, output: Path
+        self,
+        dataset: object,
+        shard: object,
+        output: Path,
+        targets: tuple[str, ...] | None = None,
+        wind_heights: object = None,
     ) -> MaterializedShard:
-        del dataset, shard
+        del dataset, shard, targets, wind_heights
         output.mkdir(parents=True)
         paths = {name: output / f"{name}.csv" for name in ("legacy", "modern", "julia", "pywbgt")}
         targets = {

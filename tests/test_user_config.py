@@ -68,6 +68,18 @@ def test_contract_minor_compatibility_is_backward_only(monkeypatch) -> None:
     assert not manifests.compatible_run_contract(3.0)
 
 
+def test_pre_wind_height_config_defaults_configurable_targets_to_ten_metres(
+    tmp_path: Path,
+) -> None:
+    legacy = template_yaml().replace('schema_version: "3.2"', 'schema_version: "3.1"')
+    legacy = legacy.replace("    wind_height_m: 2\n", "")
+    path = _write_config(tmp_path / "legacy.yaml", legacy)
+
+    resolved = resolve_config(load_yaml(path), check_environment=False)
+
+    assert all(target.wind_height_m == 10 for target in resolved.targets)
+
+
 def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     first = tmp_path / "first.yaml"
@@ -76,7 +88,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "3.1"
+    assert result["schema_version"] == "3.2"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -149,10 +161,10 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
     assert caught.value.diagnostics[0].line == 2
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.2", 3, True])
+@pytest.mark.parametrize("version", ["2.0", "3.3", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "3.1"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "3.2"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(

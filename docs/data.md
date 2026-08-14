@@ -21,7 +21,8 @@ is authoritative. NASA POWER requests are checkpointed by month in an adjacent
 responses. Cross-year ERA5 ranges are partitioned into resumable yearly plans.
 
 NASA POWER normalization uses the
-`hsb-wbgt-nasa-power-hourly-sharded-v1` dataset contract. Rows are ordered by
+`hsb-wbgt-nasa-power-hourly-sharded-v2` dataset contract and retains both native
+`WS2M` and `WS10M`. Rows are ordered by
 year, declared location, month, and hour. Comparison runs execute one bounded
 calendar-year shard and write one result per target at
 `results/YYYY/0001/TARGET/results.parquet`. Install the required writer with
@@ -68,6 +69,9 @@ declare supported source units. Every canonical field must be bound exactly once
 Ignored source columns are recorded. There is no fuzzy column inference.
 
 Local source CSV and mapping bytes are copied into the run bundle and digested.
+The canonical `wind_speed_m_s` field is defined at 10 m. HeatStress,
+HeatStressR, and meteor may select a 2 m host-side projection in YAML; other
+targets always receive the canonical 10 m value.
 
 ## NetCDF
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.catalog import load
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
@@ -268,7 +269,7 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
 
 def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
     source = (
-        {"snapshot_id": "hsb-wbgt-nasa-power-hourly-v2"}
+        {"snapshot_id": "hsb-wbgt-nasa-power-hourly-v3"}
         if variant == "nasa-power"
         else {
             "preset_id": "era5-global",
@@ -292,6 +293,39 @@ def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
     }
 
 
+def _wind_input(variant: str, height_m: int) -> dict[str, object]:
+    if height_m == 10:
+        transformation = "identity-v1"
+        source_field = (
+            "wind_speed_10m_m_s" if variant in {"nasa-power", "era5"} else "wind_speed_m_s"
+        )
+        source_height_m = 10
+    elif variant == "nasa-power":
+        transformation = "nasa-power-native-ws2m-v1"
+        source_field = "wind_speed_2m_m_s"
+        source_height_m = 2
+    else:
+        transformation = "thermofeel-liljegren-urban-v1"
+        source_field = "wind_speed_10m_m_s" if variant == "era5" else "wind_speed_m_s"
+        source_height_m = 10
+    return {
+        "height_m": height_m,
+        "source_field": source_field,
+        "source_height_m": source_height_m,
+        "target_field": "wind_speed_m_s",
+        "transformation": transformation,
+        **(
+            {
+                "minimum_wind_speed_m_s": "0.13",
+                "solar_geometry": "earthkit-meteo-cos-solar-zenith-angle",
+                "stability_profile": "pasquill-gifford-urban",
+            }
+            if transformation == "thermofeel-liljegren-urban-v1"
+            else {}
+        ),
+    }
+
+
 def _generated(
     target: str, version: str, capability: dict[str, Any], capability_digest: str
 ) -> dict[str, object]:
@@ -310,9 +344,7 @@ def _generated(
     }
 
 
-def _decomposition(
-    target: str, version: str, execution_mode: str
-) -> dict[str, object]:
+def _decomposition(target: str, version: str, execution_mode: str) -> dict[str, object]:
     return {
         "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v1",
         "controls": {
@@ -339,6 +371,7 @@ def resolve_target_configuration(
     version: str | None = None,
     *,
     execution_mode: str = "comparison",
+    wind_height_m: int = 10,
 ) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
 
@@ -357,6 +390,12 @@ def resolve_target_configuration(
         raise TargetError(f"target capability is invalid: {target}")
     if execution_mode not in {"comparison", "performance"}:
         raise TargetError(f"target execution mode is unavailable: {execution_mode}")
+    if (
+        isinstance(wind_height_m, bool)
+        or wind_height_m not in {2, 10}
+        or (target not in CONFIGURABLE_WIND_TARGETS and wind_height_m != 10)
+    ):
+        raise TargetError(f"target wind height is unavailable: {target}/{wind_height_m}")
     if variant == "generated":
         value = _generated(target, resolved_version, capability, capability_digest)
     elif variant == "decomposition":
@@ -365,6 +404,9 @@ def resolve_target_configuration(
         value = _realistic(variant, target, resolved_version)
     else:
         raise TargetError(f"target configuration is unavailable: {target}/{variant}")
+    if target in CONFIGURABLE_WIND_TARGETS:
+        value["wind_input"] = _wind_input(variant, wind_height_m)
+        value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v2"
     content = canonical_json(value)
     return ResolvedTargetConfiguration(
         str(value["configuration_id"]),

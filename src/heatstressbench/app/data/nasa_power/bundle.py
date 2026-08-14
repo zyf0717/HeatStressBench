@@ -50,6 +50,7 @@ TRANSFORMATIONS = (
     "hourly-mean-flux-identity-v1",
     "normalized-radiation-partition-v1",
     "bolton-relative-humidity-review-v1",
+    "native-wind-heights-ws2m-ws10m-v1",
 )
 LOCATION_ORDINAL = {location: ordinal for ordinal, (location, _, _) in enumerate(LOCATIONS)}
 
@@ -332,7 +333,7 @@ def _render_bundle(
             "date_to": selected_end.isoformat(),
             "executable_row_count": executable_rows,
             "exploratory": True,
-            "format_version": 2,
+            "format_version": 3,
             "partitions": partition_records,
             "records": {
                 "acquisition": {
@@ -416,7 +417,7 @@ def verify_nasa_power_bundle(bundle: Path) -> PowerBundleSummary:
         manifest = _canonical_json_record(bundle / MANIFEST_FILENAME)
         if (
             manifest.get("schema_id") != SCHEMA_ID
-            or manifest.get("format_version") != 2
+            or manifest.get("format_version") != 3
             or not _is_whole_second_utc(manifest.get("created_at_utc"))
         ):
             raise BundleError("NASA POWER manifest contract differs")

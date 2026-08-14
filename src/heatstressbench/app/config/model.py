@@ -33,6 +33,7 @@ class TargetConfig:
     resolved_version: str
     supports: tuple[str, ...]
     enabled: bool
+    wind_height_m: int
     version_support: str = "tested"
     catalogue_sha256: str = ""
     catalogue_entry_sha256: str | None = None
