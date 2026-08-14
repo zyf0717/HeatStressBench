@@ -18,14 +18,15 @@ from typing import BinaryIO, Protocol
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import atomic_write, canonical_json_bytes, sha256_hex
 
-SNAPSHOT_ID = "hsb-wbgt-nasa-power-hourly-v2"
-SCHEMA_ID = "hsb-wbgt-nasa-power-hourly-sharded-v1"
+SNAPSHOT_ID = "hsb-wbgt-nasa-power-hourly-v3"
+SCHEMA_ID = "hsb-wbgt-nasa-power-hourly-sharded-v2"
 API_ENDPOINT = "https://power.larc.nasa.gov/api/temporal/hourly/point"
 PARAMETERS = (
     "T2M",
     "T2MDEW",
     "RH2M",
     "PS",
+    "WS2M",
     "WS10M",
     "ALLSKY_SFC_SW_DWN",
     "ALLSKY_SFC_SW_DIFF",
@@ -35,6 +36,7 @@ EXPECTED_PARAMETER_METADATA = {
     "T2MDEW": ("C", "Dew/Frost Point at 2 Meters"),
     "RH2M": ("%", "Relative Humidity at 2 Meters"),
     "PS": ("kPa", "Surface Pressure"),
+    "WS2M": ("m/s", "Wind Speed at 2 Meters"),
     "WS10M": ("m/s", "Wind Speed at 10 Meters"),
     "ALLSKY_SFC_SW_DWN": ("W m-2", "All Sky Surface Shortwave Downward Irradiance"),
     "ALLSKY_SFC_SW_DIFF": ("W m-2", "All Sky Surface Shortwave Diffuse Irradiance"),
@@ -77,6 +79,7 @@ HEADER = (
     "dew_point_c",
     "source_relative_humidity_pct",
     "derived_relative_humidity_pct",
+    "wind_speed_2m_m_s",
     "wind_speed_10m_m_s",
     "pressure_hpa",
     "ghi_w_m2",
@@ -561,8 +564,10 @@ def _load_response(
     latitude = Decimal(specification.latitude)
     for key in sorted(expected_times):
         row_date = datetime.strptime(key[:8], "%Y%m%d").date()
-        if selected_start is not None and selected_end is not None and not (
-            selected_start <= row_date <= selected_end
+        if (
+            selected_start is not None
+            and selected_end is not None
+            and not (selected_start <= row_date <= selected_end)
         ):
             continue
         values = {
@@ -573,7 +578,8 @@ def _load_response(
         dew = values["T2MDEW"]
         source_rh = values["RH2M"]
         pressure = values["PS"] * Decimal(10)
-        wind = values["WS10M"]
+        wind_2m = values["WS2M"]
+        wind_10m = values["WS10M"]
         ghi = values["ALLSKY_SFC_SW_DWN"]
         dhi = values["ALLSKY_SFC_SW_DIFF"]
         row_id = f"power-{specification.location_id}-{key}"
@@ -584,7 +590,7 @@ def _load_response(
             reason = "dew-point-above-air"
         elif not Decimal(0) <= source_rh <= Decimal(100):
             reason = "relative-humidity-domain"
-        elif pressure <= 0 or wind < 0 or ghi < 0 or dhi < 0:
+        elif pressure <= 0 or wind_2m < 0 or wind_10m < 0 or ghi < 0 or dhi < 0:
             reason = "physical-domain"
         if reason is not None:
             rejections.append(
@@ -617,7 +623,8 @@ def _load_response(
             _fixed(dew, 6),
             _fixed(source_rh, 6),
             _fixed(_derived_rh(air, dew), 6),
-            _fixed(wind, 6),
+            _fixed(wind_2m, 6),
+            _fixed(wind_10m, 6),
             _fixed(pressure, 6),
             _fixed(ghi, 6),
             _fixed(dhi, 6),

@@ -22,8 +22,9 @@ RUN/
 scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
-Contract version `3.1` records only execution scheduling policy (`maximum_workers` and
-`maximum_materializers`); audit concurrency is deliberately invocation-scoped.
+Contract version `3.2` records execution scheduling policy (`maximum_workers` and
+`maximum_materializers`) and each target's effective wind height; audit
+concurrency is deliberately invocation-scoped.
 
 Each successful target/shard unit atomically checkpoints content-bound verification
 evidence in `state.json`. Resume trusts that evidence, skips fully verified shards,
@@ -65,9 +66,9 @@ hsb verify RUN --workers 8
 Without `--workers`, concurrency is the smaller of the available CPU count and
 the shard count. This policy is never written to `run-manifest.json`.
 
-Input YAML and run manifests share contract version `3.1`. Readers accept the
-same major through their own current minor (for example, a `3.1` reader accepts
-`3.0` and `3.1`, but rejects `3.2`); incompatible majors and newer unknown minors
+Input YAML and run manifests share contract version `3.2`. Readers accept the
+same major through their own current minor (for example, a `3.2` reader accepts
+`3.0` through `3.2`, but rejects `3.3`); incompatible majors and newer unknown minors
 fail closed. Numeric legacy manifests and schema-v1 YAML have no migration or
 read-only compatibility path and require their originating revision.
 

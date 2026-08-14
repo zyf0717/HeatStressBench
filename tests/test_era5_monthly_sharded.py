@@ -563,6 +563,29 @@ def test_projection_batch_partition_preserves_all_identities(
     assert modern.count(b"\n") == actual.row_count + 1
 
 
+def test_two_metre_projection_is_derived_once_without_changing_native_targets(
+    tmp_path: Path,
+) -> None:
+    dataset = _MemoryDataset(1)
+    result = materialize_target_shards(
+        dataset,
+        dataset.shard(),
+        tmp_path / "mixed-heights",
+        ("heatstress", "thermofeel"),
+        {"heatstress": 2, "thermofeel": 10},
+    )
+
+    with result.targets["heatstress"].path.open(encoding="ascii", newline="") as stream:
+        converted = next(csv.DictReader(stream))
+    with result.targets["thermofeel"].path.open(encoding="ascii", newline="") as stream:
+        native = next(csv.DictReader(stream))
+
+    assert result.targets["heatstress"].path.name == "legacy-2m.csv"
+    assert result.targets["thermofeel"].path.name == "modern.csv"
+    assert float(converted["wind_speed_m_s"]) < float(native["wind_speed_m_s"])
+    assert native["wind_speed_m_s"] == "1.414214"
+
+
 def test_default_projection_batch_bound_preserves_2049_cell_boundary(
     tmp_path: Path, monkeypatch
 ) -> None:

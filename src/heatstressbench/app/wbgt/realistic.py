@@ -5,12 +5,14 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from heatstressbench.app.targets.registry import target_ids
+from heatstressbench.app.wind import wind_speed_2m_liljegren
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json_bytes
 
@@ -92,8 +94,91 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def resolve_wind_values(
+    rows: list[dict[str, str]],
+    height_m: int,
+    *,
+    source_10m: str,
+    source_2m: str | None = None,
+    time_field: str = "timestamp_utc",
+    supplied: Sequence[str] | None = None,
+) -> list[str]:
+    if supplied is not None:
+        if (
+            height_m != 2
+            or len(supplied) != len(rows)
+            or any(not isinstance(value, str) or not value for value in supplied)
+        ):
+            raise RunError("precomputed wind-height values differ")
+        return list(supplied)
+    if height_m == 10:
+        return [row[source_10m] for row in rows]
+    if height_m != 2:
+        raise RunError("target wind height differs")
+    if source_2m is not None:
+        try:
+            native = [row[source_2m] for row in rows]
+        except KeyError as error:
+            raise RunError("native 2 m wind is unavailable") from error
+        if any(not value for value in native):
+            raise RunError("native 2 m wind is unavailable")
+        return native
+    try:
+        converted = wind_speed_2m_liljegren(
+            [float(row[source_10m]) for row in rows],
+            [
+                float(row["solar_radiation_w_m2" if "solar_radiation_w_m2" in row else "ghi_w_m2"])
+                for row in rows
+            ],
+            [float(row["latitude_deg_north"]) for row in rows],
+            [float(row["longitude_deg_east"]) for row in rows],
+            [datetime.strptime(row[time_field], "%Y-%m-%dT%H:%M:%SZ") for row in rows],
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise RunError("wind-height conversion inputs differ") from error
+    return [format(float(value), ".6f") for value in converted]
+
+
+def projected_wind_values(source: Path, variant: str, height_m: int) -> tuple[str, ...]:
+    """Compute one reusable wind vector for single-shard target projection."""
+
+    try:
+        with source.open(encoding="ascii", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise RunError("wind-height source workload is malformed") from error
+    if not rows:
+        raise RunError("wind-height source workload is empty")
+    if variant in {"generated", "decomposition"}:
+        values = resolve_wind_values(rows, height_m, source_10m="wind_speed_m_s")
+    elif variant == "nasa-power":
+        values = resolve_wind_values(
+            rows,
+            height_m,
+            source_10m="wind_speed_10m_m_s",
+            source_2m="wind_speed_2m_m_s",
+            time_field="solar_geometry_time_utc",
+        )
+    elif variant == "era5":
+        values = resolve_wind_values(
+            rows,
+            height_m,
+            source_10m="wind_speed_10m_m_s",
+            time_field="solar_geometry_time_utc",
+        )
+    else:
+        raise RunError(f"wind-height dataset variant differs: {variant}")
+    return tuple(values)
+
+
 def project_canonical_workload(
-    source: Path, output: Path, row_map: Path, target_id: str
+    source: Path,
+    output: Path,
+    row_map: Path,
+    target_id: str,
+    *,
+    wind_height_m: int = 10,
+    wind_values: Sequence[str] | None = None,
 ) -> RealisticProjection:
     """Project canonical rows into the fixed generated comparison configuration."""
 
@@ -109,6 +194,9 @@ def project_canonical_workload(
         raise RunError("canonical source workload is malformed") from error
     if not rows or any(not row.get("row_id") for row in rows):
         raise RunError("canonical source workload is empty or malformed")
+    winds = resolve_wind_values(
+        rows, wind_height_m, source_10m="wind_speed_m_s", supplied=wind_values
+    )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     row_map.parent.mkdir(parents=True, exist_ok=True)
@@ -118,11 +206,16 @@ def project_canonical_workload(
     ):
         target_stream.write(",".join(BASE_HEADER) + "\n")
         map_stream.write("projected_row_id,source_row_id\n")
-        for ordinal, row in enumerate(rows, start=1):
+        for ordinal, (row, wind) in enumerate(zip(rows, winds, strict=True), start=1):
             projected_id = f"wbgt-row-{ordinal:08d}"
             projected = dict(row)
             projected.update(
-                {"row_id": projected_id, "pressure_hpa": "1010", "direct_fraction": "0.8"}
+                {
+                    "row_id": projected_id,
+                    "wind_speed_m_s": wind,
+                    "pressure_hpa": "1010",
+                    "direct_fraction": "0.8",
+                }
             )
             target_stream.write(",".join(projected[field] for field in BASE_HEADER) + "\n")
             map_stream.write(f"{projected_id},{row['row_id']}\n")
@@ -132,7 +225,13 @@ def project_canonical_workload(
 
 
 def project_realistic_workload(
-    source: Path, output: Path, row_map: Path, target_id: str
+    source: Path,
+    output: Path,
+    row_map: Path,
+    target_id: str,
+    *,
+    wind_height_m: int = 10,
+    wind_values: Sequence[str] | None = None,
 ) -> RealisticProjection:
     """Project a normalized workload through one target's native input boundary."""
 
@@ -142,6 +241,14 @@ def project_realistic_workload(
         rows = list(csv.DictReader(stream))
     if not rows or any(not row.get("row_id") for row in rows):
         raise RunError("realistic source workload is empty or malformed")
+    winds = resolve_wind_values(
+        rows,
+        wind_height_m,
+        source_10m="wind_speed_10m_m_s",
+        source_2m="wind_speed_2m_m_s",
+        time_field="solar_geometry_time_utc",
+        supplied=wind_values,
+    )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     row_map.parent.mkdir(parents=True, exist_ok=True)
@@ -160,7 +267,7 @@ def project_realistic_workload(
         map_stream.write(
             "projected_row_id,source_row_id,location_id,window_id,interval_start_utc\n"
         )
-        for ordinal, row in enumerate(rows, start=1):
+        for ordinal, (row, wind) in enumerate(zip(rows, winds, strict=True), start=1):
             projected_id = f"wbgt-row-{ordinal:08d}"
             legacy = target_id == "heatstress"
             source_start = datetime.strptime(
@@ -179,7 +286,7 @@ def project_realistic_workload(
                 projected_id,
                 row["air_temperature_c"],
                 row["dew_point_c"],
-                row["wind_speed_10m_m_s"],
+                wind,
                 row["ghi_w_m2"],
                 supplied_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 row["longitude_deg_east"],
@@ -208,7 +315,13 @@ def project_realistic_workload(
 
 
 def project_gridded_realistic_workload(
-    source: Path, output: Path, row_map: Path, target_id: str
+    source: Path,
+    output: Path,
+    row_map: Path,
+    target_id: str,
+    *,
+    wind_height_m: int = 10,
+    wind_values: Sequence[str] | None = None,
 ) -> RealisticProjection:
     """Project canonical ERA5 gridded rows without changing NASA compatibility paths."""
 
@@ -238,6 +351,13 @@ def project_gridded_realistic_workload(
     }
     if not rows or any(not required <= set(row) for row in rows):
         raise RunError("gridded realistic source workload is empty or malformed")
+    winds = resolve_wind_values(
+        rows,
+        wind_height_m,
+        source_10m="wind_speed_10m_m_s",
+        time_field="solar_geometry_time_utc",
+        supplied=wind_values,
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     row_map.parent.mkdir(parents=True, exist_ok=True)
     header = (
@@ -255,7 +375,7 @@ def project_gridded_realistic_workload(
         map_stream.write(
             "projected_row_id,source_row_id,region_id,grid_cell_id,interval_start_utc\n"
         )
-        for ordinal, row in enumerate(rows, start=1):
+        for ordinal, (row, wind) in enumerate(zip(rows, winds, strict=True), start=1):
             projected_id = f"wbgt-row-{ordinal:08d}"
             legacy = target_id == "heatstress"
             supplied_time = (
@@ -269,7 +389,7 @@ def project_gridded_realistic_workload(
                 projected_id,
                 row["air_temperature_c"],
                 row["dew_point_c"],
-                row["wind_speed_10m_m_s"],
+                wind,
                 row["ghi_w_m2"],
                 supplied_time,
                 row["longitude_deg_east"],

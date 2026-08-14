@@ -13,7 +13,11 @@ from heatstressbench.app.analysis.performance import (
     summarize_performance,
     validate_wbgt_performance_output,
 )
-from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
+from heatstressbench.app.data.sharded import (
+    PreparedDataset,
+    ShardedDatasetAdapter,
+    effective_wind_heights,
+)
 from heatstressbench.app.provenance import (
     capture_dirty_patch,
     capture_source_identity,
@@ -61,6 +65,7 @@ def _materialize_workloads(
     dataset: object,
     maximum_rows: int,
     target_order: tuple[str, ...],
+    wind_heights: dict[str, int],
     output: Path,
 ) -> tuple[dict[str, dict[str, object]], list[dict[str, object]]]:
     shards = execution_shards(adapter, dataset, maximum_rows)
@@ -70,7 +75,7 @@ def _materialize_workloads(
     for index, shard in enumerate(shards):
         temporary = output / f"shard-{index + 1:04d}"
         materialized = adapter.materialize_target_shards(
-            dataset, shard, temporary, target_order
+            dataset, shard, temporary, target_order, wind_heights
         )
         shard_records.append(adapter.shard_record(shard))
         for target in target_order:
@@ -106,6 +111,7 @@ def prepare(
     images: dict[str, dict[str, object]],
     *,
     target_order: tuple[str, ...],
+    wind_heights: dict[str, int] | None = None,
     rounds: int,
     warmup_rounds: int,
     cycles: int,
@@ -138,17 +144,24 @@ def prepare(
     verified = dataset.value
     dataset_path = dataset.root
     selected_range = date_range(dataset.start, dataset.end)
+    resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
     target_records, configurations = configured_targets(
         images,
         adapter.configuration_variant,
         target_order,
         expected_targets,
         execution_mode="performance",
+        wind_heights=resolved_wind_heights,
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
     try:
         workloads, shard_order = _materialize_workloads(
-            adapter, verified, maximum_rows_per_shard, target_order, staging / "workloads"
+            adapter,
+            verified,
+            maximum_rows_per_shard,
+            target_order,
+            resolved_wind_heights,
+            staging / "workloads",
         )
         workload_manifest = {
             target: {"rows": record["rows"], "sha256": record["sha256"]}
@@ -198,6 +211,7 @@ def prepare(
                     },
                     "shard_order": shard_order,
                     "target_order": list(target_order),
+                    "wind_height_m": resolved_wind_heights,
                     "workloads": workload_manifest,
                     "result_format": "csv",
                     "result_schema_id": "hsb-performance-observations-v1",
@@ -361,11 +375,18 @@ def _resolved_workloads(
     dataset = prepared_dataset.value
     expected = execution["workloads"]
     target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
+    wind_heights = effective_wind_heights(
+        target_order,
+        execution.get("wind_height_m")
+        if isinstance(execution.get("wind_height_m"), dict)
+        else None,
+    )
     records, shard_order = _materialize_workloads(
         adapter,
         dataset,
         DEFAULT_MAXIMUM_ROWS_PER_SHARD,
         target_order,
+        wind_heights,
         workspace,
     )
     identities = {

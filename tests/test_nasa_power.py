@@ -34,6 +34,7 @@ from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import lifecycle, performance
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
+from heatstressbench.app.run.resolution import require_nasa_power_wind_heights
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import BundleError, RunError, VerificationError
 from heatstressbench.framework.execution import Measurement
@@ -76,6 +77,7 @@ def _payload(
         "T2MDEW": 20.0,
         "RH2M": 55.0,
         "PS": 100.5,
+        "WS2M": 1.5,
         "WS10M": 2.0,
         "ALLSKY_SFC_SW_DWN": 500.0,
         "ALLSKY_SFC_SW_DIFF": 200.0,
@@ -102,6 +104,7 @@ def _payload(
                 "T2MDEW": {"longname": "Dew/Frost Point at 2 Meters", "units": "C"},
                 "RH2M": {"longname": "Relative Humidity at 2 Meters", "units": "%"},
                 "PS": {"longname": "Surface Pressure", "units": "kPa"},
+                "WS2M": {"longname": "Wind Speed at 2 Meters", "units": "m/s"},
                 "WS10M": {"longname": "Wind Speed at 10 Meters", "units": "m/s"},
                 "ALLSKY_SFC_SW_DWN": {
                     "longname": "All Sky Surface Shortwave Downward Irradiance",
@@ -135,7 +138,7 @@ def test_frozen_requests_are_complete_and_canonical() -> None:
     assert len(specifications) == EXPECTED_REQUESTS
     assert len({item.filename for item in specifications}) == EXPECTED_REQUESTS
     assert "time-standard=UTC" in specifications[0].url
-    assert "parameters=T2M,T2MDEW,RH2M,PS,WS10M" in specifications[0].url
+    assert "parameters=T2M,T2MDEW,RH2M,PS,WS2M,WS10M" in specifications[0].url
 
 
 def test_requests_support_inclusive_cross_year_month_ranges() -> None:
@@ -148,6 +151,25 @@ def test_requests_support_inclusive_cross_year_month_ranges() -> None:
     with pytest.raises(BundleError, match="starts at 2001-01"):
         requests(date(2000, 12, 1), date(2001, 1, 31))
     assert expected_rows(requests(date(2024, 2, 28), date(2024, 3, 1))) == 12 * 3 * 24
+
+
+def test_legacy_acquisition_requires_non_destructive_wind_height_redownload(
+    tmp_path: Path,
+) -> None:
+    acquisition = tmp_path / "legacy"
+    acquisition.mkdir()
+    record = nasa_power_source.request_record(SPECIFICATIONS)
+    record["parameters"] = [value for value in record["parameters"] if value != "WS2M"]
+    (acquisition / "requests.json").write_bytes(canonical_json(record))
+
+    with pytest.raises(
+        RunError,
+        match=(
+            r"lacks required WS2M and WS10M.*"
+            r"legacy-wind-heights --from 2025-03 --to 2025-03"
+        ),
+    ):
+        require_nasa_power_wind_heights(acquisition)
 
 
 @pytest.mark.parametrize(
@@ -432,7 +454,7 @@ def test_bundle_declares_line_aligned_annual_partitions(tmp_path: Path) -> None:
     summary = verify_nasa_power_bundle(bundle)
     manifest = json.loads((bundle / "manifest.json").read_bytes())
 
-    assert manifest["schema_id"] == "hsb-wbgt-nasa-power-hourly-sharded-v1"
+    assert manifest["schema_id"] == "hsb-wbgt-nasa-power-hourly-sharded-v2"
     assert [item["id"] for item in manifest["partitions"]] == ["2024", "2025"]
     assert [item.candidate_rows for item in summary.partitions] == [288, 288]
     workload = (bundle / "workload.csv").read_bytes()
@@ -469,6 +491,15 @@ def test_bundle_and_adapter_support_exact_date_selection(tmp_path: Path) -> None
     assert materialized.row_count == 288
     assert materialized.rejected_rows == 0
     assert materialized.targets["heatstress"].row_count == 288
+    native_two_metre = ADAPTER.materialize_target_shards(
+        dataset,
+        shards[0],
+        tmp_path / "materialized-2m",
+        ("heatstress",),
+        {"heatstress": 2},
+    )
+    with native_two_metre.targets["heatstress"].path.open(encoding="ascii", newline="") as stream:
+        assert next(csv.DictReader(stream))["wind_speed_m_s"] == "1.500000"
     with pytest.raises(BundleError, match="unavailable or incomplete"):
         ADAPTER.verify_selected_dataset(complete, date(2023, 12, 31), date(2024, 1, 1))
     with pytest.raises(RunError, match="exceeds the maximum row limit"):

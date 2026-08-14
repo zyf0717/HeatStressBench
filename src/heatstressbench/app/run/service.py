@@ -32,6 +32,7 @@ def execute_config(path: Path) -> dict[str, object]:
         dataset = resolution.resolve_dataset(config, workspace)
         images = resolution.resolve_images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
+        wind_heights = {target.id: target.wind_height_m for target in config.enabled_targets}
         try:
             if config.mode == "performance":
                 performance = config.performance
@@ -42,6 +43,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     output,
                     images,
                     target_order=target_order,
+                    wind_heights=wind_heights,
                     rounds=performance.rounds,
                     warmup_rounds=performance.warmup_rounds,
                     cycles=performance.cycles,
@@ -65,6 +67,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                     target_order=target_order,
+                    wind_heights=wind_heights,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
                     dataset_availability=dataset.availability,
@@ -120,6 +123,9 @@ def execute_manifest(
         isinstance(item, str) for item in target_order
     ):
         raise RunError("resolved rerun target order differs")
+    wind_heights = execution.get("wind_height_m")
+    if wind_heights is not None and not isinstance(wind_heights, dict):
+        raise RunError("resolved rerun wind-height configuration differs")
     images = {}
     for target in target_order:
         record = targets.get(target)
@@ -154,6 +160,7 @@ def execute_manifest(
             output,
             images,
             target_order=tuple(target_order),
+            wind_heights=wind_heights,
             rounds=int(performance["rounds"]),
             warmup_rounds=int(performance["warmup_rounds"]),
             cycles=int(execution["cycles"]),
@@ -184,6 +191,7 @@ def execute_manifest(
         maximum_workers=int(scheduler["maximum_workers"]),
         maximum_materializers=int(scheduler["maximum_materializers"]),
         target_order=tuple(target_order),
+        wind_heights=wind_heights,
         input_bytes=input_bytes,
         pairwise=pairwise,
         dataset_availability=str(reproduction["dataset"]),

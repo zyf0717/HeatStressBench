@@ -16,7 +16,12 @@ from heatstressbench.app.data.generator_n.serialization import (
     WORKLOAD_HEADER,
     canonical_row_line,
 )
-from heatstressbench.app.wbgt.realistic import BASE_HEADER, TARGETS, RealisticProjection
+from heatstressbench.app.wbgt.realistic import (
+    BASE_HEADER,
+    TARGETS,
+    RealisticProjection,
+    resolve_wind_values,
+)
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_file, sha256_hex
 
@@ -728,7 +733,13 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
 
 
 def project_decomposition_workload(
-    source: Path, output: Path, row_map: Path, target_id: str
+    source: Path,
+    output: Path,
+    row_map: Path,
+    target_id: str,
+    *,
+    wind_height_m: int = 10,
+    wind_values: tuple[str, ...] | None = None,
 ) -> RealisticProjection:
     """Project the complete decomposition design for one target."""
 
@@ -744,6 +755,12 @@ def project_decomposition_workload(
         raise RunError("decomposition workload is malformed") from error
     if not rows or any(not row.get("row_id") for row in rows):
         raise RunError("decomposition workload is empty or malformed")
+    projected_winds = resolve_wind_values(
+        rows,
+        wind_height_m,
+        source_10m="wind_speed_m_s",
+        supplied=wind_values,
+    )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     row_map.parent.mkdir(parents=True, exist_ok=True)
@@ -755,8 +772,9 @@ def project_decomposition_workload(
         writer = csv.DictWriter(target_stream, fieldnames=BASE_HEADER, lineterminator="\n")
         writer.writeheader()
         map_stream.write("projected_row_id,source_row_id\n")
-        for row in rows:
+        for row, wind in zip(rows, projected_winds, strict=True):
             projected = dict(row)
+            projected["wind_speed_m_s"] = wind
             for factor in ("pressure_hpa", "direct_fraction"):
                 policy = policies[factor]
                 if policy["policy"] in {"fixed", "derived"}:

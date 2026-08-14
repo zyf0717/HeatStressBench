@@ -39,6 +39,13 @@ These snapshots explicitly preserve non-equivalent API behavior such as wind
 height handling, radiation partition, solar timing, solver tolerance, pressure,
 and internal derivation policies.
 
+HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
+YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
+from canonical 10 m wind with Thermofeel's public Liljegren conversion and
+earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
+Liljegren C, thermofeel, and pywbgt keep their built-in height treatment and
+always receive 10 m wind.
+
 There is one normal runtime image per target. Generated, NASA POWER, ERA5, and
 strict CSV data are projected on the host to the adapter workload expected by
 that same image. Decomposition comparison adapters emit authoritative WBGT and

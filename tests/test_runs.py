@@ -656,9 +656,13 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.1"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.2"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
+    assert manifest["execution"]["wind_height_m"] == {
+        target: 2 if target in {"heatstress", "heatstress-r", "meteor"} else 10
+        for target in TARGETS
+    }
     assert manifest["reproduction"] == {
         "dataset": "bundled",
         "format_version": 1,
@@ -698,8 +702,8 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     content = template_yaml().replace("enabled: true", "enabled: false")
     content = (
         content.replace(
-            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
-            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: true",
         )
         .replace("  output_root: .hsb/runs", "  output_root: result")
         .replace("  pairwise: true", "  pairwise: false")
@@ -760,8 +764,8 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
     content = template_yaml().replace("enabled: true", "enabled: false")
     config.write_text(
         content.replace(
-            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
-            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: true",
         )
         .replace("  output_root: .hsb/runs", "  output_root: result")
         .replace("  pairwise: true", "  pairwise: false"),
@@ -821,8 +825,8 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
     content = template_yaml().replace("enabled: true", "enabled: false")
     config_path.write_text(
         content.replace(
-            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    enabled: false",
-            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    enabled: true",
+            "  - id: meteor\n    version: 0.4-5\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: false",
+            "  - id: meteor\n    version: 0.4-6\n    supports: [wbgt]\n    wind_height_m: 2\n    enabled: true",
         ),
         encoding="utf-8",
     )
@@ -1131,7 +1135,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == "3.1"
+    assert result["manifest_version"] == "3.2"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]

@@ -33,11 +33,12 @@ from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
 from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
 from heatstressbench.app.targets.registry import target_ids
 from heatstressbench.app.targets.versions import default_version, resolve_version
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
 from heatstressbench.errors import TargetError
 
 _TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
 _DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
-_TARGET_FIELDS = {"id", "version", "supports", "enabled"}
+_TARGET_FIELDS = {"id", "version", "supports", "enabled", "wind_height_m"}
 _RUN_FIELDS = {
     "mode",
     "output_root",
@@ -364,6 +365,45 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                 )
                 continue
             seen_targets.add(target_id)
+            wind_height = target_raw.get("wind_height_m")
+            if target_id in CONFIGURABLE_WIND_TARGETS:
+                if schema_version == RUN_CONTRACT_VERSION and "wind_height_m" not in target_raw:
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_REQUIRED",
+                            f"{prefix}.wind_height_m is required",
+                            field=prefix,
+                            target=target_id,
+                            hint="Set wind_height_m to 2 or 10.",
+                        )
+                    )
+                if wind_height is None and schema_version != RUN_CONTRACT_VERSION:
+                    wind_height = 10
+                if wind_height not in {2, 10} or isinstance(wind_height, bool):
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_SCHEMA",
+                            f"{prefix}.wind_height_m must be 2 or 10",
+                            field=f"{prefix}.wind_height_m",
+                            target=target_id,
+                        )
+                    )
+                    wind_height = 2
+            else:
+                if "wind_height_m" in target_raw:
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_INCOMPATIBLE_FIELDS",
+                            f"{target_id} performs its own wind-height conversion",
+                            field=f"{prefix}.wind_height_m",
+                            target=target_id,
+                            hint="Remove wind_height_m; this target must receive 10 m wind.",
+                        )
+                    )
+                wind_height = 10
             recipe = catalog[target_id]
             catalog_supports = _target_supports(recipe, metric_operations)
             resolved_version = None
@@ -457,6 +497,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                     resolved_version.resolved,
                     catalog_supports,
                     enabled,
+                    int(wind_height),
                     resolved_version.support,
                     resolved_version.catalogue_sha256,
                     resolved_version.entry_sha256,
@@ -675,6 +716,7 @@ def template_yaml() -> str:
                 f"  - id: {target_id}",
                 f"    version: {default_version(target_id)}",
                 f"    supports: [{supports}]",
+                *(("    wind_height_m: 2",) if target_id in CONFIGURABLE_WIND_TARGETS else ()),
                 "    enabled: true",
             )
         )

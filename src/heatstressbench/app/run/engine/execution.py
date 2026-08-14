@@ -19,6 +19,7 @@ from heatstressbench.app.data.sharded import (
     MaterializedShard,
     PreparedDataset,
     ShardedDatasetAdapter,
+    effective_wind_heights,
 )
 from heatstressbench.app.results import (
     COMPONENT_SCHEMA_ID,
@@ -65,11 +66,14 @@ def initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: obj
 
 
 def materialize_shard_in_process(
-    root: Path, shard: object, targets: tuple[str, ...]
+    root: Path,
+    shard: object,
+    targets: tuple[str, ...],
+    wind_heights: dict[str, int],
 ) -> PreparedShard:
     if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
         raise RunError("materializer process is not initialized")
-    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard, targets)
+    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard, targets, wind_heights)
 
 
 def execute_unit(
@@ -237,13 +241,18 @@ def materialize_shard(
     dataset: object,
     shard: object,
     targets: tuple[str, ...],
+    wind_heights: dict[str, int] | None = None,
 ) -> PreparedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
     temporary.chmod(0o777)
     try:
         materialized = adapter.materialize_target_shards(
-            dataset, shard, temporary / "workloads", targets
+            dataset,
+            shard,
+            temporary / "workloads",
+            targets,
+            effective_wind_heights(targets, wind_heights),
         )
         if (
             set(materialized.targets) != set(targets)
@@ -303,6 +312,13 @@ def execute(
     if not isinstance(target_order, list) or not (root / "state.json").is_file():
         raise RunError("run execution state is incomplete")
     selected_targets = tuple(target_order)
+    wind_heights = effective_wind_heights(
+        selected_targets,
+        execution_definition.get("wind_height_m")
+        if isinstance(execution_definition, dict)
+        and isinstance(execution_definition.get("wind_height_m"), dict)
+        else None,
+    )
     all_shards = shards
     shards = tuple(
         shard
@@ -344,11 +360,21 @@ def execute(
             next_shard += 1
             future = (
                 materializer.submit(
-                    materialize_shard_in_process, root, shard, selected_targets
+                    materialize_shard_in_process,
+                    root,
+                    shard,
+                    selected_targets,
+                    wind_heights,
                 )
                 if process_materialization
                 else materializer.submit(
-                    materialize_shard, root, adapter, dataset, shard, selected_targets
+                    materialize_shard,
+                    root,
+                    adapter,
+                    dataset,
+                    shard,
+                    selected_targets,
+                    wind_heights,
                 )
             )
             materializing[future] = shard

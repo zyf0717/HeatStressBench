@@ -80,6 +80,7 @@ class FakeAdapter:
         shard: object,
         output: Path,
         targets: tuple[str, ...],
+        wind_heights: object = None,
     ) -> MaterializedShard:
         raise NotImplementedError
 
@@ -286,8 +287,9 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
             shard: object,
             output: Path,
             targets: tuple[str, ...],
+            wind_heights: object = None,
         ) -> MaterializedShard:
-            del dataset, targets
+            del dataset, targets, wind_heights
             assert isinstance(shard, FakeShard)
             output.mkdir(parents=True)
             raise RuntimeError(f"verification failure: {shard.id}")
@@ -333,7 +335,9 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
             shard: object,
             output: Path,
             targets: tuple[str, ...],
+            wind_heights: object = None,
         ) -> MaterializedShard:
+            del wind_heights
             nonlocal active_materializations, maximum_materializations, overlap_observed
             assert isinstance(shard, FakeShard)
             if shard not in shards[:2]:
@@ -439,7 +443,9 @@ def test_saturated_execution_backpressures_parallel_materialization(
             shard: object,
             output: Path,
             targets: tuple[str, ...],
+            wind_heights: object = None,
         ) -> MaterializedShard:
+            del wind_heights
             nonlocal materialized_count
             del dataset, shard
             result = _materialized(output, targets)
@@ -510,8 +516,9 @@ def test_unexpected_shard_failure_cancels_pending_and_cleans_workspaces(
             shard: object,
             output: Path,
             targets: tuple[str, ...],
+            wind_heights: object = None,
         ) -> MaterializedShard:
-            del dataset
+            del dataset, wind_heights
             assert isinstance(shard, FakeShard)
             materialized.append(shard.id)
             if shard.id == "failure":
@@ -563,8 +570,9 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
             shard: object,
             output: Path,
             targets: tuple[str, ...],
+            wind_heights: object = None,
         ) -> MaterializedShard:
-            del dataset, shard
+            del dataset, shard, wind_heights
             return _materialized(output, targets)
 
     def interrupt(*args: object, **kwargs: object) -> bool:
