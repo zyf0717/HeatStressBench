@@ -7,16 +7,12 @@ import uuid
 from pathlib import Path
 
 from heatstressbench.app import provenance
-from heatstressbench.app.analysis.pairwise import (
-    analyze_run,
-    default_analysis_output,
-    write_pairwise_analysis,
-)
 from heatstressbench.app.config import load_yaml, resolve_config
 from heatstressbench.app.run import engine, lifecycle, resolution
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.common import now, require_audit_workers, valid_image
 from heatstressbench.app.run.engine.recovery import restore_dataset
+from heatstressbench.app.run.evidence import run_artifacts_cached
 from heatstressbench.app.run.manifests import load_bundle_manifest, load_run
 from heatstressbench.app.run.state import set_phase
 from heatstressbench.errors import RunError
@@ -222,7 +218,13 @@ def resume_run(
     root = loaded.root
     manifest = loaded.manifest
     existing_state = loaded.state
-    if (root / "bundle-manifest.json").exists() and existing_state.get("phase") == "succeeded":
+    completed = (root / "bundle-manifest.json").exists() and existing_state.get(
+        "phase"
+    ) == "succeeded"
+    if completed and (
+        manifest.get("mode") == "performance"
+        or run_artifacts_cached(root, manifest, existing_state)
+    ):
         return {
             "already_completed": True,
             "bundle": load_bundle_manifest(root),
@@ -239,6 +241,7 @@ def resume_run(
     lifecycle.archive_failure_bundle(root)
     lifecycle.archive_recovery_state(root)
     external_source = resolution.external_dataset_source(root.resolve(), manifest, dataset_source)
+    resumed: dict[str, object] = {}
     try:
         if manifest.get("mode") == "performance":
             performance_run.execute(
@@ -247,12 +250,14 @@ def resume_run(
                 restore_dataset(root, manifest, None, external_source),
             )
         else:
-            engine.resume(root, external_source=external_source)
+            resumed = engine.resume(root, external_source=external_source)
     except Exception:
         lifecycle.write_failure_bundle(root)
         raise
     analysis = manifest.get("analysis")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
+    if completed and bool(resumed.get("resumed_execution")):
+        lifecycle.archive_recovery_bundle(root)
     return {**lifecycle.finalize(root, pairwise=pairwise), "already_completed": False}
 
 
@@ -338,20 +343,25 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
     )
     if manifest.get("mode") != "comparison":
         raise RunError("pairwise analysis requires a comparison run")
-    destination = default_analysis_output(root)
     extension_path = root / "analysis" / "manifest.json"
     if extension_path.exists() and not overwrite:
         raise RunError(f"analysis manifest already exists: {extension_path}")
     set_phase(root, "analyzing", section="analysis", status="running")
     try:
-        result = write_pairwise_analysis(analyze_run(root), destination, overwrite=overwrite)
+        results = lifecycle.run_analyses(
+            root,
+            manifest,
+            pairwise=True,
+            overwrite=overwrite,
+        )
         artifacts = [
             {
                 "path": path.relative_to(root).as_posix(),
                 "sha256": sha256_file(path),
                 "size": path.stat().st_size,
             }
-            for path in sorted(destination.rglob("*"))
+            for path in sorted((root / "analysis").rglob("*"))
+            if path != extension_path
             if path.is_file() and not path.is_symlink()
         ]
         extension = {
@@ -381,4 +391,9 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
         )
         raise
     set_phase(root, "succeeded", section="analysis", status="succeeded", terminal=True)
-    return {"analysis": result, "manifest": str(extension_path), "run": str(root)}
+    return {
+        "analysis": results.get("pairwise", results),
+        "analyses": results,
+        "manifest": str(extension_path),
+        "run": str(root),
+    }

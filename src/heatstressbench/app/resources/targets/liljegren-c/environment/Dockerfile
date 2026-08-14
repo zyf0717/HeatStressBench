@@ -6,6 +6,7 @@ FROM ${BUILDER_IMAGE} AS build
 COPY target-source/wbgt.c.original /build/wbgt.c.original
 COPY adapter.c /build/adapter.c
 COPY adapter-realistic.c /build/adapter-realistic.c
+COPY decomposition-adapter.c /build/decomposition-adapter.c
 
 RUN gcc -x c -std=gnu89 -O2 -march=x86-64 -mtune=generic \
         -fno-fast-math -ffp-contract=off -fno-strict-aliasing \
@@ -24,8 +25,15 @@ RUN gcc -x c -std=gnu89 -O2 -march=x86-64 -mtune=generic \
         -c /build/adapter-realistic.c -o /build/adapter-realistic.o \
     && gcc /build/adapter-realistic.o /build/wbgt-target.o -lm \
         -o /build/liljegren-c-realistic \
+    && gcc -std=c11 -O2 -march=x86-64 -mtune=generic \
+        -fno-fast-math -ffp-contract=off \
+        -Wall -Wextra -Werror \
+        -c /build/decomposition-adapter.c -o /build/decomposition-adapter.o \
+    && gcc /build/decomposition-adapter.o /build/wbgt-target.o -lm \
+        -o /build/liljegren-c-decomposition \
     && strip --strip-unneeded /build/liljegren-c-adapter \
-    && strip --strip-unneeded /build/liljegren-c-realistic
+    && strip --strip-unneeded /build/liljegren-c-realistic \
+    && strip --strip-unneeded /build/liljegren-c-decomposition
 
 FROM ${RUNTIME_IMAGE}
 
@@ -37,9 +45,10 @@ LABEL org.opencontainers.image.source-blob="${SOURCE_BLOB}"
 
 COPY --from=build /build/liljegren-c-adapter /opt/liljegren-c-adapter
 COPY --from=build /build/liljegren-c-realistic /opt/liljegren-c-realistic
+COPY --from=build /build/liljegren-c-decomposition /opt/liljegren-c-decomposition
 COPY adapter.sh adapter-realistic.sh adapter-era5.sh adapter-dispatch.sh /opt/
 
-RUN chmod 0555 /opt/liljegren-c-adapter /opt/liljegren-c-realistic /opt/adapter*.sh \
+RUN chmod 0555 /opt/liljegren-c-adapter /opt/liljegren-c-realistic /opt/liljegren-c-decomposition /opt/adapter*.sh \
     && chmod a-w /opt
 
 ENV LANG=C.UTF-8

@@ -18,7 +18,7 @@ from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
-from heatstressbench.app.results import result_store
+from heatstressbench.app.results import COMPONENT_HEADER, COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import lifecycle as run_lifecycle
 from heatstressbench.app.run import resolution as run_resolution
@@ -135,13 +135,55 @@ def _fake_process(
         configuration = _mount(command, "/input/run-config.json")
         output.mkdir(parents=True, exist_ok=True)
         cycles = int(command[-2])
-        row_count = sum(1 for _ in workload.open(encoding="ascii")) - 1
+        with workload.open(encoding="ascii", newline="") as stream:
+            workload_rows = list(csv.DictReader(stream))
+        row_count = len(workload_rows)
         lines = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
         for cycle in range(1, cycles + 1):
             for ordinal in range(1, row_count + 1):
                 lines.append(f"{cycle},wbgt-row-{ordinal:08d},{ordinal},ok,30\n")
         results = "".join(lines).encode("ascii")
         (output / "results.csv").write_bytes(results)
+        resolved_configuration = read_object(configuration)
+        if (
+            resolved_configuration.get("source", {}).get("schema_id")
+            == "hsb-wbgt-decomposition-sweep-v2"
+            and resolved_configuration.get("execution_mode") == "comparison"
+        ):
+            component_lines = [",".join(COMPONENT_HEADER) + "\n"]
+            for cycle in range(1, cycles + 1):
+                for ordinal, row in enumerate(workload_rows, start=1):
+                    air = float(row["air_temperature_c"])
+                    globe = air
+                    wet = (30.0 - 0.3 * air) / 0.7
+                    component_lines.append(
+                        ",".join(
+                            (
+                                str(cycle),
+                                row["row_id"],
+                                str(ordinal),
+                                "ok",
+                                repr(globe),
+                                "ok",
+                                repr(wet),
+                                "ok",
+                                "30.0",
+                                "50.0",
+                                "10.0",
+                                "0.5",
+                                row["solar_radiation_w_m2"],
+                                row["direct_fraction"],
+                                row["wind_speed_m_s"],
+                                row["pressure_hpa"],
+                                "0.8",
+                                "20.0",
+                            )
+                        )
+                        + "\n"
+                    )
+            (output / "components.csv").write_text(
+                "".join(component_lines), encoding="ascii", newline="\n"
+            )
         image_id = next(
             item.removeprefix("HSB_IMAGE_ID=")
             for item in command
@@ -614,7 +656,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.1"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["reproduction"] == {
@@ -1089,7 +1131,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == "3.0"
+    assert result["manifest_version"] == "3.1"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]
@@ -1097,6 +1139,114 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         artifact["path"]
         for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
     } == {"dataset/design-cases.csv", "dataset/design.json"}
+    state = read_object(tmp_path / "run" / "state.json")
+    for target in TARGETS:
+        directory = tmp_path / "run" / "results" / "all" / "0001" / target
+        manifest = read_object(directory / "result-manifest.json")
+        unit = state["units"][f"decomposition-sweep-all::{target}"]
+        assert (directory / "results.csv").is_file()
+        assert (directory / "components.csv").is_file()
+        assert manifest["components_schema_id"] == COMPONENT_SCHEMA_ID
+        assert unit["result"]["components_path"] == "components.csv"
+        assert unit["result"]["components_sha256"] == manifest["components_sha256"]
+
+
+def test_decomposition_resume_reruns_only_tampered_component(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "decomposition"
+    generate_decomposition_bundle(dataset)
+    calls: list[str] = []
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
+    output = tmp_path / "run"
+    images = _images()
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        {target: images[target] for target in TARGETS[:2]},
+        cycles=1,
+        timeout=5,
+        target_order=TARGETS[:2],
+    )
+    run_lifecycle.finalize(output, pairwise=False)
+    calls.clear()
+
+    component = output / "results" / "all" / "0001" / "heatstress" / "components.csv"
+    component.chmod(0o644)
+    component.write_bytes(component.read_bytes().replace(b",30.0,", b",31.0,", 1))
+    with pytest.raises(RunError, match="component"):
+        runs.verify(output, persist=False)
+
+    resumed = resume_run(output)
+
+    assert resumed["already_completed"] is False
+    assert resumed["state"]["phase"] == "succeeded"
+    assert calls == ["heatstress"]
+    state = read_object(output / "state.json")
+    assert len(state["units"]["decomposition-sweep-all::heatstress"]["attempts"]) == 2
+    assert (output / "diagnostics" / "recovery-bundle-001.json").is_file()
+
+
+def test_decomposition_finalize_always_writes_run_owned_analysis(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "decomposition"
+    generate_decomposition_bundle(dataset)
+    output = tmp_path / "run"
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    images = _images()
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        {target: images[target] for target in TARGETS[:2]},
+        cycles=1,
+        timeout=5,
+        target_order=TARGETS[:2],
+        pairwise=False,
+    )
+
+    finalized = run_lifecycle.finalize(output, pairwise=False)
+
+    assert set(finalized["analyses"]) == {"decomposition"}
+    assert (output / "analysis" / "decomposition" / "report.md").is_file()
+    assert not (output / "analysis" / "pairwise").exists()
+
+
+def test_decomposition_analysis_failure_resumes_without_rerunning_targets(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "decomposition"
+    generate_decomposition_bundle(dataset)
+    output = tmp_path / "run"
+    calls: list[str] = []
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
+    images = _images()
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        {target: images[target] for target in TARGETS[:2]},
+        cycles=1,
+        timeout=5,
+        target_order=TARGETS[:2],
+        pairwise=False,
+    )
+    analyze = run_lifecycle.analyze_decomposition
+    monkeypatch.setattr(
+        run_lifecycle,
+        "analyze_decomposition",
+        lambda _root: (_ for _ in ()).throw(RuntimeError("simulated analysis failure")),
+    )
+    with pytest.raises(RuntimeError, match="simulated analysis failure"):
+        run_lifecycle.finalize(output, pairwise=False)
+    monkeypatch.setattr(run_lifecycle, "analyze_decomposition", analyze)
+    calls.clear()
+
+    resumed = resume_run(output)
+
+    assert resumed["already_completed"] is False
+    assert calls == []
+    assert (output / "analysis" / "decomposition" / "report.md").is_file()
+    assert (output / "diagnostics" / "failed-bundle-001.json").is_file()
 
 
 def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monkeypatch) -> None:

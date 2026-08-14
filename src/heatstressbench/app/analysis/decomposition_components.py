@@ -1,51 +1,20 @@
-"""Target-native component extraction, validation, and comparable diagnostics."""
+"""Validation and comparable diagnostics for committed decomposition evidence."""
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.analysis.results import STATUSES, read_results
+from heatstressbench.app.results import COMPONENT_HEADER
 from heatstressbench.app.run.manifests import load_run
-from heatstressbench.app.targets.registry import profile as target_profile
-from heatstressbench.errors import RunError
+from heatstressbench.errors import RecordError, RunError
+from heatstressbench.framework.records import safe_relative
 
-COMPONENT_HEADER = (
-    "cycle_ordinal",
-    "row_id",
-    "row_ordinal",
-    "globe_status",
-    "globe_value_c",
-    "natural_wet_bulb_status",
-    "natural_wet_bulb_value_c",
-    "wbgt_status",
-    "wbgt_value_c",
-    "relative_humidity_percent",
-    "air_vapour_pressure_hpa",
-    "cosine_solar_zenith",
-    "effective_solar_radiation_w_m2",
-    "effective_direct_fraction",
-    "effective_wind_speed_m_s",
-    "effective_pressure_hpa",
-    "atmospheric_emissivity",
-    "wet_bulb_saturation_vapour_pressure_hpa",
-)
 RAW_PRECOMPONENTS = COMPONENT_HEADER[9:]
 PROBE_REPRODUCTION_TOLERANCE_C = 1e-3
 COMPONENT_RECOMPOSITION_TOLERANCE_C = 1e-3
-PYTHON_THREAD_ENVIRONMENT = {
-    "MKL_NUM_THREADS": "1",
-    "NUMBA_NUM_THREADS": "1",
-    "NUMBA_THREADING_LAYER": "workqueue",
-    "OMP_NUM_THREADS": "1",
-    "OPENBLAS_NUM_THREADS": "1",
-}
-
-
 @dataclass(frozen=True, slots=True)
 class ComponentMetric:
     slug: str
@@ -246,183 +215,6 @@ def load_decomposition_run(run_path: Path) -> tuple[dict[str, Any], list[str], i
     return run, targets, cycles
 
 
-def _docker_path(explicit: Path | None) -> Path:
-    if explicit is not None:
-        return explicit.resolve(strict=True)
-    discovered = shutil.which("docker")
-    if discovered:
-        return Path(discovered)
-    desktop = Path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")
-    if desktop.is_file():
-        return desktop
-    raise RunError("Docker CLI is unavailable for component extraction")
-
-
-def _run(command: list[str], *, root: Path, environment: dict[str, str] | None = None) -> None:
-    subprocess.run(command, cwd=root, env=environment, check=True, text=True)
-
-
-def _mount(path: Path, target: str, *, read_only: bool = True) -> str:
-    return f"{path.resolve()}:{target}{':ro' if read_only else ''}"
-
-
-def _stage_probe(source: Path, directory: Path) -> Path:
-    """Copy a probe to a container-readable immutable staging path."""
-
-    destination = directory / f"probe-{source.name}"
-    shutil.copyfile(source, destination)
-    destination.chmod(0o444)
-    return destination
-
-
-def _stage_probe_output(path: Path) -> Path:
-    """Create one file that the non-root target container may replace."""
-
-    path.touch(exist_ok=False)
-    path.chmod(0o666)
-    return path
-
-
-def _docker_run(
-    docker: Path,
-    image: str,
-    entrypoint: str,
-    mounts: list[tuple[Path, str, bool]],
-    arguments: list[str],
-    *,
-    root: Path,
-    environment: dict[str, str] | None = None,
-) -> None:
-    command = [str(docker), "run", "--rm", "--network", "none"]
-    for name, value in (environment or {}).items():
-        command.extend(("--env", f"{name}={value}"))
-    for source, target, read_only in mounts:
-        command.extend(("--volume", _mount(source, target, read_only=read_only)))
-    command.extend(("--entrypoint", entrypoint, image, *arguments))
-    _run(command, root=root)
-
-
-def _verify_images(
-    docker: Path, run: dict[str, Any], targets: list[str], *, root: Path
-) -> dict[str, str]:
-    images: dict[str, str] = {}
-    records = run.get("targets", {})
-    for target in targets:
-        record = records.get(target, {})
-        image = record.get("image", {})
-        reference = image.get("reference")
-        expected = image.get("resolved_id")
-        if not isinstance(reference, str) or not isinstance(expected, str):
-            raise RunError(f"run image record is malformed for {target}")
-        actual = subprocess.run(
-            [str(docker), "image", "inspect", reference, "--format", "{{.Id}}"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        if actual != expected:
-            raise RunError(f"run image identity differs for {target}")
-        images[target] = reference
-    return images
-
-
-def extract_components(
-    run_path: Path,
-    output: Path,
-    *,
-    docker: Path | None = None,
-    repository_root: Path | None = None,
-) -> None:
-    """Invoke mounted target-native probes using the run's exact images."""
-
-    run_path = run_path.resolve(strict=True)
-    run, targets, cycles = load_decomposition_run(run_path)
-    root = (
-        repository_root.resolve(strict=True)
-        if repository_root is not None
-        else Path(__file__).resolve().parents[5]
-    )
-    probes = root / "scripts" / "component_probes"
-    docker_path = _docker_path(docker)
-    images = _verify_images(docker_path, run, targets, root=root)
-    output.mkdir(parents=True)
-    r_probe = _stage_probe(probes / "r_components.R", output)
-    julia_probe = _stage_probe(probes / "julia_components.jl", output)
-    python_probe = _stage_probe(probes / "python_components.py", output)
-    for target in targets:
-        workload = run_path / "workloads" / f"{target}.csv"
-        result = _stage_probe_output(output / f"{target}.csv")
-        common_mounts = [(workload, "/input.csv", True), (result, "/output.csv", False)]
-        probe = target_profile(target).component_probe
-        if probe == "r":
-            _docker_run(
-                docker_path,
-                images[target],
-                "Rscript",
-                [(r_probe, "/probe.R", True), *common_mounts],
-                ["--vanilla", "/probe.R", "/input.csv", "/output.csv", str(cycles), target],
-                root=root,
-            )
-        elif probe == "julia":
-            _docker_run(
-                docker_path,
-                images[target],
-                "julia",
-                [(julia_probe, "/probe.jl", True), *common_mounts],
-                [
-                    "--startup-file=no",
-                    "--project=/opt/environment",
-                    "/probe.jl",
-                    "/input.csv",
-                    "/output.csv",
-                    str(cycles),
-                ],
-                root=root,
-            )
-        elif probe == "python":
-            _docker_run(
-                docker_path,
-                images[target],
-                "/opt/venv/bin/python",
-                [(python_probe, "/probe.py", True), *common_mounts],
-                ["/probe.py", "/input.csv", "/output.csv", str(cycles), target],
-                root=root,
-                environment=PYTHON_THREAD_ENVIRONMENT,
-            )
-        elif probe == "c":
-            probe_image = "hsb/liljegren-c:component-probe"
-            _run(
-                [
-                    str(docker_path),
-                    "build",
-                    "--file",
-                    str(probes / "liljegren-c.Dockerfile"),
-                    "--build-arg",
-                    f"RUNTIME_IMAGE={images[target]}",
-                    "--tag",
-                    probe_image,
-                    str(root),
-                ],
-                root=root,
-                environment={
-                    **os.environ,
-                    "PATH": str(docker_path.parent) + os.pathsep + os.environ.get("PATH", ""),
-                },
-            )
-            _docker_run(
-                docker_path,
-                probe_image,
-                "/opt/component-probe",
-                common_mounts,
-                ["/input.csv", "/output.csv", str(cycles), "decomposition"],
-                root=root,
-            )
-        else:
-            raise RunError(f"no component probe for target {target}")
-        result.chmod(0o444)
-
-
 def read_component_frame(path: Path) -> Any:
     """Read one strict target component frame."""
 
@@ -456,8 +248,29 @@ def read_component_frame(path: Path) -> Any:
     return frame
 
 
-def _recorded_frame(run_path: Path, target: str, pd: Any) -> Any:
-    rows = list(read_results(run_path / "results" / target))
+def _result_root(run_path: Path, run: dict[str, Any], target: str) -> Path:
+    execution = run.get("execution")
+    shards = execution.get("shard_order") if isinstance(execution, dict) else None
+    if not isinstance(shards, list) or len(shards) != 1 or not isinstance(shards[0], dict):
+        raise RunError("decomposition run shard identity differs")
+    partition = shards[0].get("partition")
+    ordinal = shards[0].get("ordinal")
+    if (
+        not isinstance(partition, str)
+        or not isinstance(ordinal, int)
+        or isinstance(ordinal, bool)
+        or ordinal < 1
+    ):
+        raise RunError("decomposition run shard identity differs")
+    try:
+        relative = safe_relative(partition)
+    except RecordError as error:
+        raise RunError("decomposition run shard identity differs") from error
+    return run_path / "results" / relative / f"{ordinal:04d}" / target
+
+
+def _recorded_frame(run_path: Path, run: dict[str, Any], target: str, pd: Any) -> Any:
+    rows = list(read_results(_result_root(run_path, run, target)))
     return pd.DataFrame(
         {
             "cycle_ordinal": [row.cycle_ordinal for row in rows],
@@ -471,18 +284,18 @@ def _recorded_frame(run_path: Path, target: str, pd: Any) -> Any:
 
 def validate_components(
     run_path: Path,
-    component_root: Path,
 ) -> tuple[dict[str, Any], Any]:
-    """Validate component probes against authoritative run WBGT."""
+    """Validate committed target components against authoritative run WBGT."""
 
     np, pd = _dependencies()
-    _, targets, _ = load_decomposition_run(run_path)
+    run, targets, _ = load_decomposition_run(run_path)
     frames: dict[str, Any] = {}
     validation_rows: list[dict[str, object]] = []
     reference_air = None
     for target in targets:
-        component = read_component_frame(component_root / f"{target}.csv")
-        recorded = _recorded_frame(run_path, target, pd)
+        result_root = _result_root(run_path, run, target)
+        component = read_component_frame(result_root / "components.csv")
+        recorded = _recorded_frame(run_path, run, target, pd)
         identities = ["cycle_ordinal", "row_id", "row_ordinal"]
         if not component[identities].equals(recorded[identities]):
             raise RunError(f"component identity/order differs for {target}")
@@ -498,7 +311,7 @@ def validate_components(
         if probe_max > PROBE_REPRODUCTION_TOLERANCE_C:
             raise RunError(f"component probe does not reproduce recorded WBGT for {target}")
         workload = pd.read_csv(
-            run_path / "workloads" / f"{target}.csv",
+            run_path / "dataset" / "workload.csv",
             usecols=["row_id", "air_temperature_c"],
             dtype={"row_id": str},
         )
@@ -546,7 +359,7 @@ def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
     np, pd = _dependencies()
     for target, frame in frames.items():
         workload = pd.read_csv(
-            run_path / "workloads" / f"{target}.csv",
+            run_path / "dataset" / "workload.csv",
             usecols=["row_id", "air_temperature_c"],
             dtype={"row_id": str},
         ).set_index("row_id")

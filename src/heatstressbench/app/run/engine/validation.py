@@ -10,10 +10,10 @@ from multiprocessing import get_context
 from pathlib import Path
 
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter
-from heatstressbench.app.results import result_store
+from heatstressbench.app.manifests import compatible_run_contract
+from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.engine.planning import (
-    MANIFEST_VERSION,
     TARGETS,
     owned_configuration,
     projection_record,
@@ -40,12 +40,6 @@ def validate_attempts(
         if not isinstance(attempt, dict):
             raise RunError(f"run shard attempt history differs: {shard_id}/{target}")
         measurement = attempt.get("measurement")
-        legacy_interruption = (
-            ordinal < len(attempts)
-            and attempt.get("completed_at_utc") is None
-            and attempt.get("failure") is None
-            and measurement is None
-        )
         adopted_success = (
             ordinal == len(attempts)
             and state.get("status") == "succeeded"
@@ -71,13 +65,12 @@ def validate_attempts(
             or not valid_log_path
             or attempt.get("ordinal") != ordinal
             or not isinstance(attempt.get("started_at_utc"), str)
-            or (not isinstance(attempt.get("completed_at_utc"), str) and not legacy_interruption)
+            or not isinstance(attempt.get("completed_at_utc"), str)
             or not isinstance(attempt.get("failure"), (str, type(None)))
             or not isinstance(measurement, (dict, type(None)))
             or (
                 measurement is None
                 and not isinstance(attempt.get("failure"), str)
-                and not legacy_interruption
                 and not adopted_success
             )
         ):
@@ -143,7 +136,7 @@ def verify_shard(
                 <= set(state)
                 or not isinstance(state.get("projection"), dict)
                 or state.get("manifest_type") != "run-state"
-                or state.get("manifest_version") != MANIFEST_VERSION
+                or not compatible_run_contract(state.get("manifest_version"))
                 or state.get("shard_id") != shard_id
                 or state.get("target_id") != target
                 or state.get("status") not in {"failed", "succeeded"}
@@ -169,6 +162,9 @@ def verify_shard(
                     destination,
                     workload=projected.path,
                     cycles=int(execution["cycles"]),
+                    components_required=(
+                        execution.get("component_schema_id") == COMPONENT_SCHEMA_ID
+                    ),
                 )
                 if store.id == "csv" and result.get("image_id") is None:
                     result["image_id"] = image["resolved_id"]

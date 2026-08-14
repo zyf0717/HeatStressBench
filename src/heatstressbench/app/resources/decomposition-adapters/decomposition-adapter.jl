@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
+# Packaged in-target Julia decomposition adapter.
 
 using Dates
 using HeatStress
 
-fail(message) = (println(stderr, "component-probe-error: ", message); exit(2))
+fail(message) = (println(stderr, "decomposition-adapter-error: ", message); exit(2))
 length(ARGS) == 3 || fail("expected INPUT OUTPUT CYCLES")
 input_path, output_path, cycles_text = ARGS
 cycles = tryparse(Int, cycles_text)

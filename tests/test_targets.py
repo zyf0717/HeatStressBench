@@ -11,8 +11,22 @@ import pytest
 from heatstressbench.app.commands import targets as target_commands
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.targets import service as targets
+from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.execution import Measurement
+
+
+def test_decomposition_execution_mode_is_explicit() -> None:
+    comparison = resolve_target_configuration(
+        "heatstress", "decomposition", execution_mode="comparison"
+    )
+    performance = resolve_target_configuration(
+        "heatstress", "decomposition", execution_mode="performance"
+    )
+
+    assert comparison.value["execution_mode"] == "comparison"
+    assert performance.value["execution_mode"] == "performance"
+    assert comparison.sha256 != performance.sha256
 
 
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:

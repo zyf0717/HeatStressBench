@@ -18,6 +18,7 @@ from heatstressbench.framework.records import (
     file_inventory,
     read_object,
     safe_relative,
+    sha256_file,
 )
 
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
@@ -25,6 +26,20 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 UPSTREAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?\Z")
 TARGET_LABEL = "org.heatstressbench.target"
 IMAGE_KIND_LABEL = "org.heatstressbench.image-kind"
+_DECOMPOSITION_ADAPTER_SUFFIX = {
+    "heatstress": "R",
+    "heatstress-r": "R",
+    "heatstress-jl": "jl",
+    "liljegren-c": "c",
+    "meteor": "R",
+    "pywbgt": "py",
+    "thermofeel": "py",
+}
+
+
+def _decomposition_adapter(root: Path, target_id: str) -> Path:
+    suffix = _DECOMPOSITION_ADAPTER_SUFFIX[target_id]
+    return root.parent.parent / "decomposition-adapters" / f"decomposition-adapter.{suffix}"
 
 
 def validate_upstream_identity(value: object) -> bool:
@@ -153,8 +168,19 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
     recipe_id = recipe.get("id")
     if not isinstance(recipe_id, str) or not recipe_id:
         raise TargetError(f"target recipe ID is invalid: {target_id}")
+    files = file_inventory(root)
+    decomposition_adapter = _decomposition_adapter(root, target_id)
+    if not decomposition_adapter.is_file():
+        raise TargetError(f"target decomposition adapter is unavailable: {target_id}")
+    files.append(
+        {
+            "path": f"decomposition-adapters/{decomposition_adapter.name}",
+            "sha256": sha256_file(decomposition_adapter),
+            "size": decomposition_adapter.stat().st_size,
+        }
+    )
     return {
-        "files": file_inventory(root),
+        "files": sorted(files, key=lambda item: str(item["path"])),
         "recipe": recipe,
         "recipe_sha256": sha256(canonical_json(recipe)).hexdigest(),
         "target": recipe_id,
@@ -257,6 +283,8 @@ def prepare(
         for item in adapters.iterdir():
             if item.is_file():
                 shutil.copy2(item, context / item.name)
+        decomposition_adapter = _decomposition_adapter(root, target_id)
+        shutil.copy2(decomposition_adapter, context / decomposition_adapter.name)
         shutil.copy2(root.parent / "adapter-dispatch.sh", context / "adapter-dispatch.sh")
         primary = next(
             (

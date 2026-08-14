@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import math
 import shutil
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -12,7 +13,139 @@ from time import perf_counter_ns
 from typing import Protocol
 
 from heatstressbench.errors import RunError
-from heatstressbench.framework.records import read_object, sha256_file
+from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
+
+COMPONENT_SCHEMA_ID = "hsb-wbgt-decomposition-components-csv-v1"
+COMPONENT_HEADER = (
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "globe_status",
+    "globe_value_c",
+    "natural_wet_bulb_status",
+    "natural_wet_bulb_value_c",
+    "wbgt_status",
+    "wbgt_value_c",
+    "relative_humidity_percent",
+    "air_vapour_pressure_hpa",
+    "cosine_solar_zenith",
+    "effective_solar_radiation_w_m2",
+    "effective_direct_fraction",
+    "effective_wind_speed_m_s",
+    "effective_pressure_hpa",
+    "atmospheric_emissivity",
+    "wet_bulb_saturation_vapour_pressure_hpa",
+)
+_COMPONENT_TOLERANCE_C = 1e-3
+
+
+def bind_component_manifest(output: Path) -> None:
+    """Bind one target-emitted component CSV into its adapter result manifest."""
+
+    path = output / "components.csv"
+    try:
+        with path.open(encoding="ascii", newline="") as stream:
+            reader = csv.reader(stream)
+            header = next(reader)
+            rows = sum(1 for _ in reader)
+    except (OSError, StopIteration, UnicodeDecodeError, csv.Error) as error:
+        raise RunError("adapter component bundle is incomplete") from error
+    if tuple(header) != COMPONENT_HEADER or rows < 1:
+        raise RunError("adapter component CSV structure differs")
+    manifest_path = output / "result-manifest.json"
+    manifest = read_object(manifest_path)
+    expected = {
+        "component_rows": rows,
+        "components_schema_id": COMPONENT_SCHEMA_ID,
+        "components_sha256": sha256_file(path),
+    }
+    for field, value in expected.items():
+        recorded = manifest.get(field)
+        if recorded is not None and recorded != value:
+            raise RunError("adapter component manifest identity differs")
+        manifest[field] = value
+    atomic_write(manifest_path, canonical_json(manifest))
+
+
+def _finite(value: str, *, label: str) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as error:
+        raise RunError(f"run component {label} is malformed") from error
+    if not math.isfinite(parsed):
+        raise RunError(f"run component {label} is non-finite")
+    return parsed
+
+
+def _component_identity(
+    output: Path,
+    workload_rows: list[dict[str, str]],
+    result_rows: list[object],
+    *,
+    target: str,
+    cycles: int,
+) -> tuple[int, str]:
+    from heatstressbench.app.analysis.results import STATUSES
+
+    path = output / "components.csv"
+    try:
+        with path.open(encoding="ascii", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if tuple(reader.fieldnames or ()) != COMPONENT_HEADER:
+                raise RunError(f"run component header differs: {target}")
+            rows = list(reader)
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise RunError(f"run component CSV is invalid: {target}") from error
+    expected_count = len(workload_rows) * cycles
+    if len(rows) != expected_count or len(result_rows) != expected_count:
+        raise RunError(f"run component coverage differs: {target}")
+    for offset, (row, result) in enumerate(zip(rows, result_rows, strict=True)):
+        if None in row or any(value is None for value in row.values()):
+            raise RunError(f"run component row width differs: {target}")
+        cycle = offset // len(workload_rows) + 1
+        row_ordinal = offset % len(workload_rows) + 1
+        workload = workload_rows[row_ordinal - 1]
+        if (
+            row.get("cycle_ordinal") != str(cycle)
+            or row.get("row_id") != workload["row_id"]
+            or row.get("row_ordinal") != str(row_ordinal)
+        ):
+            raise RunError(f"run component identities differ: {target}")
+        values: dict[str, float | None] = {}
+        for prefix in ("globe", "natural_wet_bulb", "wbgt"):
+            status = row.get(f"{prefix}_status")
+            value_text = row.get(f"{prefix}_value_c", "")
+            if status not in STATUSES or (status == "ok") != bool(value_text):
+                raise RunError(f"run component status/value semantics differ: {target}")
+            values[prefix] = (
+                _finite(value_text, label=f"{prefix} value") if status == "ok" else None
+            )
+        for name in COMPONENT_HEADER[9:]:
+            value_text = row.get(name, "")
+            if row["wbgt_status"] == "ok" and not value_text:
+                raise RunError(f"run component numeric evidence differs: {target}")
+            if value_text:
+                _finite(value_text, label=name)
+        result_status = getattr(result, "status", None)
+        result_value = getattr(result, "value_c", None)
+        if row["wbgt_status"] != result_status:
+            raise RunError(f"run component WBGT status differs: {target}")
+        component_wbgt = values["wbgt"]
+        if component_wbgt is None:
+            if result_value is not None:
+                raise RunError(f"run component WBGT value differs: {target}")
+            continue
+        if result_value is None or abs(component_wbgt - float(result_value)) > _COMPONENT_TOLERANCE_C:
+            raise RunError(f"run component WBGT value differs: {target}")
+        globe = values["globe"]
+        wet = values["natural_wet_bulb"]
+        if globe is None or wet is None:
+            raise RunError(f"run component recomposition inputs differ: {target}")
+        air = _finite(workload["air_temperature_c"], label="air temperature")
+        recomposed = 0.1 * air + 0.2 * globe + 0.7 * wet
+        if abs(recomposed - component_wbgt) > _COMPONENT_TOLERANCE_C:
+            raise RunError(f"run component recomposition differs: {target}")
+    return len(rows), sha256_file(path)
 
 
 def _csv_identity(
@@ -24,6 +157,7 @@ def _csv_identity(
     configuration_sha256: str,
     image_id: str | None,
     operational_timings_ns: dict[str, int] | None = None,
+    components_required: bool = False,
 ) -> dict[str, object]:
     from heatstressbench.app.analysis.results import read_results
 
@@ -36,8 +170,8 @@ def _csv_identity(
             "results.csv",
         }
         <= filenames
-        or not filenames
-        <= {
+        or not filenames <= {
+            "components.csv",
             "diagnostics.csv",
             "result-manifest.json",
             "results.csv",
@@ -46,7 +180,8 @@ def _csv_identity(
         raise RunError(f"run result artifact set differs: {target}")
     try:
         with workload.open(encoding="ascii", newline="") as stream:
-            source_ids = [row["row_id"] for row in csv.DictReader(stream)]
+            workload_rows = list(csv.DictReader(stream))
+            source_ids = [row["row_id"] for row in workload_rows]
     except (OSError, UnicodeDecodeError, csv.Error, KeyError) as error:
         raise RunError(f"run workload identities are malformed: {target}") from error
     if not source_ids or len(set(source_ids)) != len(source_ids):
@@ -87,6 +222,36 @@ def _csv_identity(
         "results_sha256": digest(output / "results.csv"),
         "statuses": dict(sorted(Counter(row.status for row in rows).items())),
     }
+    components = output / "components.csv"
+    component_fields = {
+        "component_rows",
+        "components_schema_id",
+        "components_sha256",
+    }
+    if components_required:
+        rows_count, components_digest = _component_identity(
+            output,
+            workload_rows,
+            rows,
+            target=target,
+            cycles=cycles,
+        )
+        if (
+            manifest.get("component_rows") != rows_count
+            or manifest.get("components_schema_id") != COMPONENT_SCHEMA_ID
+            or manifest.get("components_sha256") != components_digest
+        ):
+            raise RunError(f"run component manifest identity differs: {target}")
+        result.update(
+            {
+                "component_rows": rows_count,
+                "components_path": "components.csv",
+                "components_schema_id": COMPONENT_SCHEMA_ID,
+                "components_sha256": components_digest,
+            }
+        )
+    elif components.exists() or component_fields.intersection(manifest):
+        raise RunError(f"unexpected run component artifact: {target}")
     diagnostics = output / "diagnostics.csv"
     if diagnostics.is_file():
         diagnostics_digest = digest(diagnostics)
@@ -125,10 +290,16 @@ class ResultStore(Protocol):
         image_id: str,
         workload_sha256: str,
         operational_timings_ns: dict[str, int] | None = None,
+        components_required: bool = False,
     ) -> dict[str, object]: ...
 
     def verify(
-        self, root: Path, *, workload: Path | None = None, cycles: int | None = None
+        self,
+        root: Path,
+        *,
+        workload: Path | None = None,
+        cycles: int | None = None,
+        components_required: bool = False,
     ) -> dict[str, object]: ...
 
 
@@ -146,12 +317,22 @@ class _Store:
         workload: Path,
         **identity: object,
     ) -> dict[str, object]:
+        if identity.get("components_required") is False:
+            identity.pop("components_required")
         return self.finalize_result(adapter_output, destination, workload, **identity)
 
     def verify(
-        self, root: Path, *, workload: Path | None = None, cycles: int | None = None
+        self,
+        root: Path,
+        *,
+        workload: Path | None = None,
+        cycles: int | None = None,
+        components_required: bool = False,
     ) -> dict[str, object]:
-        return self.verify_result(root, workload=workload, cycles=cycles)
+        identity: dict[str, object] = {"workload": workload, "cycles": cycles}
+        if components_required:
+            identity["components_required"] = True
+        return self.verify_result(root, **identity)
 
 
 def _parquet_store() -> ResultStore:
@@ -171,6 +352,7 @@ def _csv_finalize(
     image_id: str,
     workload_sha256: str,
     operational_timings_ns: dict[str, int] | None = None,
+    components_required: bool = False,
 ) -> dict[str, object]:
     started = perf_counter_ns()
     hashing_before = (
@@ -186,6 +368,7 @@ def _csv_finalize(
         configuration_sha256=configuration_sha256,
         image_id=image_id,
         operational_timings_ns=operational_timings_ns,
+        components_required=components_required,
     )
     if operational_timings_ns is not None:
         hashing_duration = operational_timings_ns.get("hashing_ns", 0) - hashing_before
@@ -208,7 +391,11 @@ def _csv_finalize(
 
 
 def _csv_verify(
-    root: Path, *, workload: Path | None = None, cycles: int | None = None
+    root: Path,
+    *,
+    workload: Path | None = None,
+    cycles: int | None = None,
+    components_required: bool = False,
 ) -> dict[str, object]:
     if workload is None or cycles is None:
         raise RunError("CSV result verification requires its workload and cycles")
@@ -225,6 +412,7 @@ def _csv_verify(
         cycles=cycles,
         configuration_sha256=str(configuration),
         image_id=str(image_id) if isinstance(image_id, str) else None,
+        components_required=components_required,
     )
     record.update(
         {

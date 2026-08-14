@@ -30,7 +30,7 @@
       "value": "1"
     }
   },
-  "execution": {"component_probe": "c", "projection": "base"},
+  "execution": {"projection": "base"},
   "format_version": 1,
   "implementation_observations": {
     "arithmetic": "single-precision float",

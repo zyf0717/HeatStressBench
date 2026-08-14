@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
+# Packaged in-target R decomposition adapter.
 
 fail <- function(message) {
-  writeLines(paste0("component-probe-error: ", message), stderr())
+  writeLines(paste0("decomposition-adapter-error: ", message), stderr())
   quit(status = 2L)
 }
 

@@ -7,8 +7,8 @@ from heatstressbench.app.analysis.decomposition import (
     analyze_metric_contrasts,
     analyze_scenario_pairs,
 )
-from heatstressbench.app.wbgt.decomposition.components import PRECOMPONENT_METRICS
-from heatstressbench.app.wbgt.decomposition.mechanisms import (
+from heatstressbench.app.analysis.decomposition_components import PRECOMPONENT_METRICS
+from heatstressbench.app.analysis.decomposition_mechanisms import (
     _ranked_findings,
     _status_pathologies,
 )

@@ -161,6 +161,11 @@ def prepare(
             "created_at_utc": created,
             "dataset": dataset_record,
             "execution": {
+                "component_schema_id": (
+                    "hsb-wbgt-decomposition-components-csv-v1"
+                    if adapter.schema_id == "hsb-wbgt-decomposition-sweep-v2"
+                    else None
+                ),
                 "cycles": cycles,
                 "date_range": selection,
                 "diagnostics": diagnostics,

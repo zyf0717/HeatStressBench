@@ -8,12 +8,12 @@ import pytest
 from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
 )
-from heatstressbench.app.wbgt.decomposition.components import PRECOMPONENT_METRICS
-from heatstressbench.app.wbgt.decomposition.contributions import (
+from heatstressbench.app.analysis.decomposition_components import PRECOMPONENT_METRICS
+from heatstressbench.app.analysis.decomposition_contributions import (
     ComponentContributionAnalysis,
 )
-from heatstressbench.app.wbgt.decomposition.mechanisms import MechanismAnalysis
-from heatstressbench.app.wbgt.decomposition.reporting import (
+from heatstressbench.app.analysis.decomposition_mechanisms import MechanismAnalysis
+from heatstressbench.app.analysis.decomposition_reporting import (
     DecompositionAnalysis,
     write_decomposition_analysis,
 )
@@ -134,7 +134,7 @@ def _analysis(tmp_path: Path) -> DecompositionAnalysis:
 
 def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path) -> None:
     analysis = _analysis(tmp_path)
-    output = tmp_path / "analysis"
+    output = analysis.run / "analysis" / "decomposition"
     result = write_decomposition_analysis(analysis, output)
 
     assert result["output"] == str(output)
@@ -154,11 +154,11 @@ def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path
     }
     manifest = json.loads((output / "analysis-manifest.json").read_text())
     assert manifest["design_schema_id"] == "hsb-wbgt-decomposition-sweep-v2"
-    assert manifest["analysis_schema_id"] == "hsb-wbgt-decomposition-analysis-v3"
-    assert manifest["format_version"] == 3
+    assert manifest["analysis_schema_id"] == "hsb-wbgt-decomposition-run-analysis-v1"
+    assert manifest["format_version"] == 1
     assert manifest["run_manifest_sha256"] == sha256_file(analysis.run / "run-manifest.json")
     assert "run_sha256" not in manifest
-    assert "component_probe_sha256" in manifest
+    assert "component_sha256" in manifest
     assert "dataset_input_sha256" in manifest
     assert "target_input_sha256" in manifest
     assert "report.md" in manifest["output_sha256"]

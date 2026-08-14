@@ -22,7 +22,7 @@ RUN/
 scheduler, timeout policy, and workload identities are resolved, but before
 measured execution. It contains no status. Resume reads this manifest and
 retries incomplete units from `state.json`; it never reparses `input.yaml`.
-Contract version `3.0` records only execution scheduling policy (`maximum_workers` and
+Contract version `3.1` records only execution scheduling policy (`maximum_workers` and
 `maximum_materializers`); audit concurrency is deliberately invocation-scoped.
 
 Each successful target/shard unit atomically checkpoints content-bound verification
@@ -30,6 +30,13 @@ evidence in `state.json`. Resume trusts that evidence, skips fully verified shar
 and materializes only shards containing incomplete units. A successful terminal
 resume is a read-only status response. Use `hsb verify RUN` to deliberately
 re-materialize and validate every workload and result again.
+
+For `decomposition-sweep` comparisons, each target directory contains `results.csv`,
+`components.csv`, and one manifest binding both. The controller always writes
+hierarchical analysis under `analysis/decomposition`; `analysis.pairwise` controls
+only the generic WBGT report under `analysis/pairwise`. Performance mode remains
+WBGT-only. Terminal resume hashes the two small decomposition CSVs and reruns only
+the affected target when either is missing or changed.
 
 Incomplete resume, manifest rerun, and new analysis require the recorded
 HeatStressBench version, Git revision, source state, and dirty-patch digest to
@@ -58,7 +65,7 @@ hsb verify RUN --workers 8
 Without `--workers`, concurrency is the smaller of the available CPU count and
 the shard count. This policy is never written to `run-manifest.json`.
 
-Input YAML and run manifests share contract version `3.0`. Readers accept the
+Input YAML and run manifests share contract version `3.1`. Readers accept the
 same major through their own current minor (for example, a `3.1` reader accepts
 `3.0` and `3.1`, but rejects `3.2`); incompatible majors and newer unknown minors
 fail closed. Numeric legacy manifests and schema-v1 YAML have no migration or

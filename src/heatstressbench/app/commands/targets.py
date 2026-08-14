@@ -9,6 +9,7 @@ from pathlib import Path
 
 from heatstressbench.app.analysis.performance import validate_wbgt_performance_output
 from heatstressbench.app.commands.common import emit
+from heatstressbench.app.results import bind_component_manifest, result_store
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
@@ -76,13 +77,23 @@ def target(args: argparse.Namespace) -> int:
         )
         if measurement.returncode or measurement.cleanup_returncode not in {None, 0}:
             raise RecordError(f"target execution check failed: {asdict(measurement)}")
+        if args.variant == "decomposition":
+            bind_component_manifest(output)
+            transport = result_store("csv").verify(
+                output,
+                workload=staged_workload,
+                cycles=args.cycles,
+                components_required=True,
+            )
+        else:
+            transport = validate_wbgt_performance_output(
+                output, str(target_id), row_count * args.cycles, args.cycles
+            )
         result["execution"] = {
             "configuration_sha256": configuration.sha256,
             "image_id": image_id,
             "measurement": asdict(measurement),
-            "transport": validate_wbgt_performance_output(
-                output, str(target_id), row_count * args.cycles, args.cycles
-            ),
+            "transport": transport,
         }
         emit(result)
         return 0
