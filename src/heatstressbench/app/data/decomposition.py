@@ -20,11 +20,8 @@ from heatstressbench.app.wbgt.realistic import BASE_HEADER, TARGETS, RealisticPr
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.records import canonical_json_bytes, sha256_file, sha256_hex
 
-V1_SCHEMA_ID = "hsb-wbgt-decomposition-sweep-v1"
-V1_RECIPE_ID = "decomposition-sweep-v1"
 SCHEMA_ID = "hsb-wbgt-decomposition-sweep-v2"
 RECIPE_ID = "decomposition-sweep-v2"
-SUPPORTED_SCHEMA_IDS = frozenset({V1_SCHEMA_ID, SCHEMA_ID})
 PROFILE_ID = "decomposition-sweep"
 WORKLOAD_FILENAME = "workload.csv"
 DESIGN_CASES_FILENAME = "design-cases.csv"
@@ -245,7 +242,7 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
     },
 }
 
-V1_CASE_HEADER = (
+CASE_HEADER = (
     "case_id",
     "row_id",
     "anchor_id",
@@ -259,8 +256,10 @@ V1_CASE_HEADER = (
     "baseline_row_id",
     "factor_a_row_id",
     "factor_b_row_id",
+    "outcome_scope",
+    "mechanism",
+    "boundary_id",
 )
-CASE_HEADER = (*V1_CASE_HEADER, "outcome_scope", "mechanism", "boundary_id")
 
 INTERACTION_REGISTRY: tuple[tuple[str, str, str, str], ...] = (
     ("air_temperature_c", "dew_point_depression_c", "shared", "humidity-vapour-pressure"),
@@ -353,135 +352,12 @@ def _key(values: dict[str, str]) -> tuple[str, ...]:
     return tuple(values[factor] for factor in FACTORS)
 
 
-def _design_v1() -> tuple[tuple[WorkloadRow, ...], tuple[tuple[str, ...], ...], int]:
-    rows: list[WorkloadRow] = []
-    cases: list[tuple[str, ...]] = []
-    row_ids: dict[tuple[str, ...], str] = {}
-    omitted = 0
-
-    def row_id(values: dict[str, str]) -> str:
-        identity = _key(values)
-        if identity not in row_ids:
-            identifier = f"wbgt-row-{len(rows) + 1:08d}"
-            row_ids[identity] = identifier
-            rows.append(_row(values, identifier))
-        return row_ids[identity]
-
-    def add_case(
-        anchor: str,
-        kind: str,
-        values: dict[str, str],
-        factor_a: str = "",
-        level_a: str = "",
-        factor_b: str = "",
-        level_b: str = "",
-        baseline: str = "",
-        single_a: str = "",
-        single_b: str = "",
-    ) -> None:
-        identifier = f"case-{len(cases) + 1:08d}"
-        cases.append(
-            (
-                identifier,
-                row_id(values),
-                anchor,
-                kind,
-                factor_a,
-                level_a,
-                _tier(factor_a, level_a) if factor_a else "",
-                factor_b,
-                level_b,
-                _tier(factor_b, level_b) if factor_b else "",
-                baseline,
-                single_a,
-                single_b,
-            )
-        )
-
-    for anchor_id, anchor in ANCHORS.items():
-        baseline_id = row_id(anchor)
-        add_case(anchor_id, "baseline", anchor, baseline=baseline_id)
-        singles: dict[tuple[str, str], str] = {}
-        for factor, levels in FACTORS.items():
-            for level in levels:
-                if level == anchor[factor]:
-                    continue
-                values = {**anchor, factor: level}
-                if not _valid(values):
-                    omitted += 1
-                    continue
-                single_id = row_id(values)
-                singles[factor, level] = single_id
-                add_case(
-                    anchor_id,
-                    "main",
-                    values,
-                    factor,
-                    level,
-                    baseline=baseline_id,
-                    single_a=single_id,
-                )
-        names = tuple(FACTORS)
-        for left_index, left in enumerate(names):
-            for right in names[left_index + 1 :]:
-                for left_level in FACTORS[left]:
-                    if left_level == anchor[left]:
-                        continue
-                    for right_level in FACTORS[right]:
-                        if right_level == anchor[right]:
-                            continue
-                        values = {**anchor, left: left_level, right: right_level}
-                        if not _valid(values):
-                            omitted += 1
-                            continue
-                        add_case(
-                            anchor_id,
-                            "interaction",
-                            values,
-                            left,
-                            left_level,
-                            right,
-                            right_level,
-                            baseline_id,
-                            singles.get((left, left_level), ""),
-                            singles.get((right, right_level), ""),
-                        )
-    return tuple(rows), tuple(cases), omitted
-
-
 def _case_bytes(cases: tuple[tuple[str, ...], ...], header: tuple[str, ...]) -> bytes:
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(header)
     writer.writerows(cases)
     return stream.getvalue().encode("ascii")
-
-
-def _artifacts_v1() -> tuple[dict[str, bytes], dict[str, int]]:
-    rows, cases, omitted = _design_v1()
-    workload = WORKLOAD_HEADER + b"".join(canonical_row_line(row) for row in rows)
-    digests = ROW_DIGEST_HEADER + b"".join(
-        f"{row.row_id},{sha256_hex(canonical_row_line(row))}\n".encode("ascii") for row in rows
-    )
-    design = {
-        "anchors": ANCHORS,
-        "case_count": len(cases),
-        "factors": {
-            factor: [{"tier": _tier(factor, level), "value": level} for level in levels]
-            for factor, levels in FACTORS.items()
-        },
-        "format_version": 1,
-        "omitted_invalid_cases": omitted,
-        "recipe_id": V1_RECIPE_ID,
-        "row_count": len(rows),
-        "target_policies": TARGET_POLICIES,
-    }
-    return {
-        WORKLOAD_FILENAME: workload,
-        DESIGN_CASES_FILENAME: _case_bytes(cases, V1_CASE_HEADER),
-        DESIGN_FILENAME: canonical_json_bytes(design),
-        ROW_DIGEST_FILENAME: digests,
-    }, {"cases": len(cases), "omitted": omitted, "rows": len(rows)}
 
 
 def _boundary_specs() -> tuple[dict[str, object], ...]:
@@ -780,27 +656,18 @@ def _artifacts_v2() -> tuple[dict[str, bytes], dict[str, int]]:
     }, {"cases": len(cases), "omitted": omitted, "rows": len(rows)}
 
 
-def generate_decomposition_bundle(output: Path, *, version: int = 2) -> DecompositionBundle:
+def generate_decomposition_bundle(output: Path) -> DecompositionBundle:
     if output.exists() or output.is_symlink():
         raise BundleError(f"output already exists: {output}")
-    if version == 1:
-        artifacts, counts = _artifacts_v1()
-        schema_id = V1_SCHEMA_ID
-        recipe_id = V1_RECIPE_ID
-    elif version == 2:
-        artifacts, counts = _artifacts_v2()
-        schema_id = SCHEMA_ID
-        recipe_id = RECIPE_ID
-    else:
-        raise BundleError(f"decomposition design version is unsupported: {version}")
+    artifacts, counts = _artifacts_v2()
     manifest = {
         "artifacts": {name: sha256_hex(content) for name, content in sorted(artifacts.items())},
         "classification": "generated",
         "counts": counts,
         "format_version": 1,
         "profile": PROFILE_ID,
-        "recipe": recipe_id,
-        "schema_id": schema_id,
+        "recipe": RECIPE_ID,
+        "schema_id": SCHEMA_ID,
     }
     output.mkdir(parents=True)
     for name, content in artifacts.items():
@@ -813,8 +680,8 @@ def generate_decomposition_bundle(output: Path, *, version: int = 2) -> Decompos
         counts["cases"],
         counts["omitted"],
         sha256_hex(manifest_bytes),
-        schema_id,
-        recipe_id,
+        SCHEMA_ID,
+        RECIPE_ID,
     )
 
 
@@ -825,22 +692,17 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
         manifest = json.loads(manifest_bytes)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BundleError(f"decomposition bundle is invalid: {root}") from error
-    schema_id = manifest.get("schema_id")
-    recipe_id = manifest.get("recipe")
-    if schema_id == V1_SCHEMA_ID and recipe_id == V1_RECIPE_ID:
-        artifacts, counts = _artifacts_v1()
-    elif schema_id == SCHEMA_ID and recipe_id == RECIPE_ID:
-        artifacts, counts = _artifacts_v2()
-    else:
+    if manifest.get("schema_id") != SCHEMA_ID or manifest.get("recipe") != RECIPE_ID:
         raise BundleError("decomposition bundle identity is unsupported")
+    artifacts, counts = _artifacts_v2()
     expected = {
         "artifacts": {name: sha256_hex(content) for name, content in sorted(artifacts.items())},
         "classification": "generated",
         "counts": counts,
         "format_version": 1,
         "profile": PROFILE_ID,
-        "recipe": recipe_id,
-        "schema_id": schema_id,
+        "recipe": RECIPE_ID,
+        "schema_id": SCHEMA_ID,
     }
     if any(
         manifest.get(key) != value for key, value in expected.items()
@@ -860,8 +722,8 @@ def verify_decomposition_bundle(root: Path) -> DecompositionBundle:
         counts["cases"],
         counts["omitted"],
         sha256_hex(manifest_bytes),
-        str(schema_id),
-        str(recipe_id),
+        SCHEMA_ID,
+        RECIPE_ID,
     )
 
 

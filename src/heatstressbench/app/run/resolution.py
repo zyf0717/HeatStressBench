@@ -169,8 +169,10 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
             return ResolvedDataset(
                 prepare_dataset(
                     existing,
-                    start=config.dataset.date_from if provider_id == "era5" else None,
-                    end=config.dataset.date_to if provider_id == "era5" else None,
+                    start=(
+                        config.dataset.date_from if provider_id in {"era5", "nasa-power"} else None
+                    ),
+                    end=(config.dataset.date_to if provider_id in {"era5", "nasa-power"} else None),
                     external_source=external_source,
                 ),
                 "external-content-addressed" if external_source is not None else "bundled",
@@ -215,8 +217,8 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
     return ResolvedDataset(
         prepare_dataset(
             output,
-            start=config.dataset.date_from if provider_id == "era5" else None,
-            end=config.dataset.date_to if provider_id == "era5" else None,
+            start=(config.dataset.date_from if provider_id in {"era5", "nasa-power"} else None),
+            end=config.dataset.date_to if provider_id in {"era5", "nasa-power"} else None,
             verified=verified,
         ),
         (

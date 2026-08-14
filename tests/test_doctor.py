@@ -67,6 +67,18 @@ def test_non_era5_preset_does_not_require_pyarrow(tmp_path: Path, monkeypatch) -
     assert _check(report, "extra:era5")["status"] == "skipped"
 
 
+def test_nasa_preset_requires_parquet_extra(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(doctor, "_missing_modules", lambda modules: list(modules))
+    monkeypatch.setattr(doctor, "_docker", lambda required: doctor.Check("docker", "ok", "ready"))
+
+    report = doctor.diagnose(tmp_path, "nasa-power")
+
+    assert report["ready"] is False
+    parquet = _check(report, "extra:parquet")
+    assert parquet["status"] == "error"
+    assert parquet["remediation"] == "Run `uv sync --extra parquet`."
+
+
 def test_docker_check_reports_linux_daemon(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.subprocess,

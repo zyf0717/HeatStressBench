@@ -16,8 +16,17 @@ hsb data acquire era5-global OUTPUT --from 2024-12 --to 2025-01
 
 NASA POWER hourly UTC coverage begins at `2001-01`. ERA5 coverage begins at
 `1940-01`. No upper year is compiled into HeatStressBench; upstream availability
-is authoritative. Requests are partitioned by month, and cross-year ERA5 ranges
-are partitioned into resumable yearly plans.
+is authoritative. NASA POWER requests are checkpointed by month in an adjacent
+`.OUTPUT.partial` directory; rerunning the identical command resumes verified
+responses. Cross-year ERA5 ranges are partitioned into resumable yearly plans.
+
+NASA POWER normalization uses the
+`hsb-wbgt-nasa-power-hourly-sharded-v1` dataset contract. Rows are ordered by
+year, declared location, month, and hour. Comparison runs execute one bounded
+calendar-year shard and write one result per target at
+`results/YYYY/0001/TARGET/results.parquet`. Install the required writer with
+`uv sync --extra parquet`. Performance runs concatenate the same annual
+projections into their existing combined CSV workload.
 
 Generated, copied local CSV, and NASA POWER executable datasets are bundled into
 the run. Global ERA5 uses a lightweight descriptor whose source is

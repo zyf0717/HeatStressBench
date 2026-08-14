@@ -6,7 +6,6 @@ from pathlib import Path
 
 from heatstressbench.app.data.bundle import DatasetBundle, verify_dataset_bundle
 from heatstressbench.app.data.generator_n.bundle import verify_bundle
-from heatstressbench.app.data.nasa_power import verify_nasa_power_bundle
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import read_object, safe_relative
@@ -42,27 +41,6 @@ def generator_n_bundle(root: Path) -> DatasetBundle:
         {
             "data": workload,
             "row-digests": root.resolve() / "row-digests.csv",
-        },
-    )
-
-
-def nasa_power_bundle(root: Path) -> DatasetBundle:
-    summary = verify_nasa_power_bundle(root)
-    manifest = read_object(root / "manifest.json")
-    artifacts = manifest.get("artifacts")
-    workload = artifacts.get("workload") if isinstance(artifacts, dict) else None
-    path = workload.get("path") if isinstance(workload, dict) else None
-    executable = _declared_artifact(root.resolve(), path)
-    return DatasetBundle(
-        root.resolve(),
-        f"sha256:{summary.manifest_sha256}",
-        "hsb-wbgt-realistic-input-v1",
-        "model-derived",
-        summary.row_count,
-        summary.rejected_row_count,
-        {
-            "data": executable,
-            "rejections": root.resolve() / "rejections.csv",
         },
     )
 
@@ -104,12 +82,10 @@ def wbgt_bundle(root: Path) -> tuple[str, str, DatasetBundle]:
     schema = manifest.get("schema")
     if schema == "hsb-wbgt-input-v1":
         return "generator-n", "generated", generator_n_bundle(root)
-    if isinstance(schema, dict) and schema.get("id") == "hsb-wbgt-realistic-input-v1":
-        return "nasa-power", "nasa-power", nasa_power_bundle(root)
     schema_id = manifest.get("schema_id")
-    from heatstressbench.app.data.decomposition import SUPPORTED_SCHEMA_IDS
+    from heatstressbench.app.data.decomposition import SCHEMA_ID as DECOMPOSITION_SCHEMA_ID
 
-    if schema_id in SUPPORTED_SCHEMA_IDS:
+    if schema_id == DECOMPOSITION_SCHEMA_ID:
         return "decomposition-sweep", "decomposition", decomposition_bundle(root)
     if schema_id == LOCAL_CSV_SCHEMA_ID:
         bundle = verify_dataset_bundle(root)

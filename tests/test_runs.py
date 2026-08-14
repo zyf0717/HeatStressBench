@@ -14,7 +14,6 @@ from heatstressbench.app import provenance
 from heatstressbench.app.audit import audit_run
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.data.adapters import wbgt_bundle
-from heatstressbench.app.data.bundle import DatasetBundle
 from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_dataset
@@ -185,46 +184,6 @@ def _write_rows(path: Path, rows: list[dict[str, str]]) -> None:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-
-
-def _synthetic_bundle(root: Path, profile: str) -> tuple[str, str, DatasetBundle]:
-    canonical = _canonical_row()
-    if profile in {"generator-n", "local-csv"}:
-        variant = "generated"
-        row = canonical
-        schema = "hsb-wbgt-input-v1" if profile == "generator-n" else "hsb-wbgt-dataset-v1"
-    elif profile == "nasa-power":
-        variant = "nasa-power"
-        schema = "hsb-wbgt-realistic-input-v1"
-        row = {
-            **canonical,
-            "wind_speed_10m_m_s": canonical["wind_speed_m_s"],
-            "ghi_w_m2": canonical["solar_radiation_w_m2"],
-            "interval_start_utc": canonical["timestamp_utc"],
-            "solar_geometry_time_utc": canonical["timestamp_utc"],
-            "normalized_dhi_w_m2": "120",
-            "location_id": "singapore",
-            "window_id": "march",
-        }
-    else:
-        variant = "era5"
-        schema = "hsb-wbgt-era5-global-hourly-v1"
-        row = {
-            **canonical,
-            "wind_speed_10m_m_s": canonical["wind_speed_m_s"],
-            "ghi_w_m2": canonical["solar_radiation_w_m2"],
-            "interval_start_utc": canonical["timestamp_utc"],
-            "interval_end_utc": "2025-03-01T01:00:00Z",
-            "solar_geometry_time_utc": canonical["timestamp_utc"],
-            "normalized_dhi_w_m2": "120",
-            "region_id": "singapore",
-            "grid_cell_id": "cell-1",
-        }
-    source = root / "data.csv"
-    _write_rows(source, [row])
-    (root / "manifest.json").write_bytes(canonical_json({"schema": schema}))
-    bundle = DatasetBundle(root, "sha256:" + "a" * 64, schema, "generated", 1, 0, {"data": source})
-    return profile, variant, bundle
 
 
 def _generic_bundle(root: Path, artifacts: object) -> None:

@@ -105,10 +105,10 @@ def prepare(
         "bundled"
         if adapter.schema_id
         in {
-            "hsb-generator-n-v1",
+            "hsb-wbgt-input-v1",
             "hsb-wbgt-dataset-v1",
-            "hsb-wbgt-decomposition-sweep-v1",
             "hsb-wbgt-decomposition-sweep-v2",
+            "hsb-wbgt-nasa-power-hourly-sharded-v1",
         }
         else "external-content-addressed"
     )
