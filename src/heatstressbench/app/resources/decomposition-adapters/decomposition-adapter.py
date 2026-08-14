@@ -53,6 +53,10 @@ def _field(value: float, status: str) -> str:
     return repr(float(value)) if status == "ok" else ""
 
 
+def _component_field(value: float, *, available: bool = True) -> str:
+    return _field(value, _status(value)) if available else ""
+
+
 def _thermofeel(input_path: Path):
     import thermofeel
     from thermofeel.liljegren import (
@@ -217,9 +221,10 @@ def main() -> None:
                         statuses[2],
                         _field(wbgt_value, statuses[2]),
                         *(
-                            ""
-                            if index == 8 and statuses[1] != "ok"
-                            else repr(float(values[ordinal - 1]))
+                            _component_field(
+                                values[ordinal - 1],
+                                available=index != 8 or statuses[1] == "ok",
+                            )
                             for index, values in enumerate(precomponents)
                         ),
                     )
