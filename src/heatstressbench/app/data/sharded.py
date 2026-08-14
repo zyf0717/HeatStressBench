@@ -290,8 +290,6 @@ class SingleShardAdapter:
 _SINGLE_SHARD_SCHEMAS = {
     "hsb-wbgt-input-v1": ("generator-n", "generated"),
     "hsb-wbgt-dataset-v1": ("local-csv", "generated"),
-    "hsb-wbgt-realistic-input-v1": ("nasa-power", "nasa-power"),
-    "hsb-wbgt-decomposition-sweep-v1": ("decomposition-sweep", "decomposition"),
     "hsb-wbgt-decomposition-sweep-v2": ("decomposition-sweep", "decomposition"),
 }
 
@@ -301,8 +299,9 @@ def adapter_for_schema(schema_id: str) -> ShardedDatasetAdapter:
 
     from heatstressbench.app.data.era5.monthly import ADAPTER as era5_monthly
     from heatstressbench.app.data.era5.sharded import ADAPTER as era5
+    from heatstressbench.app.data.nasa_power.sharded import ADAPTER as nasa_power
 
-    adapters: tuple[ShardedDatasetAdapter, ...] = (era5, era5_monthly)
+    adapters: tuple[ShardedDatasetAdapter, ...] = (era5, era5_monthly, nasa_power)
     for adapter in adapters:
         if adapter.schema_id == schema_id:
             return adapter

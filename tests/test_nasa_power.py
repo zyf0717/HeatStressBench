@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import shutil
+import threading
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from heatstressbench.app import provenance
 from heatstressbench.app.data.generator_n.serialization import canonical_json_bytes, sha256_hex
 from heatstressbench.app.data.nasa_power import (
     PARAMETERS,
@@ -18,12 +21,23 @@ from heatstressbench.app.data.nasa_power import (
     requests,
     verify_nasa_power_bundle,
 )
+from heatstressbench.app.data.nasa_power import source as nasa_power_source
+from heatstressbench.app.data.nasa_power.sharded import ADAPTER
 from heatstressbench.app.data.nasa_power.source import (
     LOCATIONS,
     _normalized_radiation_partition,
     expected_rows,
 )
-from heatstressbench.errors import BundleError, VerificationError
+from heatstressbench.app.data.sharded import prepare_dataset
+from heatstressbench.app.parquet import verify_parquet_result
+from heatstressbench.app.run import engine as runs
+from heatstressbench.app.run import lifecycle, performance
+from heatstressbench.app.run.engine import execution as run_execution
+from heatstressbench.app.run.engine import recovery as run_recovery
+from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.errors import BundleError, RunError, VerificationError
+from heatstressbench.framework.execution import Measurement
+from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 TEST_START = date(2025, 3, 15)
 TEST_END = date(2025, 3, 28)
@@ -133,6 +147,7 @@ def test_requests_support_inclusive_cross_year_month_ranges() -> None:
     assert expected_rows(specifications) == 12 * (31 + 31) * 24
     with pytest.raises(BundleError, match="starts at 2001-01"):
         requests(date(2000, 12, 1), date(2001, 1, 31))
+    assert expected_rows(requests(date(2024, 2, 28), date(2024, 3, 1))) == 12 * 3 * 24
 
 
 @pytest.mark.parametrize(
@@ -208,6 +223,101 @@ def test_acquire_build_and_verify_promoted_bundle(tmp_path: Path) -> None:
         verify_nasa_power_bundle(bundle)
 
 
+def test_acquisition_resumes_verified_monthly_responses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(nasa_power_source.time, "sleep", lambda _: None)
+    completed = 0
+
+    def interrupted(url: str) -> _Response:
+        nonlocal completed
+        if completed == 2:
+            raise OSError("connection lost")
+        specification = SPECIFICATIONS[completed]
+        assert url == specification.url
+        completed += 1
+        return _Response(_payload(specification.start, specification.end))
+
+    acquisition = tmp_path / "acquisition"
+    with pytest.raises(BundleError, match="NASA POWER request failed"):
+        acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=interrupted)
+
+    partial = tmp_path / ".acquisition.partial"
+    assert not acquisition.exists()
+    assert len(list((partial / "raw").iterdir())) == 2
+    assert len(list((partial / ".checkpoint").iterdir())) == 2
+
+    resumed = iter(SPECIFICATIONS[2:])
+    resumed_urls: list[str] = []
+
+    def opener(url: str) -> _Response:
+        specification = next(resumed)
+        assert url == specification.url
+        resumed_urls.append(url)
+        return _Response(_payload(specification.start, specification.end))
+
+    acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=opener)
+
+    assert resumed_urls == [item.url for item in SPECIFICATIONS[2:]]
+    assert not partial.exists()
+    assert not (acquisition / ".checkpoint").exists()
+    assert len(list((acquisition / "raw").iterdir())) == EXPECTED_REQUESTS
+
+
+def test_acquisition_rejects_a_different_resume_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(nasa_power_source.time, "sleep", lambda _: None)
+
+    def interrupted(_: str) -> _Response:
+        raise OSError("connection lost")
+
+    acquisition = tmp_path / "acquisition"
+    with pytest.raises(BundleError, match="NASA POWER request failed"):
+        acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=interrupted)
+    with pytest.raises(BundleError, match="request plan differs"):
+        acquire_nasa_power(
+            acquisition,
+            start=date(2025, 4, 1),
+            end=date(2025, 4, 30),
+            opener=interrupted,
+        )
+
+
+def test_acquisition_recovers_completed_partial_promotion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    specifications = iter(SPECIFICATIONS)
+
+    def opener(url: str) -> _Response:
+        specification = next(specifications)
+        assert url == specification.url
+        return _Response(_payload(specification.start, specification.end))
+
+    acquisition = tmp_path / "acquisition"
+    partial = tmp_path / ".acquisition.partial"
+    original_replace = Path.replace
+    fail_promotion = True
+
+    def replace(path: Path, target: Path) -> Path:
+        if fail_promotion and path == partial and target == acquisition:
+            raise OSError("promotion interrupted")
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError, match="promotion interrupted"):
+        acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=opener)
+
+    fail_promotion = False
+
+    def unexpected_download(_: str) -> _Response:
+        raise AssertionError("completed responses must not be downloaded again")
+
+    acquire_nasa_power(acquisition, start=TEST_START, end=TEST_END, opener=unexpected_download)
+    assert acquisition.is_dir()
+    assert not partial.exists()
+
+
 def test_fill_value_is_explicitly_rejected_without_imputation(tmp_path: Path) -> None:
     specifications = iter(SPECIFICATIONS)
     first_call = True
@@ -229,6 +339,269 @@ def test_fill_value_is_explicitly_rejected_without_imputation(tmp_path: Path) ->
     assert summary.row_count == EXPECTED_ROWS - 1
     assert summary.rejected_row_count == 1
     assert "fill-value" in (bundle / "rejections.csv").read_text(encoding="ascii")
+
+
+def _annual_bundle(tmp_path: Path) -> Path:
+    start = date(2024, 12, 31)
+    end = date(2025, 1, 1)
+    specifications = iter(requests(start, end))
+
+    def opener(url: str) -> _Response:
+        specification = next(specifications)
+        assert url == specification.url
+        return _Response(_payload(specification.start, specification.end))
+
+    acquisition = tmp_path / "annual-acquisition"
+    acquire_nasa_power(acquisition, start=start, end=end, opener=opener)
+    bundle = tmp_path / "annual-bundle"
+    build_nasa_power_bundle(acquisition, None, bundle)
+    return bundle
+
+
+def _images() -> dict[str, dict[str, object]]:
+    return {
+        target: {
+            "reference": f"hsb/{target}:test",
+            "resolved_id": f"sha256:{ordinal:064x}",
+            "platform": {"architecture": "amd64", "os": "linux", "variant": None},
+        }
+        for ordinal, target in enumerate(TARGETS, 1)
+    }
+
+
+def _mount(command: list[str], destination: str) -> Path:
+    value = next(item for item in command if f",dst={destination}" in item)
+    return Path(value.split(",src=", 1)[1].split(",dst=", 1)[0])
+
+
+def _fake_process(calls: list[str], fail_once: set[str] | None = None):
+    lock = threading.Lock()
+    failures = fail_once if fail_once is not None else set()
+
+    def execute(command: list[str], timeout: int, name: str, **_: object) -> Measurement:
+        del timeout
+        target = next(
+            item
+            for item in sorted(TARGETS, key=len, reverse=True)
+            if name.startswith(f"hsb-run-{item}-")
+        )
+        with lock:
+            calls.append(target)
+            should_fail = target in failures
+            failures.discard(target)
+        if should_fail:
+            return Measurement(1, 1, False, 0)
+        output = _mount(command, "/output")
+        workload = _mount(command, "/input/workload.csv")
+        configuration = _mount(command, "/input/run-config.json")
+        output.mkdir(parents=True, exist_ok=True)
+        cycles = int(command[-2])
+        with workload.open(encoding="ascii", newline="") as stream:
+            row_ids = [row["row_id"] for row in csv.DictReader(stream)]
+        content = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
+        for cycle in range(1, cycles + 1):
+            content.extend(
+                f"{cycle},{row_id},{ordinal},ok,30.5\n" for ordinal, row_id in enumerate(row_ids, 1)
+            )
+        results = "".join(content).encode("ascii")
+        (output / "results.csv").write_bytes(results)
+        image_id = next(
+            item.removeprefix("HSB_IMAGE_ID=")
+            for item in command
+            if item.startswith("HSB_IMAGE_ID=")
+        )
+        (output / "result-manifest.json").write_bytes(
+            canonical_json(
+                {
+                    "cycles": cycles,
+                    "image_id": image_id,
+                    "result_rows": len(row_ids) * cycles,
+                    "results_sha256": hashlib.sha256(results).hexdigest(),
+                    "run_configuration_sha256": sha256_file(configuration),
+                    "target_id": target,
+                }
+            )
+        )
+        return Measurement(1, 0, False, 0)
+
+    return execute
+
+
+def test_bundle_declares_line_aligned_annual_partitions(tmp_path: Path) -> None:
+    bundle = _annual_bundle(tmp_path)
+    summary = verify_nasa_power_bundle(bundle)
+    manifest = json.loads((bundle / "manifest.json").read_bytes())
+
+    assert manifest["schema_id"] == "hsb-wbgt-nasa-power-hourly-sharded-v1"
+    assert [item["id"] for item in manifest["partitions"]] == ["2024", "2025"]
+    assert [item.candidate_rows for item in summary.partitions] == [288, 288]
+    workload = (bundle / "workload.csv").read_bytes()
+    for partition in summary.partitions:
+        start, end = partition.ranges["workload"]
+        selected = workload[start:end]
+        assert selected.endswith(b"\n")
+        assert selected.count(b"\n") == partition.row_count
+        assert all(
+            line.split(b",", 4)[3].startswith(str(partition.year).encode("ascii"))
+            for line in selected.splitlines()
+        )
+
+
+def test_bundle_and_adapter_support_exact_date_selection(tmp_path: Path) -> None:
+    complete = _annual_bundle(tmp_path)
+    dataset = ADAPTER.verify_selected_dataset(complete, date(2025, 1, 1), date(2025, 1, 1))
+    shards = ADAPTER.execution_shards(dataset, 1_000)
+
+    assert ADAPTER.result_format == "parquet"
+    assert ADAPTER.process_safe_materialization is True
+    assert [ADAPTER.shard_id(item) for item in shards] == ["nasa-power-2025"]
+    assert ADAPTER.shard_record(shards[0]) == {
+        "candidate_rows": 288,
+        "date_from": "2025-01-01",
+        "date_to": "2025-01-01",
+        "id": "nasa-power-2025",
+        "ordinal": 1,
+        "partition": "2025",
+    }
+    materialized = ADAPTER.materialize_target_shards(
+        dataset, shards[0], tmp_path / "materialized", ("heatstress",)
+    )
+    assert materialized.row_count == 288
+    assert materialized.rejected_rows == 0
+    assert materialized.targets["heatstress"].row_count == 288
+    with pytest.raises(BundleError, match="unavailable or incomplete"):
+        ADAPTER.verify_selected_dataset(complete, date(2023, 12, 31), date(2024, 1, 1))
+    with pytest.raises(RunError, match="exceeds the maximum row limit"):
+        ADAPTER.execution_shards(dataset, 287)
+
+    selected = tmp_path / "selected-bundle"
+    selected_summary = build_nasa_power_bundle(
+        complete,
+        complete / "source-notes.json",
+        selected,
+        start=date(2025, 1, 1),
+        end=date(2025, 1, 1),
+    )
+    assert [(item.year, item.candidate_rows) for item in selected_summary.partitions] == [
+        (2025, 288)
+    ]
+    assert verify_nasa_power_bundle(selected) == selected_summary
+
+
+def test_two_year_run_writes_annual_parquet_and_performance_combines_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = _annual_bundle(tmp_path)
+    identity = {
+        "git_commit": "a" * 40,
+        "source": "environment",
+        "source_state": "clean",
+        "version": "1.0.0.dev0",
+    }
+    monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(identity))
+    monkeypatch.setattr(
+        run_recovery,
+        "inspect_image",
+        lambda reference: {
+            "platform": {"architecture": "amd64", "os": "linux", "variant": None},
+            "reference": reference,
+            "resolved_id": reference,
+        },
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls))
+    prepared = prepare_dataset(bundle)
+    output = tmp_path / "run"
+
+    result = runs.start(
+        prepared,
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        pairwise=True,
+    )
+
+    assert result["execution"]["result_format"] == "parquet"
+    assert [item["partition"] for item in result["execution"]["shard_order"]] == [
+        "2024",
+        "2025",
+    ]
+    assert calls == list(TARGETS) * 2
+    for year in (2024, 2025):
+        for target in TARGETS:
+            destination = output / "results" / str(year) / "0001" / target
+            assert verify_parquet_result(destination)["result_rows"] == 288
+    assert runs.verify(output, workers=2)["status"] == "succeeded"
+    finalized = lifecycle.finalize(output, pairwise=True)
+    assert finalized["state"]["analysis"]["status"] == "succeeded"
+    assert (output / "analysis" / "pairwise" / "pairwise-summary.csv").is_file()
+
+    performance_output = tmp_path / "performance"
+    performance_manifest = performance.prepare(
+        prepared,
+        performance_output,
+        _images(),
+        target_order=TARGETS,
+        rounds=1,
+        warmup_rounds=0,
+        cycles=1,
+        cpu=None,
+        timeout=5,
+        maximum_rows_per_shard=1_055_544,
+        input_bytes=None,
+        dataset_availability="bundled",
+    )
+    assert performance_manifest["execution"]["result_format"] == "csv"
+    assert [item["partition"] for item in performance_manifest["execution"]["shard_order"]] == [
+        "2024",
+        "2025",
+    ]
+    assert {item["rows"] for item in performance_manifest["execution"]["workloads"].values()} == {
+        576
+    }
+
+
+def test_two_year_resume_reexecutes_only_failed_target_year(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = _annual_bundle(tmp_path)
+    identity = {
+        "git_commit": "a" * 40,
+        "source": "environment",
+        "source_state": "clean",
+        "version": "1.0.0.dev0",
+    }
+    monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(identity))
+    monkeypatch.setattr(
+        run_recovery,
+        "inspect_image",
+        lambda reference: {
+            "platform": {"architecture": "amd64", "os": "linux", "variant": None},
+            "reference": reference,
+            "resolved_id": reference,
+        },
+    )
+    calls: list[str] = []
+    failures = {"heatstress-jl"}
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls, failures))
+    output = tmp_path / "run"
+
+    with pytest.raises(RunError, match="failed execution units"):
+        runs.start(
+            prepare_dataset(bundle),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+        )
+    state = read_object(output / "state.json")
+    failed = [key for key, value in state["units"].items() if value["status"] == "failed"]
+    assert len(failed) == 1
+
+    calls.clear()
+    assert runs.resume(output)["status"] == "succeeded"
+    assert calls == ["heatstress-jl"]
 
 
 @pytest.fixture(scope="module")

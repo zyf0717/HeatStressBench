@@ -17,7 +17,6 @@ PYARROW_VERSION = "25.0.0"
 ROW_GROUP_SIZE = 100_000
 CSV_BLOCK_SIZE = 8 * 1024 * 1024
 CONVERTER_ID = "hsb-result-csv-to-parquet-v2"
-SUPPORTED_CONVERTER_IDS = frozenset({"hsb-result-csv-to-parquet-v1", CONVERTER_ID})
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RESULT_SCHEMA = (

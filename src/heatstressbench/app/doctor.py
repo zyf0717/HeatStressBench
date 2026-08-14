@@ -26,6 +26,7 @@ _EXTRAS = {
     "parquet": ("pyarrow",),
 }
 _ERA5_PROVIDERS = {"era5"}
+_PARQUET_PROVIDERS = {"nasa-power"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +264,14 @@ def diagnose(
             _docker(preset is not None if require_docker is None else require_docker),
         )
     )
-    checks.extend(_extras("era5" if selected_provider in _ERA5_PROVIDERS else None))
+    required_extra = (
+        "era5"
+        if selected_provider in _ERA5_PROVIDERS
+        else "parquet"
+        if selected_provider in _PARQUET_PROVIDERS
+        else None
+    )
+    checks.extend(_extras(required_extra))
     counts = {
         status: sum(check.status == status for check in checks)
         for status in (

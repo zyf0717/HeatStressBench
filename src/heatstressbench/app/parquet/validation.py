@@ -6,10 +6,10 @@ from collections import Counter
 from pathlib import Path
 
 from heatstressbench.app.parquet import (
+    CONVERTER_ID,
     IMAGE_ID,
     ROW_GROUP_SIZE,
     SHA256,
-    SUPPORTED_CONVERTER_IDS,
     _arrow,
     _arrow_csv,
     _diagnostic_schema,
@@ -140,7 +140,7 @@ def verify_parquet_result(
         or not isinstance(manifest.get("target_id"), str)
         or not manifest.get("target_id")
         or manifest.get("format_version") != 2
-        or manifest.get("converter_id") not in SUPPORTED_CONVERTER_IDS
+        or manifest.get("converter_id") != CONVERTER_ID
         or not isinstance(manifest.get("pyarrow_version"), str)
         or not isinstance(manifest.get("row_group_size"), int)
         or not isinstance(manifest.get("compression"), dict)

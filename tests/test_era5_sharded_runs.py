@@ -723,7 +723,8 @@ def test_vectorized_parquet_conversion_spans_batches_cycles_and_row_groups(
     manifest = read_object(manifest_path)
     manifest["converter_id"] = "hsb-result-csv-to-parquet-v1"
     manifest_path.write_bytes(canonical_json(manifest))
-    assert verify_parquet_result(destination, workload=workload, cycles=2)["result_rows"] == 6
+    with pytest.raises(RunError, match="identity differs"):
+        verify_parquet_result(destination, workload=workload, cycles=2)
 
 
 @pytest.mark.parametrize(

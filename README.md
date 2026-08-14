@@ -121,17 +121,24 @@ uv run hsb data acquire nasa-power .hsb/acquired/nasa-power/2024-12_to_2025-01 \
 
 Only canonical `YYYY-MM` values are accepted. ERA5 begins at `1940-01`; NASA
 POWER hourly UTC data begins at `2001-01`. The providers decide upper-range
-availability. An existing ERA5 acquisition or built bundle can be reused without
+availability. Interrupted NASA POWER acquisitions retain verified monthly responses in
+an adjacent `.OUTPUT.partial` directory; rerun the identical command to resume. An
+existing NASA POWER or ERA5 acquisition or built bundle can be reused without
 credentials. Point the preset at its directory (or at a file inside it) and
 optionally select an inclusive daily execution window:
 
 ```yaml
 dataset:
-  preset: era5-global
-  path: .hsb/acquired/era5-global/2025-01_to_2025-01
+  preset: nasa-power
+  path: .hsb/acquired/nasa-power/2001-01_to_2025-12
   date_from: 2025-01-01
-  date_to: 2025-01-07
+  date_to: 2025-12-31
 ```
+
+NASA POWER comparison runs require `uv sync --extra parquet` and write one
+Parquet result per target per year below
+`results/YYYY/0001/TARGET/results.parquet`. Performance mode retains one
+combined CSV workload per target.
 
 Automatic global acquisitions are retained under
 `.hsb/acquired/era5-global/FROM_to_TO` by default.

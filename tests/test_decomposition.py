@@ -20,6 +20,7 @@ from heatstressbench.app.data.decomposition import (
 )
 from heatstressbench.app.data.sharded import adapter_for_manifest
 from heatstressbench.errors import BundleError
+from heatstressbench.framework.records import canonical_json
 
 
 def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
@@ -45,21 +46,17 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     }
 
 
-def test_decomposition_v1_known_answer_remains_verifiable(tmp_path: Path) -> None:
-    root = tmp_path / "bundle-v1"
-    summary = generate_decomposition_bundle(root, version=1)
+def test_decomposition_v1_contract_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "bundle"
+    generate_decomposition_bundle(root)
+    manifest_path = root / MANIFEST_FILENAME
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["schema_id"] = "hsb-wbgt-decomposition-sweep-v1"
+    manifest["recipe"] = "decomposition-sweep-v1"
+    manifest_path.write_bytes(canonical_json(manifest))
 
-    assert (summary.row_count, summary.case_count, summary.omitted_cases) == (
-        22_215,
-        22_219,
-        1_156,
-    )
-    assert (
-        summary.manifest_sha256
-        == "29400603a953ebf1fb85427fd431303d65d5bbb0a93e5b7bb5676bfb8d247bf5"
-    )
-    assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v1"
-    assert verify_decomposition_bundle(root) == summary
+    with pytest.raises(BundleError, match="identity is unsupported"):
+        verify_decomposition_bundle(root)
 
 
 def test_decomposition_design_covers_levels_and_valid_source_rows(tmp_path: Path) -> None:

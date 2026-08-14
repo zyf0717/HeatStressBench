@@ -5,8 +5,6 @@ from __future__ import annotations
 import calendar
 import json
 import math
-import shutil
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -18,11 +16,10 @@ from pathlib import Path
 from typing import BinaryIO, Protocol
 
 from heatstressbench.errors import BundleError
-from heatstressbench.framework.records import canonical_json_bytes, sha256_hex
-from heatstressbench.framework.records import write_exclusive as _write_exclusive
+from heatstressbench.framework.records import atomic_write, canonical_json_bytes, sha256_hex
 
 SNAPSHOT_ID = "hsb-wbgt-nasa-power-hourly-v2"
-SCHEMA_ID = "hsb-wbgt-realistic-input-v1"
+SCHEMA_ID = "hsb-wbgt-nasa-power-hourly-sharded-v1"
 API_ENDPOINT = "https://power.larc.nasa.gov/api/temporal/hourly/point"
 PARAMETERS = (
     "T2M",
@@ -67,6 +64,7 @@ ROW_DIGEST_FILENAME = "row-digests.csv"
 REJECTIONS_FILENAME = "rejections.csv"
 MANIFEST_FILENAME = "manifest.json"
 SOURCE_NOTES_FILENAME = "source-notes.json"
+CHECKPOINT_DIRECTORY = ".checkpoint"
 HEADER = (
     "row_id",
     "location_id",
@@ -128,6 +126,17 @@ class PowerRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class PowerPartition:
+    year: int
+    start: date
+    end: date
+    candidate_rows: int
+    row_count: int
+    rejected_row_count: int
+    ranges: dict[str, tuple[int, int]]
+
+
+@dataclass(frozen=True, slots=True)
 class PowerBundleSummary:
     output: Path
     snapshot_id: str
@@ -135,6 +144,7 @@ class PowerBundleSummary:
     rejected_row_count: int
     workload_sha256: str
     manifest_sha256: str
+    partitions: tuple[PowerPartition, ...]
 
 
 def requests(start: date, end: date) -> tuple[PowerRequest, ...]:
@@ -274,6 +284,133 @@ def _open_url(url: str) -> _HTTPResponse:
     return urllib.request.urlopen(request, timeout=60)
 
 
+def _artifact(specification: PowerRequest, content: bytes) -> dict[str, object]:
+    return {
+        "bytes": len(content),
+        "path": f"{RAW_DIRECTORY}/{specification.filename}",
+        "sha256": sha256_hex(content),
+    }
+
+
+def _prepare_partial(
+    output: Path, specifications: tuple[PowerRequest, ...], request_bytes: bytes
+) -> tuple[Path, Path, Path]:
+    partial = output.with_name(f".{output.name}.partial")
+    if partial.is_symlink() or (partial.exists() and not partial.is_dir()):
+        raise BundleError(f"NASA POWER partial acquisition is invalid: {partial}")
+    partial.mkdir(exist_ok=True)
+    raw = partial / RAW_DIRECTORY
+    checkpoints = partial / CHECKPOINT_DIRECTORY
+    raw.mkdir(exist_ok=True)
+    checkpoints.mkdir(exist_ok=True)
+
+    requests_path = partial / REQUESTS_FILENAME
+    if requests_path.exists():
+        if requests_path.is_symlink() or requests_path.read_bytes() != request_bytes:
+            raise BundleError(f"NASA POWER partial acquisition request plan differs: {partial}")
+    else:
+        unexpected = set(partial.iterdir()) - {raw, checkpoints}
+        if unexpected or any(raw.iterdir()) or any(checkpoints.iterdir()):
+            raise BundleError(f"NASA POWER partial acquisition is incomplete: {partial}")
+        atomic_write(requests_path, request_bytes)
+
+    expected = {item.filename for item in specifications}
+    for directory in (raw, checkpoints):
+        for path in directory.iterdir():
+            if path.name.startswith(".") and path.name.endswith(".tmp") and path.is_file():
+                path.unlink()
+            elif path.name not in expected or path.is_symlink() or not path.is_file():
+                raise BundleError(f"NASA POWER partial acquisition has unexpected path: {path}")
+    allowed = {REQUESTS_FILENAME, RAW_DIRECTORY, CHECKPOINT_DIRECTORY, ACQUISITION_FILENAME}
+    unexpected = [path for path in partial.iterdir() if path.name not in allowed]
+    if unexpected:
+        raise BundleError(f"NASA POWER partial acquisition has unexpected path: {unexpected[0]}")
+    return partial, raw, checkpoints
+
+
+def _download(specification: PowerRequest, opener: object) -> bytes:
+    for attempt, delay in enumerate((0, 1, 2, 4), start=1):
+        if delay:
+            time.sleep(delay)
+        try:
+            with opener(specification.url) as response:  # type: ignore[operator]
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in {429, 500, 503} or attempt == 4:
+                raise BundleError(
+                    f"NASA POWER request failed: {specification.location_id}/"
+                    f"{specification.window_id}: HTTP {error.code}"
+                ) from error
+        except (OSError, TimeoutError) as error:
+            if attempt == 4:
+                raise BundleError(
+                    f"NASA POWER request failed: {specification.location_id}/"
+                    f"{specification.window_id}"
+                ) from error
+    raise AssertionError("NASA POWER retry loop exhausted")
+
+
+def _acquire_artifact(
+    specification: PowerRequest, raw: Path, checkpoints: Path, opener: object
+) -> dict[str, object]:
+    path = raw / specification.filename
+    checkpoint = checkpoints / specification.filename
+    if path.exists() and checkpoint.exists():
+        content = path.read_bytes()
+        artifact = _artifact(specification, content)
+        if checkpoint.read_bytes() == canonical_json_bytes(artifact):
+            return artifact
+        path.unlink()
+        checkpoint.unlink()
+    elif path.exists():
+        path.unlink()
+    elif checkpoint.exists():
+        checkpoint.unlink()
+
+    content = _download(specification, opener)
+    artifact = _artifact(specification, content)
+    atomic_write(path, content)
+    atomic_write(checkpoint, canonical_json_bytes(artifact))
+    return artifact
+
+
+def _remove_checkpoints(checkpoints: Path, specifications: tuple[PowerRequest, ...]) -> None:
+    for specification in specifications:
+        (checkpoints / specification.filename).unlink(missing_ok=True)
+    checkpoints.rmdir()
+
+
+def _partial_is_complete(
+    partial: Path,
+    raw: Path,
+    specifications: tuple[PowerRequest, ...],
+    request_bytes: bytes,
+) -> bool:
+    path = partial / ACQUISITION_FILENAME
+    if not path.exists():
+        return False
+    if path.is_symlink() or not path.is_file():
+        raise BundleError(f"NASA POWER partial acquisition manifest is invalid: {path}")
+    record = _canonical_json_record(path)
+    accessed_at = record.get("accessed_at_utc")
+    artifacts = []
+    for specification in specifications:
+        response = raw / specification.filename
+        if response.is_symlink() or not response.is_file():
+            raise BundleError(f"NASA POWER partial acquisition response is missing: {response}")
+        artifacts.append(_artifact(specification, response.read_bytes()))
+    expected = {
+        "accessed_at_utc": accessed_at,
+        "artifacts": artifacts,
+        "format_version": 1,
+        "request_count": len(specifications),
+        "requests_sha256": sha256_hex(request_bytes),
+    }
+    if not _is_whole_second_utc(accessed_at) or record != expected:
+        raise BundleError(f"NASA POWER partial acquisition manifest differs: {path}")
+    return True
+
+
 def acquire_nasa_power(
     output: Path,
     *,
@@ -282,65 +419,35 @@ def acquire_nasa_power(
     accessed_at: datetime | None = None,
     opener: object = _open_url,
 ) -> Path:
-    """Acquire the frozen requests into one exclusive transient directory."""
+    """Acquire frozen requests, resuming an identical partial acquisition."""
 
     output = output.expanduser()
     if output.exists() or output.is_symlink():
         raise BundleError(f"output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent))
-    raw = temporary / RAW_DIRECTORY
-    raw.mkdir()
     specifications = _requests(start, end)
-    artifacts: list[dict[str, object]] = []
-    try:
-        for specification in specifications:
-            content: bytes | None = None
-            for attempt, delay in enumerate((0, 1, 2, 4), start=1):
-                if delay:
-                    time.sleep(delay)
-                try:
-                    with opener(specification.url) as response:  # type: ignore[operator]
-                        content = response.read()
-                    break
-                except urllib.error.HTTPError as error:
-                    if error.code not in {429, 500, 503} or attempt == 4:
-                        raise BundleError(
-                            f"NASA POWER request failed: {specification.location_id}/"
-                            f"{specification.window_id}: HTTP {error.code}"
-                        ) from error
-                except (OSError, TimeoutError) as error:
-                    if attempt == 4:
-                        raise BundleError(
-                            f"NASA POWER request failed: {specification.location_id}/"
-                            f"{specification.window_id}"
-                        ) from error
-            assert content is not None
-            path = raw / specification.filename
-            _write_exclusive(path, content)
-            artifacts.append(
-                {
-                    "bytes": len(content),
-                    "path": f"{RAW_DIRECTORY}/{specification.filename}",
-                    "sha256": sha256_hex(content),
-                }
-            )
-        request_bytes = canonical_json_bytes(request_record(specifications))
-        acquisition = canonical_json_bytes(
-            {
-                "accessed_at_utc": _utc_text(accessed_at),
-                "artifacts": artifacts,
-                "format_version": 1,
-                "request_count": len(specifications),
-                "requests_sha256": sha256_hex(request_bytes),
-            }
-        )
-        _write_exclusive(temporary / REQUESTS_FILENAME, request_bytes)
-        _write_exclusive(temporary / ACQUISITION_FILENAME, acquisition)
-        temporary.replace(output)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
+    request_bytes = canonical_json_bytes(request_record(specifications))
+    partial, raw, checkpoints = _prepare_partial(output, specifications, request_bytes)
+    if _partial_is_complete(partial, raw, specifications, request_bytes):
+        _remove_checkpoints(checkpoints, specifications)
+        partial.replace(output)
+        return output
+    artifacts = [
+        _acquire_artifact(specification, raw, checkpoints, opener)
+        for specification in specifications
+    ]
+    acquisition = canonical_json_bytes(
+        {
+            "accessed_at_utc": _utc_text(accessed_at),
+            "artifacts": artifacts,
+            "format_version": 1,
+            "request_count": len(specifications),
+            "requests_sha256": sha256_hex(request_bytes),
+        }
+    )
+    atomic_write(partial / ACQUISITION_FILENAME, acquisition)
+    _remove_checkpoints(checkpoints, specifications)
+    partial.replace(output)
     return output
 
 
@@ -381,7 +488,11 @@ def _normalized_radiation_partition(
 
 
 def _load_response(
-    path: Path, specification: PowerRequest
+    path: Path,
+    specification: PowerRequest,
+    *,
+    selected_start: date | None = None,
+    selected_end: date | None = None,
 ) -> tuple[dict[str, object], list[bytes], list[bytes]]:
     content = path.read_bytes()
     try:
@@ -421,7 +532,7 @@ def _load_response(
         or len(sources) != len(EXPECTED_SOURCE_LINEAGE)
         or sorted(sources) != sorted(EXPECTED_SOURCE_LINEAGE)
     ):
-        raise BundleError(f"NASA POWER source lineage differs: {path}")
+        raise BundleError(f"NASA POWER source lineage metadata differs: {path}")
     if set(series) != set(PARAMETERS) or set(parameters) != set(PARAMETERS):
         raise BundleError(f"NASA POWER parameter set differs: {path}")
     for parameter, (units, longname) in EXPECTED_PARAMETER_METADATA.items():
@@ -449,6 +560,11 @@ def _load_response(
     longitude = Decimal(specification.longitude)
     latitude = Decimal(specification.latitude)
     for key in sorted(expected_times):
+        row_date = datetime.strptime(key[:8], "%Y%m%d").date()
+        if selected_start is not None and selected_end is not None and not (
+            selected_start <= row_date <= selected_end
+        ):
+            continue
         values = {
             parameter: _decimal(series[parameter][key], field=f"{parameter}/{key}")
             for parameter in PARAMETERS

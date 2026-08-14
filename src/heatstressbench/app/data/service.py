@@ -70,6 +70,21 @@ def _nasa(output: Path, inputs: BuildInputs) -> object:
     return build_nasa_power_bundle(_source(inputs, "NASA POWER"), inputs.source_notes, output)
 
 
+def _prepare_nasa(
+    output: Path, inputs: BuildInputs, start: date | None, end: date | None
+) -> object:
+    from heatstressbench.app.data.nasa_power.sharded import dataset_from_summary
+
+    summary = build_nasa_power_bundle(
+        _source(inputs, "NASA POWER"),
+        inputs.source_notes,
+        output,
+        start=start,
+        end=end,
+    )
+    return dataset_from_summary(summary)
+
+
 def _era5(output: Path, inputs: BuildInputs) -> object:
     from heatstressbench.app.data.era5.monthly import build_monthly_era5_bundle
 
@@ -119,6 +134,7 @@ PROVIDERS: Mapping[str, DataProvider] = {
         _nasa,
         lambda bundle, _preset, _source=None: verify_nasa_power_bundle(bundle),
         _acquire_nasa,
+        _prepare_nasa,
     ),
 }
 _REGISTRY = Registry("data provider", PROVIDERS)
