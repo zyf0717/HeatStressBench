@@ -100,7 +100,8 @@ digest = bytes2hex(sha256(read(results_path)))
 manifest_path = joinpath(output_dir, "result-manifest.json")
 open(manifest_path, "w") do stream
     print(stream,
-        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v2\",",
+        "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
+        "-wbgt-liljegren-clearness-v2\",",
         "\"cycles\":", cycles, ",",
         "\"format_version\":1,",
         "\"image_id\":\"", image_id, "\",",
@@ -109,7 +110,6 @@ open(manifest_path, "w") do stream
         "\"results_sha256\":\"", digest, "\",",
         "\"run_configuration_sha256\":\"", config_digest, "\",",
         "\"runtime\":\"Julia ", VERSION, "\",",
-        "\"target_commit\":\"2544a6d620b5283a912f008bd951f1952a54a4c5\",",
         "\"target_id\":\"heatstress-jl\",",
         "\"target_version\":\"", TARGET_VERSION, "\"}\n",
     )

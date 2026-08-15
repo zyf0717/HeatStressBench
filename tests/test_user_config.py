@@ -12,6 +12,7 @@ from heatstressbench.app.cli import main
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.datasets.canonical import FIELDS
 from heatstressbench.app.diagnostics import DiagnosticError
+from heatstressbench.app.targets.versions import default_version
 
 
 def _write_config(path: Path, content: str | None = None) -> Path:
@@ -181,7 +182,9 @@ def test_unknown_target_and_wrong_version_are_actionable(tmp_path: Path) -> None
     )
     assert diagnostic.hint == "Did you mean `heatstress`?"
 
-    untested = template_yaml().replace("version: 0.3.2", "version: 9.9.9")
+    untested = template_yaml().replace(
+        f"version: {default_version('heatstress-jl')}", "version: 9.9.9"
+    )
     resolved = resolve_config(
         load_yaml(_write_config(tmp_path / "untested.yaml", untested)),
         check_environment=False,

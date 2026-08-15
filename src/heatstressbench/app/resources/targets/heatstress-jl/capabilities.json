@@ -85,6 +85,5 @@
   },
   "mapping_revision": "heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v1",
   "operation_id": "liljegren-outdoor-wbgt-v1",
-  "target_commit": "2544a6d620b5283a912f008bd951f1952a54a4c5",
   "target_id": "heatstress-jl"
 }
