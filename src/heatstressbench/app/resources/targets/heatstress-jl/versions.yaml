@@ -1,6 +1,36 @@
 schema_version: 2
-default: 0.3.2
+default: 0.5.0
 versions:
+  0.5.0:
+    revision:
+      version: 0.5.0
+    adapter_profile: heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v1
+    tested:
+      - {dataset: generator-n, mode: comparison}
+      - {dataset: generator-n, mode: performance}
+      - {dataset: decomposition-sweep, mode: comparison}
+      - {dataset: decomposition-sweep, mode: performance}
+      - {dataset: csv, mode: comparison}
+      - {dataset: csv, mode: performance}
+      - {dataset: nasa-power, mode: comparison}
+      - {dataset: nasa-power, mode: performance}
+      - {dataset: era5-global, mode: comparison}
+      - {dataset: era5-global, mode: performance}
+  0.4.0:
+    revision:
+      version: 0.4.0
+    adapter_profile: heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1
+    tested:
+      - {dataset: generator-n, mode: comparison}
+      - {dataset: generator-n, mode: performance}
+      - {dataset: decomposition-sweep, mode: comparison}
+      - {dataset: decomposition-sweep, mode: performance}
+      - {dataset: csv, mode: comparison}
+      - {dataset: csv, mode: performance}
+      - {dataset: nasa-power, mode: comparison}
+      - {dataset: nasa-power, mode: performance}
+      - {dataset: era5-global, mode: comparison}
+      - {dataset: era5-global, mode: performance}
   0.3.2:
     revision:
       version: 0.3.2

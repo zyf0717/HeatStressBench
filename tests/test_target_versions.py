@@ -36,6 +36,23 @@ def test_meteor_catalogues_two_exact_cran_sources() -> None:
         assert resolved.adapter_profile == "meteor-wbgt-v1"
 
 
+def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
+    assert default_version("heatstress-jl") == "0.5.0"
+    assert listed_versions("heatstress-jl") == ("0.5.0", "0.4.0", "0.3.2")
+    resolved = resolve_version("heatstress-jl", "0.5.0")
+    assert resolved.support == "tested"
+    assert resolved.recipe["revision"] == {"version": "0.5.0"}
+    assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v1"
+
+    intermediate = resolve_version("heatstress-jl", "0.4.0")
+    assert intermediate.support == "tested"
+    assert intermediate.recipe["revision"] == {"version": "0.4.0"}
+    assert (
+        intermediate.adapter_profile
+        == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1"
+    )
+
+
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
     resolved = resolve_version("meteor", "0.4-6", provider="csv", mode="comparison", preset=None)
     assert resolved.support == "untested-version"

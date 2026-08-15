@@ -140,7 +140,8 @@ diagnostics_manifest = diagnostics_enabled ? string(
 open(joinpath(output_dir, "result-manifest.json"), "w") do stream
     print(
         stream,
-        "{\"adapter_revision\":\"heatstress-jl-v0.3.2-era5-global-wind-height-v2\",",
+        "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
+        "-era5-global-wind-height-v2\",",
         "\"cycles\":", cycles, ",",
         diagnostics_manifest,
         "\"format_version\":1,",
@@ -149,7 +150,6 @@ open(joinpath(output_dir, "result-manifest.json"), "w") do stream
         "\"result_rows\":", length(row_ids) * cycles, ",",
         "\"results_sha256\":\"", digest, "\",",
         "\"run_configuration_sha256\":\"", config_digest, "\",",
-        "\"target_commit\":\"2544a6d620b5283a912f008bd951f1952a54a4c5\",",
         "\"target_id\":\"heatstress-jl\",",
         "\"target_version\":\"", TARGET_VERSION, "\",",
         "\"wind_height_policy\":\"rural-liljegren-stability-power-law-10m-to-2m-v1\"}\n",
