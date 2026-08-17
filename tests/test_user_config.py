@@ -105,6 +105,7 @@ def test_generated_output_root_is_config_relative(tmp_path: Path) -> None:
 
 def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypatch) -> None:
     path = _write_config(tmp_path / "run.yaml")
+    monkeypatch.setattr("heatstressbench.app.config.resolve.os.cpu_count", lambda: 7)
     monkeypatch.setattr(
         "heatstressbench.app.config.resolve._validate_environment", lambda *args: None
     )
