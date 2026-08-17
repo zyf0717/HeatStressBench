@@ -7,6 +7,7 @@ from heatstressbench.app.catalog import ids
 from heatstressbench.app.targets.versions import (
     default_version,
     listed_versions,
+    portable_source_identity,
     resolve_version,
 )
 from heatstressbench.errors import TargetError
@@ -21,6 +22,7 @@ def test_every_target_has_a_valid_version_catalogue() -> None:
         assert resolved.entry_sha256 is not None
         assert resolved.adapter_profile
         assert resolved.catalogue_path.is_file()
+        assert resolved.source == portable_source_identity(resolved.recipe)
 
 
 def test_meteor_catalogues_two_exact_cran_sources() -> None:
@@ -41,12 +43,18 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
     assert listed_versions("heatstress-jl") == ("0.5.0", "0.4.0", "0.3.2")
     resolved = resolve_version("heatstress-jl", "0.5.0")
     assert resolved.support == "tested"
-    assert resolved.recipe["revision"] == {"version": "0.5.0"}
+    assert resolved.recipe["revision"] == {
+        "git_tree_sha1": "236117208d7d393ab4aff4a2b3bf6a6f553d0ecc",
+        "version": "0.5.0",
+    }
     assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v1"
 
     intermediate = resolve_version("heatstress-jl", "0.4.0")
     assert intermediate.support == "tested"
-    assert intermediate.recipe["revision"] == {"version": "0.4.0"}
+    assert intermediate.recipe["revision"] == {
+        "git_tree_sha1": "d8673dbaf86b8034bbc24481137551149415ee60",
+        "version": "0.4.0",
+    }
     assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1"
 
 
@@ -126,6 +134,20 @@ def test_invalid_package_version_is_not_resolvable(version: str) -> None:
 def test_source_revision_target_does_not_accept_unlisted_selector() -> None:
     with pytest.raises(TargetError, match="not resolvable"):
         resolve_version("heatstress", "f00baa7")
+
+
+def test_portable_source_identity_rejects_malformed_digest() -> None:
+    with pytest.raises(TargetError, match="portable source identity"):
+        portable_source_identity(
+            {
+                "acquisition": {
+                    "mode": "pypi-exact-version",
+                    "source_sha256": "0" * 63,
+                    "source_url": "https://files.pythonhosted.org/target.tar.gz",
+                },
+                "revision": {"version": "1.0.0"},
+            }
+        )
 
 
 def test_catalogues_are_safe_plain_yaml() -> None:

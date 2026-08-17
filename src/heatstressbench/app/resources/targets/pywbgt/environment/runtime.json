@@ -3,8 +3,9 @@
   "informational": true,
   "runtime_compatibility": "CPython 3.10-3.12",
   "tested": {
-    "base_image": "python:3.12.13-slim",
+    "base_image": "python:3.12.14-slim",
     "metpy": "1.6.3",
-    "python": "3.12.13"
+    "python": "3.12.14",
+    "runtime_library": "libgomp1"
   }
 }

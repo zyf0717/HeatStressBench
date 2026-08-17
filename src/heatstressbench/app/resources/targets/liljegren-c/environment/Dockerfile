@@ -1,5 +1,5 @@
-ARG BUILDER_IMAGE=gcc:latest
-ARG RUNTIME_IMAGE=debian:stable-slim
+ARG BUILDER_IMAGE=gcc:16.2.0
+ARG RUNTIME_IMAGE=debian:13.6-slim
 
 FROM ${BUILDER_IMAGE} AS build
 
@@ -8,24 +8,24 @@ COPY adapter.c /build/adapter.c
 COPY adapter-realistic.c /build/adapter-realistic.c
 COPY decomposition-adapter.c /build/decomposition-adapter.c
 
-RUN gcc -x c -std=gnu89 -O2 -march=x86-64 -mtune=generic \
+RUN gcc -x c -std=gnu89 -O2 \
         -fno-fast-math -ffp-contract=off -fno-strict-aliasing \
         -Wno-implicit-int -Wno-implicit-function-declaration \
         -Dmain=wbgt_original_demo_main \
         -c /build/wbgt.c.original -o /build/wbgt-target.o \
-    && gcc -std=c11 -O2 -march=x86-64 -mtune=generic \
+    && gcc -std=c11 -O2 \
         -fno-fast-math -ffp-contract=off \
         -Wall -Wextra -Werror \
         -c /build/adapter.c -o /build/adapter.o \
     && gcc /build/adapter.o /build/wbgt-target.o -lm \
         -o /build/liljegren-c-adapter \
-    && gcc -std=c11 -O2 -march=x86-64 -mtune=generic \
+    && gcc -std=c11 -O2 \
         -fno-fast-math -ffp-contract=off \
         -Wall -Wextra -Werror \
         -c /build/adapter-realistic.c -o /build/adapter-realistic.o \
     && gcc /build/adapter-realistic.o /build/wbgt-target.o -lm \
         -o /build/liljegren-c-realistic \
-    && gcc -std=c11 -O2 -march=x86-64 -mtune=generic \
+    && gcc -std=c11 -O2 \
         -fno-fast-math -ffp-contract=off \
         -Wall -Wextra -Werror \
         -c /build/decomposition-adapter.c -o /build/decomposition-adapter.o \

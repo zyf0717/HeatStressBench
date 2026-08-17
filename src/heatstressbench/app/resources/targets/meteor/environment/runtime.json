@@ -3,7 +3,8 @@
   "informational": true,
   "runtime_compatibility": "R with Rcpp",
   "tested": {
-    "base_image": "rocker/r-ver:latest",
+    "base_image": "rocker/r-ver:4.6.1",
+    "r": "4.6.1",
     "target_package": "meteor",
     "target_versions": ["0.4-4", "0.4-5"]
   }

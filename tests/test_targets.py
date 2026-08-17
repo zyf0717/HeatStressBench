@@ -33,6 +33,7 @@ def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path
     content = b"#!/bin/sh\ncanonical bytes\n"
     commit = "a" * 40
     blob = "b" * 40
+    tree = "c" * 40
     recipe = {
         "acquisition": {"mode": "git-fetch-exact-commit-verify-single-blob"},
         "revision": {
@@ -40,6 +41,7 @@ def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path
             "file_sha256": sha256(content).hexdigest(),
             "git_blob": blob,
             "path": "src/source.c",
+            "source_tree": tree,
         },
     }
     commands: list[list[str]] = []
@@ -48,6 +50,8 @@ def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path
         commands.append(command)
         if command[-3:-1] == ["cat-file", "blob"]:
             return subprocess.CompletedProcess(command, 0, content, b"")
+        if command[-1].endswith("^{tree}"):
+            return subprocess.CompletedProcess(command, 0, f"{tree}\n", "")
         return subprocess.CompletedProcess(command, 0, f"{blob}\n", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
@@ -56,6 +60,7 @@ def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path
     assert commands == [
         ["git", "-C", str(tmp_path), "rev-parse", f"{commit}:src/source.c"],
         ["git", "-C", str(tmp_path), "cat-file", "blob", blob],
+        ["git", "-C", str(tmp_path), "rev-parse", f"{commit}^{{tree}}"],
     ]
 
 
@@ -131,6 +136,8 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     recipe = targets.check("pywbgt")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
     assert f"TARGET_VERSION={recipe['revision']['version']}" in build
+    assert f"TARGET_SOURCE_SHA256={recipe['acquisition']['source_sha256']}" in build
+    assert f"TARGET_SOURCE_URL={recipe['acquisition']['source_url']}" in build
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_SHA256=" in argument for argument in build)
     assert not any("PYTHON_IMAGE=" in argument for argument in build)
@@ -149,11 +156,31 @@ def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    for target in ("heatstress", "heatstress-r", "heatstress-jl"):
+    for target in ("heatstress-r", "heatstress-jl"):
         targets.prepare(target, source=None, image=f"hsb/{target}:test", build_args=[])
 
     builds = [command for command in commands if command[:2] == ["docker", "build"]]
-    assert len(builds) == 3
+    assert len(builds) == 2
+
+
+def test_heatstress_requires_a_verified_source_tree() -> None:
+    with pytest.raises(TargetError, match="requires --source"):
+        targets.prepare("heatstress", source=None, image="hsb/heatstress:test", build_args=[])
+
+
+def test_user_build_arguments_cannot_override_target_identity(monkeypatch) -> None:
+    monkeypatch.setattr(
+        targets.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "", ""),
+    )
+    with pytest.raises(TargetError, match="must not override target identity"):
+        targets.prepare(
+            "pywbgt",
+            source=None,
+            image="hsb/pywbgt:test",
+            build_args=["TARGET_SOURCE_SHA256=" + "0" * 64],
+        )
 
 
 def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
@@ -190,9 +217,13 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
-        assert set(targets.check(target)["recipe"]["revision"]) == {"commit"}
-    for target in ("heatstress-r", "heatstress-jl", "meteor", "pywbgt", "thermofeel"):
+        assert set(targets.check(target)["recipe"]["revision"]) == {"commit", "source_tree"}
+    for target in ("heatstress-r", "meteor", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
+    assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
+        "git_tree_sha1",
+        "version",
+    }
 
 
 def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
@@ -225,6 +256,26 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-dispatch.sh" in dockerfile
         assert "adapter-realistic" in dockerfile
         assert "adapter-era5" in dockerfile
+
+
+def test_target_images_use_semantic_multi_architecture_bases() -> None:
+    targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
+    expected = {
+        "heatstress": "rocker/r-ver:4.6.1",
+        "heatstress-r": "rocker/r-ver:4.6.1",
+        "heatstress-jl": "julia:1.12.6",
+        "liljegren-c": "gcc:16.2.0",
+        "meteor": "rocker/r-ver:4.6.1",
+        "pywbgt": "python:3.12.14-slim",
+        "thermofeel": "python:3.12.14-slim",
+    }
+    for target, base in expected.items():
+        dockerfile = (targets_root / target / "environment" / "Dockerfile").read_text(
+            encoding="utf-8"
+        )
+        assert base in dockerfile
+        assert ":latest" not in dockerfile
+        assert "-march=x86-64" not in dockerfile
 
 
 def test_heatstress_jl_image_title_is_version_agnostic() -> None:

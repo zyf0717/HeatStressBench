@@ -21,6 +21,7 @@ from heatstressbench.app.datasets.csv import build_csv_bundle
 from heatstressbench.app.registry import manifest_provider
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
+from heatstressbench.app.targets.versions import pypi_source_identity
 from heatstressbench.errors import ExecutionError, RunError, TargetError
 from heatstressbench.framework.execution import inspect_image
 from heatstressbench.framework.records import canonical_json, read_object, sha256_bytes
@@ -286,10 +287,10 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
     assert isinstance(recipe, dict)
     acquisition = recipe.get("acquisition")
     revision = recipe.get("revision")
-    if (
-        not isinstance(acquisition, dict)
-        or acquisition.get("mode") != "git-fetch-exact-commit-verify-single-blob"
-    ):
+    if not isinstance(acquisition, dict) or acquisition.get("mode") not in {
+        "git-fetch-exact-commit-verify-single-blob",
+        "r-github-exact-commit",
+    }:
         return None
     if not isinstance(revision, dict):
         raise TargetError(f"target source identity is incomplete: {target}")
@@ -302,6 +303,7 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
     commands = (
         ["git", "-C", str(source), "init", "--quiet"],
         ["git", "-C", str(source), "fetch", "--quiet", "--depth=1", url, commit],
+        ["git", "-C", str(source), "checkout", "--quiet", "--detach", commit],
     )
     try:
         for command in commands:
@@ -338,6 +340,14 @@ def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[st
                 target.requested_version,
                 acquisition.get("repositories"),
             )
+        elif (
+            target.version_support == "untested-version"
+            and isinstance(acquisition, dict)
+            and acquisition.get("mode") == "pypi-exact-version"
+        ):
+            artifact = pypi_source_identity(
+                str(acquisition.get("package")), target.requested_version
+            )
         adapter_build_sha256 = sha256_bytes(canonical_json(checked["files"]))
         identity = sha256_bytes(
             canonical_json(
@@ -357,19 +367,13 @@ def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[st
                 version=target.requested_version,
                 source=target_source(target.id, target.requested_version, workspace),
                 image=reference,
-                build_args=(
-                    [
-                        f"TARGET_SOURCE_SHA256={artifact['sha256']}",
-                        *(
-                            [f"TARGET_SOURCE_URL={artifact['url']}"]
-                            if isinstance(artifact.get("url"), str)
-                            else []
-                        ),
-                    ]
+                build_args=[],
+                source_artifact=(
+                    artifact
                     if artifact is not None
                     and isinstance(acquisition, dict)
                     and "source_sha256" not in acquisition
-                    else []
+                    else None
                 ),
             )
             image = inspect_image(reference)

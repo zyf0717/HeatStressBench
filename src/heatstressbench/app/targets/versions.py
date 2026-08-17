@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,6 +30,8 @@ JULIA_VERSION = re.compile(
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z"
 )
 CRAN_VERSION = re.compile(r"[0-9]+(?:[.-][0-9]+)+\Z")
+SHA1 = re.compile(r"[0-9a-f]{40}\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +46,102 @@ class TargetVersion:
     entry_sha256: str | None
     adapter_profile: str
     tested: tuple[dict[str, str], ...]
+    source: dict[str, str] | None
+
+
+def portable_source_identity(recipe: dict[str, Any]) -> dict[str, str]:
+    """Return the platform-neutral source identity for one catalogued target."""
+
+    acquisition = recipe.get("acquisition")
+    revision = recipe.get("revision")
+    if not isinstance(acquisition, dict) or not isinstance(revision, dict):
+        raise TargetError("target portable source identity is invalid")
+    mode = acquisition.get("mode")
+
+    def required(mapping: dict[str, Any], field: str, pattern: re.Pattern[str]) -> str:
+        value = mapping.get(field)
+        if not isinstance(value, str) or pattern.fullmatch(value) is None:
+            raise TargetError("target portable source identity is invalid")
+        return value
+
+    if mode == "r-github-exact-commit":
+        return {
+            "commit": required(revision, "commit", SHA1),
+            "kind": "git-tree",
+            "tree_sha1": required(revision, "source_tree", SHA1),
+        }
+    if mode == "julia-general-exact-version":
+        return {
+            "git_tree_sha1": required(revision, "git_tree_sha1", SHA1),
+            "kind": "julia-git-tree",
+        }
+    if mode in {"pypi-exact-version", "r-cran-exact-version-verify-source"}:
+        result = {
+            "kind": "source-distribution",
+            "sha256": required(acquisition, "source_sha256", SHA256),
+        }
+        source_url = acquisition.get("source_url")
+        if mode == "pypi-exact-version" and (
+            not isinstance(source_url, str)
+            or not source_url.startswith("https://")
+            or any(character in source_url for character in ("'", '"', "\n", "\r"))
+        ):
+            raise TargetError("target portable source identity is invalid")
+        if isinstance(source_url, str):
+            result["url"] = source_url
+        return result
+    if mode == "git-fetch-exact-commit-verify-single-blob":
+        path = revision.get("path")
+        if not isinstance(path, str) or not path:
+            raise TargetError("target portable source identity is invalid")
+        return {
+            "commit": required(revision, "commit", SHA1),
+            "git_blob": required(revision, "git_blob", SHA1),
+            "kind": "source-file",
+            "path": path,
+            "sha256": required(revision, "file_sha256", SHA256),
+            "tree_sha1": required(revision, "source_tree", SHA1),
+        }
+    raise TargetError("target portable source identity is invalid")
+
+
+def pypi_source_identity(package: str, version: str) -> dict[str, str]:
+    """Resolve one exact PyPI sdist and its registry-published SHA-256."""
+
+    url = (
+        "https://pypi.org/pypi/"
+        f"{urllib.parse.quote(package, safe='')}/{urllib.parse.quote(version, safe='')}/json"
+    )
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            value = json.load(response)
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        raise TargetError(
+            f"target version is unavailable from PyPI: {package} {version}"
+        ) from error
+    urls = value.get("urls") if isinstance(value, dict) else None
+    candidates = (
+        [item for item in urls if isinstance(item, dict) and item.get("packagetype") == "sdist"]
+        if isinstance(urls, list)
+        else []
+    )
+    if len(candidates) != 1:
+        raise TargetError(f"target version has no unique PyPI sdist: {package} {version}")
+    candidate = candidates[0]
+    digests = candidate.get("digests")
+    source_url = candidate.get("url")
+    filename = candidate.get("filename")
+    digest = digests.get("sha256") if isinstance(digests, dict) else None
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or not isinstance(source_url, str)
+        or not source_url.startswith("https://files.pythonhosted.org/")
+        or not isinstance(digest, str)
+        or SHA256.fullmatch(digest) is None
+    ):
+        raise TargetError(f"target PyPI source identity is invalid: {package} {version}")
+    return {"filename": filename, "sha256": digest, "url": source_url}
 
 
 def _catalogue(target: str) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
@@ -179,6 +281,7 @@ def resolve_version(
     resolved = revision.get("version") or revision.get("commit") or revision.get("file_sha256")
     if not isinstance(resolved, str) or not resolved:
         raise TargetError(f"target version identity is invalid: {target}/{selector}")
+    source = portable_source_identity(recipe) if entry is not None else None
     return TargetVersion(
         target,
         selector,
@@ -190,4 +293,5 @@ def resolve_version(
         entry_digest,
         adapter_profile,
         tested,
+        source,
     )
