@@ -1,0 +1,78 @@
+name: Release candidate target qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --dev
+      - name: Run fixture and recovery coverage
+        run: uv run pytest
+      - name: Confirm native Docker platform
+        shell: bash
+        run: |
+          docker info
+          test "$(docker info --format '{{.Architecture}}')" = x86_64
+      - name: Generate release-candidate configurations
+        shell: bash
+        run: |
+          uv run hsb init .hsb/configs/release-comparison.yaml
+          uv run python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          source = Path('.hsb/configs/release-comparison.yaml')
+          comparison = yaml.safe_load(source.read_text(encoding='utf-8'))
+          comparison['run']['output_root'] = '../qualification/comparison'
+          source.write_text(yaml.safe_dump(comparison, sort_keys=False), encoding='utf-8')
+
+          performance = yaml.safe_load(source.read_text(encoding='utf-8'))
+          performance['run']['mode'] = 'performance'
+          performance['run']['output_root'] = '../qualification/performance'
+          performance['run'].pop('cycles')
+          performance['analysis']['pairwise'] = False
+          performance['performance'] = {
+              'rounds': 2,
+              'warmup_rounds': 1,
+              'cycles': 1,
+              'cpu': None,
+          }
+          Path('.hsb/configs/release-performance.yaml').write_text(
+              yaml.safe_dump(performance, sort_keys=False), encoding='utf-8'
+          )
+
+          decomposition = yaml.safe_load(source.read_text(encoding='utf-8'))
+          decomposition['dataset']['preset'] = 'decomposition-sweep'
+          decomposition['run']['output_root'] = '../qualification/decomposition'
+          Path('.hsb/configs/release-decomposition.yaml').write_text(
+              yaml.safe_dump(decomposition, sort_keys=False), encoding='utf-8'
+          )
+          PY
+      - name: Validate and run all seven targets
+        shell: bash
+        run: |
+          for config in .hsb/configs/release-*.yaml; do
+            uv run hsb doctor "$config"
+            uv run hsb run "$config"
+          done
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: linux-amd64-qualification
+          path: .hsb/qualification/
+          if-no-files-found: warn
+          retention-days: 30

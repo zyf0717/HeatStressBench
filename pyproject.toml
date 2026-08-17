@@ -4,13 +4,26 @@ build-backend = "hatchling.build"
 
 [project]
 name = "heatstressbench"
-version = "1.0.0.dev0"
-description = "Exploratory heat-stress implementation comparison"
+dynamic = ["version"]
+description = "Reproducible comparison of outdoor wet-bulb globe temperature implementations"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.15"
 license = "Apache-2.0 AND GPL-3.0-only"
 license-files = ["LICENSES/*"]
 authors = [{ name = "HeatStressBench contributors" }]
+maintainers = [{ name = "Yifei Zheng" }]
+keywords = ["heat stress", "WBGT", "benchmark", "reproducibility"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
 dependencies = [
   "earthkit-meteo==1.0.0",
   "numpy>=2,<3",
@@ -38,6 +51,11 @@ analysis = [
 hsb = "heatstressbench.app.cli:main"
 hsb-era5-download = "heatstressbench.app.data.era5.global_source:main"
 
+[project.urls]
+Documentation = "https://github.com/zyf0717/HeatStressBench/tree/main/docs"
+Issues = "https://github.com/zyf0717/HeatStressBench/issues"
+Repository = "https://github.com/zyf0717/HeatStressBench"
+
 [dependency-groups]
 dev = [
   "pytest>=8.3,<10",
@@ -45,10 +63,24 @@ dev = [
 ]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/heatstressbench", "LICENSES", "README.md", "THIRD_PARTY.md"]
+include = [
+  "src/heatstressbench",
+  "LICENSES",
+  "CHANGELOG.md",
+  "CITATION.cff",
+  "DEVELOPMENT.md",
+  "README.md",
+  "RELEASING.md",
+  "SECURITY.md",
+  "THIRD_PARTY.md",
+  "docs",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/heatstressbench"]
+
+[tool.hatch.version]
+path = "src/heatstressbench/__init__.py"
 
 [tool.pytest.ini_options]
 addopts = ["--strict-config", "--strict-markers", "-ra"]

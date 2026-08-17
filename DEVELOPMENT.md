@@ -1,6 +1,6 @@
 # Development
 
-HeatStressBench supports CPython 3.11 or newer and recommends Python 3.12 for
+HeatStressBench supports CPython 3.11 through 3.14 and recommends Python 3.12 for
 development. The project uses uv for locked environments and Hatchling for
 distributions.
 
@@ -11,6 +11,32 @@ uv run ruff format --check .
 uv run pytest
 uv build
 ```
+
+## Target source and image policy
+
+`versions.yaml` is the only authoritative target catalogue. An exact version or
+commit is the support selector. Every listed entry also records a portable source
+identity: a registry source-distribution SHA-256, a Git tree, or the existing
+single-file Git/blob identity. Builds verify that identity before installing the
+target. PyPI targets build from the verified sdist rather than a wheel.
+
+Do not add platform wheel hashes, binary hashes, or container-manifest digests to
+the catalogue. Target Dockerfiles use explicit semantic multi-architecture base
+tags; each run records the actual image ID, architecture, and variant it executed.
+This keeps source identity portable while retaining platform-specific execution
+evidence.
+
+When updating a target:
+
+1. Resolve the exact source artifact from its canonical registry or repository.
+2. Record its portable hash/tree identity and adapter profile in `versions.yaml`.
+3. Verify the source inside the image build before installation.
+4. Run catalogue/provenance tests and all seven-target Generator-N and
+   decomposition qualification on each claimed architecture.
+5. Generate `hsb targets --json` for release evidence; never maintain a second
+   target lockfile manually.
+
+See [RELEASING.md](RELEASING.md) for release-candidate and go-live gates.
 
 ## Git workflow
 

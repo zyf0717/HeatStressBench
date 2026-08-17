@@ -8,15 +8,42 @@ and optional pairwise analysis from one strict YAML file.
 It does not certify implementations, define a normative WBGT equation, or imply
 that agreement establishes correctness.
 
-## Quick start
+## Installation
 
-Python 3.11 or newer and a running Docker daemon are required for execution.
+HeatStressBench supports CPython 3.11 through 3.14. Target execution also requires
+a running Docker daemon using Linux containers. Install the default comparison
+and analysis capabilities with either:
 
 ```sh
-uv sync --locked --extra analysis
-uv run hsb init run.yaml
-uv run hsb validate run.yaml
-uv run hsb run run.yaml
+uv tool install "heatstressbench[analysis]"
+# or: pipx install "heatstressbench[analysis]"
+```
+
+NASA POWER comparison output additionally requires the `parquet` extra; ERA5
+requires the `era5` extra. For development from a checkout, use:
+
+```sh
+uv sync --locked --all-extras --dev
+```
+
+Supported v1 hosts and native target-container platforms are:
+
+| Host | Target container | Qualification |
+|---|---|---|
+| Linux x86-64 | `linux/amd64` | Automated |
+| Windows x86-64 with Docker Desktop | `linux/amd64` | Host CI and manual Docker smoke |
+| macOS Apple Silicon | `linux/arm64/v8` | Host CI and manual native Docker smoke |
+
+Numerical identity is required for deterministic reruns on the same platform,
+not between CPU architectures.
+
+## Quick start
+
+```sh
+hsb --version
+hsb init run.yaml
+hsb validate run.yaml
+hsb run run.yaml
 ```
 
 `hsb init` produces a concise comparison configuration using a small generated
@@ -50,6 +77,11 @@ The editable YAML records intent. `run-manifest.json` is the immutable resolved
 execution authority. `state.json` is the only mutable checkpoint record.
 `bundle-manifest.json` is the immutable terminal artifact inventory. The exact
 input YAML bytes are retained as `input.yaml`.
+
+The stable v1 public surface is the documented `hsb` CLI, schema-3.x YAML, and
+documented run/result artifacts. Modules below `heatstressbench.app` and
+`heatstressbench.framework` are internal and may change without compatibility
+guarantees.
 
 Resume is manifest-authoritative and idempotent. It skips shards whose result
 verification is already checkpointed, retries only incomplete target units, and

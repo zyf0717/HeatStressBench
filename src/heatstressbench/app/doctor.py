@@ -42,13 +42,16 @@ class Check:
 
 
 def _runtime() -> Check:
-    supported = sys.version_info >= (3, 11)
+    supported = platform.python_implementation() == "CPython" and (3, 11) <= sys.version_info < (
+        3,
+        15,
+    )
     return Check(
         "runtime",
         "ok" if supported else "error",
         f"Python {platform.python_version()} on {platform.system()} {platform.machine()}",
         {"heatstressbench": __version__, "python_implementation": platform.python_implementation()},
-        None if supported else "Install Python 3.11 or newer.",
+        None if supported else "Install CPython 3.11 through 3.14.",
     )
 
 

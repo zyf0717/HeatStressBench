@@ -81,9 +81,9 @@ Terminal bundles make separate reproduction claims for each dependency class:
 - `dataset` is `bundled`, `external-content-addressed`, or
   `external-source-required`;
 - `runtime_images` is `external-content-addressed`: exact Docker image IDs are
-  recorded, but image layers are not included;
+  recorded with architecture and variant, but image layers are not included;
 - `upstream_sources` is `external-identified`: exact package, revision, and
-  available digest identities are recorded, but upstream source bytes are not
+  portable source digest/tree identities are recorded, but upstream source bytes are not
   included.
 
 There is deliberately no overall `self-contained` classification. A bundled

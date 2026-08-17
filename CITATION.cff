@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use HeatStressBench, cite the software release and the target implementations you evaluate."
+title: HeatStressBench
+type: software
+authors:
+  - family-names: Zheng
+    given-names: Yifei
+repository-code: "https://github.com/zyf0717/HeatStressBench"
+url: "https://github.com/zyf0717/HeatStressBench"
+version: 1.0.0.dev0
+license:
+  - Apache-2.0
+  - GPL-3.0-only
+keywords:
+  - wet-bulb globe temperature
+  - heat stress
+  - reproducibility
