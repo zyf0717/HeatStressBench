@@ -65,7 +65,10 @@ def test_decomposition_analysis_is_intrinsic_when_pairwise_is_disabled(
     analyses = lifecycle.run_analyses(tmp_path, run, pairwise=False, overwrite=False)
 
     assert set(analyses) == {"decomposition"}
-    assert Path(analyses["decomposition"]["output"]) == tmp_path.resolve() / "analysis" / "decomposition"
+    assert (
+        Path(analyses["decomposition"]["output"])
+        == tmp_path.resolve() / "analysis" / "decomposition"
+    )
 
 
 def _write_result(

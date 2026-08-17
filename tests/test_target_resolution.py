@@ -79,15 +79,11 @@ def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
         "heatstress-jl-wbgt-liljegren-clearness-v2"
     )
     assert (
-        resolve_target_configuration("heatstress-jl", "nasa-power").value[
-            "mapping_revision"
-        ]
+        resolve_target_configuration("heatstress-jl", "nasa-power").value["mapping_revision"]
         == "heatstress-jl-nasa-power-wind-height-v2"
     )
     assert (
-        resolve_target_configuration("heatstress-jl", "era5").value[
-            "mapping_revision"
-        ]
+        resolve_target_configuration("heatstress-jl", "era5").value["mapping_revision"]
         == "heatstress-jl-era5-global-wind-height-v3"
     )
 

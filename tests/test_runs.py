@@ -1155,9 +1155,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         assert unit["result"]["components_sha256"] == manifest["components_sha256"]
 
 
-def test_decomposition_resume_reruns_only_tampered_component(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     calls: list[str] = []

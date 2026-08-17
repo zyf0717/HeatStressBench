@@ -135,7 +135,10 @@ def _component_identity(
             if result_value is not None:
                 raise RunError(f"run component WBGT value differs: {target}")
             continue
-        if result_value is None or abs(component_wbgt - float(result_value)) > _COMPONENT_TOLERANCE_C:
+        if (
+            result_value is None
+            or abs(component_wbgt - float(result_value)) > _COMPONENT_TOLERANCE_C
+        ):
             raise RunError(f"run component WBGT value differs: {target}")
         globe = values["globe"]
         wet = values["natural_wet_bulb"]
@@ -170,7 +173,8 @@ def _csv_identity(
             "results.csv",
         }
         <= filenames
-        or not filenames <= {
+        or not filenames
+        <= {
             "components.csv",
             "diagnostics.csv",
             "result-manifest.json",
@@ -206,6 +210,7 @@ def _csv_identity(
         or manifest.get("image_id") not in {None, image_id}
     ):
         raise RunError(f"run result identity differs: {target}")
+
     def digest(path: Path) -> str:
         started = perf_counter_ns()
         value = sha256_file(path)
@@ -356,9 +361,7 @@ def _csv_finalize(
 ) -> dict[str, object]:
     started = perf_counter_ns()
     hashing_before = (
-        operational_timings_ns.get("hashing_ns", 0)
-        if operational_timings_ns is not None
-        else 0
+        operational_timings_ns.get("hashing_ns", 0) if operational_timings_ns is not None else 0
     )
     result = _csv_identity(
         adapter_output,
@@ -372,9 +375,7 @@ def _csv_finalize(
     )
     if operational_timings_ns is not None:
         hashing_duration = operational_timings_ns.get("hashing_ns", 0) - hashing_before
-        operational_timings_ns["csv_validation_ns"] = (
-            perf_counter_ns() - started - hashing_duration
-        )
+        operational_timings_ns["csv_validation_ns"] = perf_counter_ns() - started - hashing_duration
     result.update(
         {
             "configuration_sha256": configuration_sha256,

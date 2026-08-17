@@ -53,9 +53,7 @@ def wind_speed_2m_liljegren(
         groups.setdefault(instant.replace(tzinfo=None), []).append(index)
     for instant, ordinals in groups.items():
         selected = np.asarray(ordinals, dtype=np.intp)
-        cosines[selected] = cos_solar_zenith_angle(
-            instant, latitude[selected], longitude[selected]
-        )
+        cosines[selected] = cos_solar_zenith_angle(instant, latitude[selected], longitude[selected])
     result = np.asarray(
         thermofeel.calculate_wind_speed_2m_liljegren(wind, cosines, radiation),
         dtype=np.float64,

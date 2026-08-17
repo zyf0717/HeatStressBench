@@ -47,10 +47,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
     intermediate = resolve_version("heatstress-jl", "0.4.0")
     assert intermediate.support == "tested"
     assert intermediate.recipe["revision"] == {"version": "0.4.0"}
-    assert (
-        intermediate.adapter_profile
-        == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1"
-    )
+    assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1"
 
 
 def test_unlisted_package_version_is_optimistically_resolved() -> None:

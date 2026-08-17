@@ -34,9 +34,7 @@ def test_shared_conversion_calls_public_thermofeel_liljegren_api() -> None:
     cosine = cos_solar_zenith_angle(instant, latitude, longitude)
 
     expected = thermofeel.calculate_wind_speed_2m_liljegren(wind, cosine, radiation)
-    actual = wind_speed_2m_liljegren(
-        wind, radiation, latitude, longitude, [instant, instant]
-    )
+    actual = wind_speed_2m_liljegren(wind, radiation, latitude, longitude, [instant, instant])
 
     np.testing.assert_array_equal(actual, expected)
     assert actual[0] == 0.13
@@ -45,8 +43,7 @@ def test_shared_conversion_calls_public_thermofeel_liljegren_api() -> None:
 def test_generated_projection_converts_only_when_two_metres_is_selected(tmp_path: Path) -> None:
     source = tmp_path / "source.csv"
     source.write_text(
-        ",".join(BASE_HEADER)
-        + "\nrow-1,30,20,2,500,2024-03-20T12:00:00Z,0,0,1000,0.6\n",
+        ",".join(BASE_HEADER) + "\nrow-1,30,20,2,500,2024-03-20T12:00:00Z,0,0,1000,0.6\n",
         encoding="ascii",
     )
     project_canonical_workload(
@@ -56,9 +53,7 @@ def test_generated_projection_converts_only_when_two_metres_is_selected(tmp_path
         "heatstress",
         wind_height_m=2,
     )
-    project_canonical_workload(
-        source, tmp_path / "ten.csv", tmp_path / "ten-map.csv", "thermofeel"
-    )
+    project_canonical_workload(source, tmp_path / "ten.csv", tmp_path / "ten-map.csv", "thermofeel")
 
     with (tmp_path / "two.csv").open(encoding="ascii", newline="") as stream:
         two = next(csv.DictReader(stream))
@@ -145,9 +140,7 @@ def test_yaml_and_target_configuration_bind_effective_wind_height(tmp_path: Path
         "transformation": "nasa-power-native-ws2m-v1",
     }
     generated = resolve_target_configuration("meteor", "generated", wind_height_m=2)
-    assert generated.value["wind_input"]["transformation"] == (
-        "thermofeel-liljegren-urban-v1"
-    )
+    assert generated.value["wind_input"]["transformation"] == ("thermofeel-liljegren-urban-v1")
     with pytest.raises(TargetError, match="wind height is unavailable"):
         resolve_target_configuration("thermofeel", "generated", wind_height_m=2)
 
