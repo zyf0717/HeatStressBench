@@ -16,6 +16,13 @@ def test_packaged_resources_are_ready() -> None:
     assert doctor._resources().status == "ok"
 
 
+def test_runtime_rejects_versions_outside_the_supported_range(monkeypatch) -> None:
+    monkeypatch.setattr(doctor.sys, "version_info", (3, 15, 0))
+    result = doctor._runtime()
+    assert result.status == "error"
+    assert result.remediation == "Install CPython 3.11 through 3.14."
+
+
 def test_global_diagnosis_is_read_only_and_advisory(tmp_path: Path, monkeypatch) -> None:
     work_root = tmp_path / "missing" / "work"
     monkeypatch.setattr(doctor, "_docker", lambda required: doctor.Check("docker", "warning", "x"))

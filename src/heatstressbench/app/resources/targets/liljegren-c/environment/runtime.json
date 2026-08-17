@@ -3,8 +3,8 @@
   "informational": true,
   "runtime_compatibility": "GNU89 C ABI",
   "tested": {
-    "builder_image": "gcc:13-bookworm",
-    "compiler": "GCC 13",
-    "runtime_image": "debian:bookworm-slim"
+    "builder_image": "gcc:16.2.0",
+    "compiler": "GCC 16.2.0",
+    "runtime_image": "debian:13.6-slim"
   }
 }

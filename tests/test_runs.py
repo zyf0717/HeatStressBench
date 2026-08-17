@@ -669,6 +669,9 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
         "runtime_images": "external-content-addressed",
         "upstream_sources": "external-identified",
     }
+    assert {
+        target: record["version"]["source"] for target, record in manifest["targets"].items()
+    } == {target: resolve_version(target).source for target in TARGETS}
     assert state["phase"] == "succeeded"
     assert state["analysis"]["status"] == "skipped"
     assert not (root / "state").exists()
@@ -871,10 +874,8 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
             "version": "0.4-6",
             "source": None,
             "image": images["meteor"]["reference"],
-            "build_args": [
-                "TARGET_SOURCE_SHA256=" + "c" * 64,
-                "TARGET_SOURCE_URL=https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
-            ],
+            "build_args": [],
+            "source_artifact": artifact,
         }
     ]
     assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
@@ -1155,9 +1156,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         assert unit["result"]["components_sha256"] == manifest["components_sha256"]
 
 
-def test_decomposition_resume_reruns_only_tampered_component(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     calls: list[str] = []

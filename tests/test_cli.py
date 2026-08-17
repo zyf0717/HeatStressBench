@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench import __version__
 from heatstressbench.app.cli import main, parser
 from heatstressbench.framework.execution import Measurement
 
@@ -24,6 +26,24 @@ def test_cli_does_not_eagerly_import_global_era5() -> None:
 
 def _payload(capsys) -> dict[str, object]:
     return json.loads(capsys.readouterr().out)
+
+
+def test_root_version_matches_installed_package(capsys) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        parser().parse_args(["--version"])
+    assert capsys.readouterr().out.strip() == f"hsb {__version__}"
+    assert importlib.metadata.version("heatstressbench") == __version__
+
+
+def test_target_bom_output_is_deterministic_and_source_resolved(capsys) -> None:
+    assert main(["targets", "--json"]) == 0
+    first = capsys.readouterr().out
+    assert main(["targets", "--json"]) == 0
+    assert capsys.readouterr().out == first
+    targets = json.loads(first)["targets"]
+    assert len(targets) == 7
+    assert all(target["catalogue_sha256"] for target in targets)
+    assert all(version["source"] for target in targets for version in target["versions"])
 
 
 def test_data_operations_return_artifact_local_results(tmp_path: Path, capsys) -> None:

@@ -1,17 +1,17 @@
-ARG BASE_IMAGE=rocker/r-ver:latest
+ARG BASE_IMAGE=rocker/r-ver:4.6.1
 FROM ${BASE_IMAGE}
 
 ARG TARGET_COMMIT
-ARG TARGET_REPOSITORY
 LABEL org.opencontainers.image.title="HeatStressBench HeatStress target"
 LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 
 COPY adapter.R adapter-realistic.R adapter-era5.R decomposition-adapter.R adapter-dispatch.sh /opt/
+COPY target-source/ /build/target-source/
 
 RUN Rscript -e \
-    'install.packages(c("assertthat", "remotes"), repos=getOption("repos"))' \
-    && Rscript -e \
-    "remotes::install_github('${TARGET_REPOSITORY}@${TARGET_COMMIT}', dependencies=NA, upgrade='never')" \
+    'install.packages(c("assertthat", "magrittr"), repos=getOption("repos"), dependencies=NA)' \
+    && R CMD INSTALL /build/target-source \
+    && rm -rf /build/target-source \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod 0555 /opt/adapter-dispatch.sh /opt/decomposition-adapter.R \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \

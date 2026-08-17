@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from heatstressbench.app.catalog import load
-from heatstressbench.app.targets.versions import resolve_version
+from heatstressbench.app.targets.versions import pypi_source_identity, resolve_version
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import (
     canonical_json,
@@ -26,6 +26,17 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 UPSTREAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?\Z")
 TARGET_LABEL = "org.heatstressbench.target"
 IMAGE_KIND_LABEL = "org.heatstressbench.image-kind"
+_IDENTITY_BUILD_ARGS = {
+    "SOURCE_BLOB",
+    "TARGET_COMMIT",
+    "TARGET_GIT_TREE_SHA1",
+    "TARGET_PACKAGE",
+    "TARGET_REPOSITORIES",
+    "TARGET_REPOSITORY",
+    "TARGET_SOURCE_SHA256",
+    "TARGET_SOURCE_URL",
+    "TARGET_VERSION",
+}
 _DECOMPOSITION_ADAPTER_SUFFIX = {
     "heatstress": "R",
     "heatstress-r": "R",
@@ -193,6 +204,7 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
             "requested": resolved.requested,
             "resolved": resolved.resolved,
             "support": resolved.support,
+            "source": resolved.source,
             "tested": resolved.tested,
         },
         "warnings": warnings,
@@ -238,6 +250,14 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> tuple[str,
             raise TargetError("target source Git blob differs")
         if extracted.returncode or sha256(extracted.stdout).hexdigest() != expected_sha256:
             raise TargetError("target source file digest differs")
+        tree = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", f"{commit}^{{tree}}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if tree.returncode or tree.stdout.strip() != revision.get("source_tree"):
+            raise TargetError("target source Git tree differs")
         return Path(relative).name, extracted.stdout
     result = subprocess.run(
         ["git", "-C", str(source), "rev-parse", "HEAD"],
@@ -247,6 +267,14 @@ def _verify_source(recipe: dict[str, object], source: Path | None) -> tuple[str,
     )
     if result.returncode != 0 or result.stdout.strip() != revision.get("commit"):
         raise TargetError("target source commit differs")
+    tree = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "HEAD^{tree}"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if tree.returncode != 0 or tree.stdout.strip() != revision.get("source_tree"):
+        raise TargetError("target source Git tree differs")
     return None
 
 
@@ -257,10 +285,41 @@ def prepare(
     source: Path | None,
     image: str,
     build_args: list[str],
+    source_artifact: dict[str, str] | None = None,
 ) -> dict[str, object]:
     checked = check(target_id, version)
     recipe = checked["recipe"]
     assert isinstance(recipe, dict)
+    acquisition = recipe.get("acquisition")
+    revision = recipe.get("revision")
+    dynamic_build_args: list[str] = []
+    if source_artifact is not None:
+        artifact_sha256 = source_artifact.get("sha256")
+        artifact_url = source_artifact.get("url")
+        if (
+            not isinstance(artifact_sha256, str)
+            or SHA256.fullmatch(artifact_sha256) is None
+            or not isinstance(artifact_url, str)
+            or not artifact_url.startswith("https://")
+        ):
+            raise TargetError("resolved target source artifact is invalid")
+        dynamic_build_args = [
+            f"TARGET_SOURCE_SHA256={artifact_sha256}",
+            f"TARGET_SOURCE_URL={artifact_url}",
+        ]
+    elif (
+        isinstance(acquisition, dict)
+        and acquisition.get("mode") == "pypi-exact-version"
+        and not isinstance(acquisition.get("source_sha256"), str)
+        and isinstance(revision, dict)
+    ):
+        source_identity = pypi_source_identity(
+            str(acquisition.get("package")), str(revision.get("version"))
+        )
+        dynamic_build_args = [
+            f"TARGET_SOURCE_SHA256={source_identity['sha256']}",
+            f"TARGET_SOURCE_URL={source_identity['url']}",
+        ]
     recipe_id = str(checked["target"])
     _, recipe_path, _ = load("targets", target_id)
     root = recipe_path.parent
@@ -272,7 +331,7 @@ def prepare(
         verified_blob = _verify_source(recipe, source)
     elif source is not None:
         raise TargetError(f"target does not accept --source: {target_id}")
-    resolved_build_args = list(build_args)
+    resolved_build_args = [*build_args, *dynamic_build_args]
     warnings = list(checked.get("warnings", []))
     context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
     try:
@@ -322,6 +381,7 @@ def prepare(
         assert isinstance(revision, dict)
         for name, value in (
             ("TARGET_COMMIT", revision.get("commit")),
+            ("TARGET_GIT_TREE_SHA1", revision.get("git_tree_sha1")),
             ("SOURCE_BLOB", revision.get("git_blob")),
             ("TARGET_VERSION", revision.get("version")),
             ("TARGET_PACKAGE", recipe["acquisition"].get("package")),  # type: ignore[union-attr]
@@ -338,6 +398,8 @@ def prepare(
         for item in resolved_build_args:
             if "=" not in item:
                 raise TargetError("build arguments must be NAME=VALUE")
+            if item.split("=", 1)[0] in _IDENTITY_BUILD_ARGS and item in build_args:
+                raise TargetError("build arguments must not override target identity")
             command += ["--build-arg", item]
         command += [str(context)]
         completed = subprocess.run(command, check=False, stdout=sys.stderr, stderr=sys.stderr)

@@ -72,9 +72,7 @@ def analyze_decomposition(
     component_frames, validation = validate_components(run)
     component_sha256 = {}
     for target in component_frames:
-        paths = list(
-            (run / "results").glob(f"*/[0-9][0-9][0-9][0-9]/{target}/components.csv")
-        )
+        paths = list((run / "results").glob(f"*/[0-9][0-9][0-9][0-9]/{target}/components.csv"))
         if len(paths) != 1:
             raise RunError(f"component result path differs for {target}")
         component_sha256[target] = sha256_file(paths[0])

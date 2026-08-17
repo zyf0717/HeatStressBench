@@ -1,3 +1,6 @@
-*.sh text eol=lf
-*.py text eol=lf
-src/heatstressbench/app/resources/**/*.json text eol=lf
+* text=auto eol=lf
+
+*.gz binary
+*.nc binary
+*.parquet binary
+*.png binary

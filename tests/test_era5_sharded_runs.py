@@ -385,8 +385,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
         "pywbgt.csv",
     }
     timing_events = [
-        json.loads(line)
-        for line in (output / "operational-timings.jsonl").read_text().splitlines()
+        json.loads(line) for line in (output / "operational-timings.jsonl").read_text().splitlines()
     ]
     phases = {event["phase"] for event in timing_events}
     assert {

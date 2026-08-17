@@ -12,7 +12,7 @@ from heatstressbench.app.commands.common import emit
 from heatstressbench.app.data.service import BuildInputs
 from heatstressbench.app.data.service import provider as data_provider
 from heatstressbench.app.registry import manifest_provider
-from heatstressbench.app.targets.versions import default_version, listed_versions, resolve_version
+from heatstressbench.app.targets.versions import listed_versions, resolve_version
 from heatstressbench.errors import RecordError
 
 
@@ -103,15 +103,25 @@ def public_catalog(args: argparse.Namespace) -> int:
                         compatible.append({"target": target_id, "version": version})
             record["tested_targets"] = compatible
         elif kind == "targets":
+            default = resolve_version(reference)
             record["display_name"] = definition.get("display_name", reference)
-            record["default_version"] = default_version(reference)
-            record["versions"] = [
-                {
-                    "version": version,
-                    "tested": resolve_version(reference, version).tested,
-                }
-                for version in listed_versions(reference)
-            ]
+            record["default_version"] = default.requested
+            record["catalogue_sha256"] = default.catalogue_sha256
+            versions = []
+            for version in listed_versions(reference):
+                resolved = resolve_version(reference, version)
+                versions.append(
+                    {
+                        "adapter_profile": resolved.adapter_profile,
+                        "entry_sha256": resolved.entry_sha256,
+                        "resolved": resolved.resolved,
+                        "source": resolved.source,
+                        "support": resolved.support,
+                        "tested": resolved.tested,
+                        "version": version,
+                    }
+                )
+            record["versions"] = versions
         elif kind == "metrics":
             record["operations"] = definition.get("operations", [])
         records.append(record)

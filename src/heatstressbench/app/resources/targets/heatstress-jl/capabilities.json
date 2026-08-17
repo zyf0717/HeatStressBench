@@ -83,7 +83,7 @@
     ],
     "timestamp_precision": "millisecond UTC-naive DateTime interpreted as UTC"
   },
-  "mapping_revision": "heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v1",
+  "mapping_revision": "heatstress-jl-wbgt-liljegren-clearness-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_id": "heatstress-jl"
 }

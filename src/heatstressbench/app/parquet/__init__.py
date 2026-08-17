@@ -405,9 +405,7 @@ def _convert_diagnostics(
             ),
         )
         _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
-        writer = _parquet_writer(
-            parquet_path, schema, pq, dictionary=sorted(DIAGNOSTIC_STRINGS)
-        )
+        writer = _parquet_writer(parquet_path, schema, pq, dictionary=sorted(DIAGNOSTIC_STRINGS))
         try:
             output = _RowGroupWriter(writer, schema, pa)
             batches = iter(reader)
@@ -490,9 +488,7 @@ def convert_adapter_result(
         adapter_manifest = read_object(adapter_manifest_path)
         started = perf_counter_ns()
         _require_canonical_csv(csv_path, "adapter result")
-        _add_timing(
-            operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started
-        )
+        _add_timing(operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started)
         csv_sha256 = _timed_sha256(csv_path, operational_timings_ns)
     except (OSError, RecordError) as error:
         raise RunError("adapter result bundle is incomplete") from error
@@ -521,12 +517,8 @@ def convert_adapter_result(
         if diagnostics_path.exists():
             started = perf_counter_ns()
             _require_canonical_csv(diagnostics_path, "adapter diagnostics")
-            _add_timing(
-                operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started
-            )
-            diagnostics_sha256 = _timed_sha256(
-                diagnostics_path, operational_timings_ns
-            )
+            _add_timing(operational_timings_ns, "csv_validation_ns", perf_counter_ns() - started)
+            diagnostics_sha256 = _timed_sha256(diagnostics_path, operational_timings_ns)
             if (
                 adapter_manifest.get("diagnostics_sha256") != diagnostics_sha256
                 or adapter_manifest.get("diagnostics_rows") != rows

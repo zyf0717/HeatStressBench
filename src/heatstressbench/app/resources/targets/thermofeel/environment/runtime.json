@@ -3,8 +3,8 @@
   "informational": true,
   "runtime_compatibility": "Python >=3.10",
   "tested": {
-    "base_image": "python:3.12.13-slim",
+    "base_image": "python:3.12.14-slim",
     "earthkit-meteo": "1.0.0",
-    "python": "3.12.13"
+    "python": "3.12.14"
   }
 }

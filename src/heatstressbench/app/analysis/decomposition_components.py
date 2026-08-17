@@ -15,6 +15,8 @@ from heatstressbench.framework.records import safe_relative
 RAW_PRECOMPONENTS = COMPONENT_HEADER[9:]
 PROBE_REPRODUCTION_TOLERANCE_C = 1e-3
 COMPONENT_RECOMPOSITION_TOLERANCE_C = 1e-3
+
+
 @dataclass(frozen=True, slots=True)
 class ComponentMetric:
     slug: str

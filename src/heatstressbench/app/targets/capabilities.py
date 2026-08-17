@@ -140,7 +140,7 @@ _MAPPING_REVISIONS = {
     "nasa-power": {
         "heatstress": "heatstress-nasa-power-native-v2",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
-        "heatstress-jl": "heatstress-jl-v0.3.2-nasa-power-wind-height-v1",
+        "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v2",
         "liljegren-c": "liljegren-c-nasa-power-native-v2",
         "meteor": "meteor-nasa-power-native-v1",
         "pywbgt": "pywbgt-nasa-power-native-v2",
@@ -149,7 +149,7 @@ _MAPPING_REVISIONS = {
     "era5": {
         "heatstress": "heatstress-era5-global-native-v2",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
-        "heatstress-jl": "heatstress-jl-v0.3.2-era5-global-wind-height-v2",
+        "heatstress-jl": "heatstress-jl-era5-global-wind-height-v3",
         "liljegren-c": "liljegren-c-era5-global-native-v2",
         "meteor": "meteor-era5-global-native-v2",
         "pywbgt": "pywbgt-era5-global-native-v2",

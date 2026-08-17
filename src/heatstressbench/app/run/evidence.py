@@ -93,22 +93,20 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
                 return False
             digests[relative] = digest
     try:
-        resolved = {
-            relative: destination / safe_relative(relative) for relative in paths
-        }
+        resolved = {relative: destination / safe_relative(relative) for relative in paths}
         return (
             bool(paths)
             and paths == set(resolved)
             and all(path.is_file() for path in resolved.values())
-            and all(sha256_file(resolved[relative]) == digest for relative, digest in digests.items())
+            and all(
+                sha256_file(resolved[relative]) == digest for relative, digest in digests.items()
+            )
         )
     except RecordError:
         return False
 
 
-def run_artifacts_cached(
-    root: Path, run: dict[str, object], state: dict[str, object]
-) -> bool:
+def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, object]) -> bool:
     """Check terminal unit evidence without restoring the source dataset."""
 
     execution = run.get("execution")

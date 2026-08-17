@@ -414,10 +414,7 @@ def analyze_run(root: Path) -> RunAnalysis:
                         and isinstance(state.get("result"), dict)
                         and attempt.get("failure") is None
                     )
-                    if (
-                        not isinstance(attempt.get("failure"), str)
-                        and not adopted_success
-                    ):
+                    if not isinstance(attempt.get("failure"), str) and not adopted_success:
                         raise RunError(f"run analysis state is malformed: {shard_id}/{target}")
                     continue
                 duration = measurement.get("duration_ns") if isinstance(measurement, dict) else None

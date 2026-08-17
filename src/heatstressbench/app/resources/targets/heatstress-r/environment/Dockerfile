@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=rocker/r-ver:latest
+ARG BASE_IMAGE=rocker/r-ver:4.6.1
 FROM ${BASE_IMAGE}
 
 ARG TARGET_PACKAGE

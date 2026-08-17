@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable
 
+from heatstressbench import __version__
 from heatstressbench.app.commands import configuration, data, runs, targets
 from heatstressbench.app.commands.common import emit, positive_integer
 from heatstressbench.app.diagnostics import DiagnosticError, render_diagnostics
@@ -21,6 +22,7 @@ def _command(parser: argparse.ArgumentParser, handler: Handler) -> argparse.Argu
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="hsb")
+    root.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     root.add_argument("--work-root", default=".hsb/work", metavar="PATH")
     root.add_argument("--debug", action="store_true")
     commands = root.add_subparsers(dest="command", required=True)

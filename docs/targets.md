@@ -12,6 +12,14 @@ from the catalogue are warning-only and run optimistically. Source-revision
 targets still require a listed immutable revision because a short user selector
 cannot safely identify arbitrary source bytes.
 
+The version or commit remains the support selector. Each listed entry separately
+records a portable source identity: a source-distribution SHA-256 for CRAN/PyPI,
+a registry Git tree for Julia, or a Git tree/blob/file identity for source targets.
+Builds verify these identities before installation. Platform-specific wheels,
+binaries, and image digests are deliberately excluded from the catalogue.
+`hsb targets --json` emits the resolved catalogue/entry digests, adapter profile,
+tested coverage, and portable source identity used to generate a release BOM.
+
 A tested pair means that the listed upstream identity and adapter profile
 completed HeatStressBench execution and result-contract verification for that
 dataset route and mode. It does not claim numerical agreement with other
@@ -22,6 +30,8 @@ packaged preset ID or `csv`; its provider is derived rather than duplicated.
 R package targets resolve configured repositories in order. HeatStressR checks
 CRAN current and archive sources before its r-universe repository; unlisted
 versions bind the selected source URL and SHA-256 into the image build.
+PyPI targets resolve and verify the canonical sdist and compile it for the native
+container architecture instead of selecting a platform wheel.
 
 A successfully verified unlisted package version produces
 `contribution/targets/<target>/versions.yaml`, `evidence.json`, and `issue.md` in

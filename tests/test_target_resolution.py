@@ -20,7 +20,7 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress-jl",
-    ): "c0ad1e1646147e3d89d70cfaca006a06ee34152d43d9f5de90351a2ecd07a7f0",
+    ): "768aae8a9f0615148a1c499f069996bc281a37e1a5fa740b9ec571a92ff65797",
     (
         "nasa-power",
         "liljegren-c",
@@ -32,7 +32,7 @@ _REALISTIC_GOLDENS = {
     ("nasa-power", "pywbgt"): "e2b60a77574525884dba5cdd816d8b0c41ae9b80c52b137e2ac9c5888ed8f598",
     ("era5", "heatstress"): "048dfba570bc6bb6389db610d24f391ed1f31a5f0681f7dc87718511d755ec42",
     ("era5", "heatstress-r"): "95b5766e85cfdbda978ccaa61735bd572d89e2a9a4e273403c161d5f7e22ffc3",
-    ("era5", "heatstress-jl"): "837f46eff7ebdba98d7b05940d58c539caf7134052ce1543af4bc576253a4089",
+    ("era5", "heatstress-jl"): "91c83ad90ba9c463801d2ff911e2dcefa0a84b62aad4be96b8a54f331c95ce47",
     ("era5", "liljegren-c"): "af2619e664dcd5c704065400333fe7d6cae22c43ac6f5ced1f69bcad8bdf244d",
     ("era5", "thermofeel"): "6682b67078e79e9247164a2f2688eeb5343982907441ff47fd8ab387c4aa3549",
     ("era5", "pywbgt"): "857ade1febfe2a7e07f12d1d1ec7a5282d21b53f99acd61b9d9522831180ee29",
@@ -71,6 +71,21 @@ def test_generated_resolution_comes_from_target_capability(target: str) -> None:
         "sha256": resolved.capability_sha256,
     }
     assert resolved.sha256 == hashlib.sha256(resolved.content).hexdigest()
+
+
+def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
+    generated = resolve_target_configuration("heatstress-jl", "generated")
+    assert generated.value["capability"]["mapping_revision"] == (
+        "heatstress-jl-wbgt-liljegren-clearness-v2"
+    )
+    assert (
+        resolve_target_configuration("heatstress-jl", "nasa-power").value["mapping_revision"]
+        == "heatstress-jl-nasa-power-wind-height-v2"
+    )
+    assert (
+        resolve_target_configuration("heatstress-jl", "era5").value["mapping_revision"]
+        == "heatstress-jl-era5-global-wind-height-v3"
+    )
 
 
 @pytest.mark.parametrize("target", TARGETS)
