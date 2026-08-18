@@ -258,6 +258,21 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-era5" in dockerfile
 
 
+def test_liljegren_c_native_adapter_uses_explicit_lapse_rate_assumption() -> None:
+    adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
+    source = " ".join((adapters / "adapter-realistic.c").read_text().split())
+
+    assert "static const double VERTICAL_TEMPERATURE_DIFFERENCE_C = -0.052;" in source
+    assert "row->wind, 10.0, VERTICAL_TEMPERATURE_DIFFERENCE_C, 0," in source
+    assert "row->wind, 10.0, 0.0, 0," not in source
+    assert "HeatStressBench-supplied missing-input assumption" in source
+
+    nasa = (adapters / "adapter-realistic.sh").read_text()
+    era5 = (adapters / "adapter-era5.sh").read_text()
+    assert "liljegren-c-nasa-power-native-v3" in nasa
+    assert "liljegren-c-era5-global-native-v3" in era5
+
+
 def test_target_images_use_semantic_multi_architecture_bases() -> None:
     targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
     expected = {

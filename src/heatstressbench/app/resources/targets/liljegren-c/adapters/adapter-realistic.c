@@ -10,6 +10,12 @@
 
 #define FIELDS 10
 
+/*
+ * HeatStressBench-supplied missing-input assumption: standard environmental
+ * lapse rate over 10 m - 2 m, -6.5 degC/km * 8 m = -0.052 degC.
+ */
+static const double VERTICAL_TEMPERATURE_DIFFERENCE_C = -0.052;
+
 extern int calc_wbgt(int, int, int, int, int, int, int, double, double, double,
                      double, double, double, double, double, double, int, float *,
                      float *, float *, float *, float *);
@@ -131,7 +137,8 @@ int main(int argc, char **argv)
         float speed = 0, globe = 0, wet = 0, psych = 0, wbgt = 0;
         int status = calc_wbgt(row->year, row->month, row->day, row->hour, row->minute,
             0, 0, row->lat, row->lon, row->solar, row->pressure, row->air, rh,
-            row->wind, 10.0, 0.0, 0, &speed, &globe, &wet, &psych, &wbgt);
+            row->wind, 10.0, VERTICAL_TEMPERATURE_DIFFERENCE_C, 0,
+            &speed, &globe, &wet, &psych, &wbgt);
         if (status == 0 && isfinite(wbgt))
             fprintf(stream, "%ld,%s,%zu,ok,%.9g\n", cycle, row->id, index + 1, (double) wbgt);
         else

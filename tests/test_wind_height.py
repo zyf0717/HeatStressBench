@@ -114,6 +114,29 @@ def test_nasa_projection_uses_native_two_metre_wind(tmp_path: Path) -> None:
     assert row["wind_speed_m_s"] == "1.25"
 
 
+def test_nasa_liljegren_c_projection_keeps_ten_metre_wind(tmp_path: Path) -> None:
+    source = tmp_path / "source.csv"
+    source.write_text(
+        "row_id,location_id,window_id,interval_start_utc,solar_geometry_time_utc,"
+        "longitude_deg_east,latitude_deg_north,air_temperature_c,dew_point_c,"
+        "wind_speed_2m_m_s,wind_speed_10m_m_s,pressure_hpa,ghi_w_m2,"
+        "normalized_dhi_w_m2,direct_fraction\n"
+        "row-1,singapore,2024-03,2024-03-20T12:00:00Z,2024-03-20T12:30:00Z,"
+        "103.8,1.35,30,20,1.25,2,1000,500,200,0.6\n",
+        encoding="ascii",
+    )
+    project_realistic_workload(
+        source,
+        tmp_path / "output.csv",
+        tmp_path / "map.csv",
+        "liljegren-c",
+    )
+
+    with (tmp_path / "output.csv").open(encoding="ascii", newline="") as stream:
+        row = next(csv.DictReader(stream))
+    assert row["wind_speed_m_s"] == "2"
+
+
 def test_yaml_and_target_configuration_bind_effective_wind_height(tmp_path: Path) -> None:
     path = tmp_path / "run.yaml"
     path.write_text(template_yaml(), encoding="utf-8")

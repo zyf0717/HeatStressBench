@@ -53,6 +53,7 @@ _REALISTIC_CONTROLS = {
         "pressure_hpa",
         "solar_geometry_midpoint",
         "solar_radiation_w_m2",
+        "vertical_temperature_difference_c",
         "wind_measurement_height_m",
         "wind_speed_10m_m_s",
     },
@@ -92,6 +93,34 @@ _SCALARS = {
     "surface_albedo": ("surface shortwave albedo", "1", "0.45"),
     "wind_measurement_height_m": ("wind measurement height above surface", "m", "10"),
 }
+_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY = "standard-environmental-lapse-rate-6.5k-per-km"
+_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE = (
+    "Standard environmental lapse-rate assumption over the height difference between "
+    "10 m and 2 m; supplied because the source datasets do not provide the vertical "
+    "temperature difference required by the original C wind-height adjustment."
+)
+_LILJEGREN_C_VERTICAL_TEMPERATURE_CITATION = {
+    "authors": ["Keith R. Spangler", "Shixin Liang", "Gregory A. Wellenius"],
+    "doi": "10.1038/s41597-022-01405-3",
+    "locator": "Table 1, Temperature Lapse",
+    "title": (
+        "Wet-Bulb Globe Temperature, Universal Thermal Climate Index, and Other Heat "
+        "Metrics for US Counties, 2000-2020"
+    ),
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9206009/",
+    "year": 2022,
+}
+_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL = {
+    "citation": _LILJEGREN_C_VERTICAL_TEMPERATURE_CITATION,
+    "derivation": "-6.5 degC/km * (10 m - 2 m)",
+    "interpretation": "vertical temperature difference (upper minus lower)",
+    "kind": "scalar",
+    "policy": _LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY,
+    "provenance": "heatstressbench-supplied-missing-input-assumption",
+    "rationale": _LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE,
+    "unit": "degC",
+    "value": "-0.052",
+}
 _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "heatstress": {
         "direct_fraction": "0.8-fixed",
@@ -110,6 +139,14 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "liljegren-c": {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
+        "terrain": "rural",
+        "vertical_temperature_difference_c": "-0.052",
+        "vertical_temperature_difference_policy": (_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY),
+        "vertical_temperature_difference_provenance": (
+            "heatstressbench-supplied-missing-input-assumption"
+        ),
+        "vertical_temperature_difference_rationale": (_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE),
+        "wind_measurement_height_m": "10",
         "workers": "1",
     },
     "meteor": {
@@ -141,7 +178,7 @@ _MAPPING_REVISIONS = {
         "heatstress": "heatstress-nasa-power-native-v2",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
         "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v2",
-        "liljegren-c": "liljegren-c-nasa-power-native-v2",
+        "liljegren-c": "liljegren-c-nasa-power-native-v3",
         "meteor": "meteor-nasa-power-native-v1",
         "pywbgt": "pywbgt-nasa-power-native-v2",
         "thermofeel": "thermofeel-nasa-power-native-v2",
@@ -150,7 +187,7 @@ _MAPPING_REVISIONS = {
         "heatstress": "heatstress-era5-global-native-v2",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
         "heatstress-jl": "heatstress-jl-era5-global-wind-height-v3",
-        "liljegren-c": "liljegren-c-era5-global-native-v2",
+        "liljegren-c": "liljegren-c-era5-global-native-v3",
         "meteor": "meteor-era5-global-native-v2",
         "pywbgt": "pywbgt-era5-global-native-v2",
         "thermofeel": "thermofeel-era5-global-native-v2",
@@ -234,7 +271,9 @@ def _row_effective(variant: str, control: str) -> dict[str, object]:
 
 
 def _realistic_control(variant: str, target: str, control: str) -> dict[str, object]:
-    if control in _SCALARS:
+    if control == "vertical_temperature_difference_c" and target == "liljegren-c":
+        effective = dict(_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL)
+    elif control in _SCALARS:
         interpretation, unit, value = _SCALARS[control]
         if control == "minimum_wind_speed_m_s" and target == "heatstress-jl":
             interpretation = "minimum solver wind speed after height adjustment"

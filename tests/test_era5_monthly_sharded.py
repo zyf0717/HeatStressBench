@@ -281,12 +281,13 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         assert all(array.shape == (24, 2, 2) for array in loader(0, 2).values())
 
     materialized = materialize_target_shards(dataset, shards[0], tmp_path / "workloads")
-    with materialized.targets["thermofeel"].path.open(encoding="ascii", newline="") as stream:
+    with materialized.targets["liljegren-c"].path.open(encoding="ascii", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 48
     assert rows[0]["row_id"].endswith("2025010200")
     assert rows[-1]["row_id"].endswith("2025010223")
     assert float(rows[0]["air_temperature_c"]) == pytest.approx(31.0)
+    assert rows[0]["wind_speed_m_s"] == "1.414214"
     assert len({workload.path for workload in materialized.targets.values()}) == 4
     assert set(materialized.operational_timings_ns) == {
         "coverage_validation_ns",
