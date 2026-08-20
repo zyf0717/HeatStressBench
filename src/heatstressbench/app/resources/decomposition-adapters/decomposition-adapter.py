@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib.util
+import os
 from pathlib import Path
 
 import numpy as np
@@ -14,12 +15,12 @@ HEADER = (
     "cycle_ordinal",
     "row_id",
     "row_ordinal",
-    "globe_status",
-    "globe_value_c",
-    "natural_wet_bulb_status",
-    "natural_wet_bulb_value_c",
+    "tg_status",
+    "tg_c",
+    "tnwb_status",
+    "tnwb_c",
     "wbgt_status",
-    "wbgt_value_c",
+    "wbgt_c",
     "relative_humidity_percent",
     "air_vapour_pressure_hpa",
     "cosine_solar_zenith",
@@ -33,7 +34,8 @@ HEADER = (
 
 
 def _adapter():
-    spec = importlib.util.spec_from_file_location("target_adapter", "/opt/adapter.py")
+    path = os.environ.get("HSB_SELECTED_ADAPTER", "/opt/adapter.py")
+    spec = importlib.util.spec_from_file_location("target_adapter", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("cannot load target adapter")
     module = importlib.util.module_from_spec(spec)
@@ -69,13 +71,29 @@ def _thermofeel(input_path: Path):
     )
 
     adapter = _adapter()
-    row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
+    if hasattr(adapter, "load"):
+        row_ids, arrays, timestamps = adapter.load(input_path)
+    else:
+        row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
     air_k = thermofeel.celsius_to_kelvin(arrays["air_temperature_c"])
     dew_k = thermofeel.celsius_to_kelvin(arrays["dew_point_c"])
     humidity = thermofeel.calculate_relative_humidity_percent(air_k, dew_k)
-    cosines = adapter.solar_cosines(
-        timestamps, arrays["latitude_deg_north"], arrays["longitude_deg_east"]
-    )
+    if hasattr(adapter, "solar_cosines"):
+        cosines = adapter.solar_cosines(
+            timestamps, arrays["latitude_deg_north"], arrays["longitude_deg_east"]
+        )
+    else:
+        cosines = np.empty(len(timestamps))
+        groups = {}
+        for index, instant in enumerate(timestamps):
+            groups.setdefault(instant, []).append(index)
+        for instant, ordinals in groups.items():
+            selected = np.asarray(ordinals)
+            cosines[selected] = adapter.cos_solar_zenith_angle(
+                instant,
+                arrays["latitude_deg_north"][selected],
+                arrays["longitude_deg_east"][selected],
+            )
     speed = wind_speed_2m(
         np.maximum(arrays["wind_speed_m_s"], MIN_WIND_10M),
         cosines,
@@ -126,7 +144,11 @@ def _pywbgt(input_path: Path):
     from pywbgt.solar import solar_parameters
 
     adapter = _adapter()
-    row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
+    if hasattr(adapter, "load"):
+        loaded = adapter.load(input_path)
+        row_ids, arrays, timestamps = loaded[:3]
+    else:
+        row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
     size = timestamps.size
     outputs = pywbgt.wbgt(
         timestamps,
@@ -140,7 +162,7 @@ def _pywbgt(input_path: Path):
         method="liljegren",
         urban=np.zeros(size, dtype=np.int32),
         gmt=0,
-        avg=1.0,
+        avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
         zspeed=units.Quantity(10.0, "meter"),
         dT=units.Quantity(np.full(size, -1.0), "degree_Celsius"),
         min_speed=units.Quantity(2.0, "knot"),
@@ -156,7 +178,7 @@ def _pywbgt(input_path: Path):
         arrays["longitude_deg_east"],
         arrays["solar_radiation_w_m2"].copy(),
         gmt=0,
-        avg=1.0,
+        avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
     )
     returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
     returned = np.isfinite(returned_solar)

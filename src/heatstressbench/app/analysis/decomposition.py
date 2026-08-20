@@ -401,18 +401,18 @@ def _read_run_metric_frames(
             if parquet:
                 table = pq.read_table(
                     result_root / target / "results.parquet",
-                    columns=["cycle_ordinal", "row_id", "status", "value_c"],
+                    columns=["cycle_ordinal", "row_id", "wbgt_status", "wbgt_c"],
                 ).to_pydict()
                 rows = zip(
                     table["cycle_ordinal"],
                     table["row_id"],
-                    table["status"],
-                    table["value_c"],
+                    table["wbgt_status"],
+                    table["wbgt_c"],
                     strict=True,
                 )
             else:
                 rows = (
-                    (row.cycle_ordinal, row.row_id, row.status, row.value_c)
+                    (row.cycle_ordinal, row.row_id, row.wbgt_status, row.wbgt_c)
                     for row in read_results(result_root / target)
                 )
             records[target].extend(

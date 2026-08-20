@@ -35,7 +35,7 @@ def test_meteor_catalogues_two_exact_cran_sources() -> None:
         resolved = resolve_version("meteor", version)
         assert resolved.recipe["revision"] == {"version": version}
         assert resolved.recipe["acquisition"]["source_sha256"] == digest
-        assert resolved.adapter_profile == "meteor-wbgt-v1"
+        assert resolved.adapter_profile == "meteor-wbgt-v2"
 
 
 def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
@@ -47,7 +47,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
         "git_tree_sha1": "236117208d7d393ab4aff4a2b3bf6a6f553d0ecc",
         "version": "0.5.0",
     }
-    assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v1"
+    assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v2"
 
     intermediate = resolve_version("heatstress-jl", "0.4.0")
     assert intermediate.support == "tested"
@@ -55,7 +55,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
         "git_tree_sha1": "d8673dbaf86b8034bbc24481137551149415ee60",
         "version": "0.4.0",
     }
-    assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v1"
+    assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v2"
 
 
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
@@ -64,7 +64,7 @@ def test_unlisted_package_version_is_optimistically_resolved() -> None:
     assert resolved.entry_sha256 is None
     assert resolved.recipe["revision"] == {"version": "0.4-6"}
     assert "source_sha256" not in resolved.recipe["acquisition"]
-    assert resolved.adapter_profile == "meteor-wbgt-v1"
+    assert resolved.adapter_profile == "meteor-wbgt-v2"
 
 
 @pytest.mark.parametrize(

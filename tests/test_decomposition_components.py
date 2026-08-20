@@ -25,12 +25,12 @@ def _frame(offset_tg: float = 0.0, offset_tnwb: float = 0.0):
                 "cycle_ordinal": 1,
                 "row_id": f"row-{ordinal}",
                 "row_ordinal": ordinal,
-                "globe_status": "ok",
-                "globe_value_c": tg + offset_tg,
-                "natural_wet_bulb_status": "ok",
-                "natural_wet_bulb_value_c": tnwb + offset_tnwb,
+                "tg_status": "ok",
+                "tg_c": tg + offset_tg,
+                "tnwb_status": "ok",
+                "tnwb_c": tnwb + offset_tnwb,
                 "wbgt_status": "ok",
-                "wbgt_value_c": 0.1 * 25 + 0.2 * (tg + offset_tg) + 0.7 * (tnwb + offset_tnwb),
+                "wbgt_c": 0.1 * 25 + 0.2 * (tg + offset_tg) + 0.7 * (tnwb + offset_tnwb),
             }
         )
     return pd.DataFrame(rows)
@@ -71,7 +71,7 @@ def test_exact_component_contributions_and_signed_summary() -> None:
 
 def test_component_contribution_identity_violation_fails() -> None:
     broken = _frame(2.0, -1.0)
-    broken.loc[0, "wbgt_value_c"] += 0.01
+    broken.loc[0, "wbgt_c"] += 0.01
     with pytest.raises(RunError, match="component identity differs"):
         analyze_component_contributions({"target-a": _frame(), "target-b": broken}, _design())
 
@@ -135,12 +135,12 @@ def test_component_reader_rejects_identity_and_status_value_defects(
         "cycle_ordinal": [1],
         "row_id": ["row-1"],
         "row_ordinal": [1],
-        "globe_status": ["ok"],
-        "globe_value_c": [30.0],
-        "natural_wet_bulb_status": ["ok"],
-        "natural_wet_bulb_value_c": [20.0],
+        "tg_status": ["ok"],
+        "tg_c": [30.0],
+        "tnwb_status": ["ok"],
+        "tnwb_c": [20.0],
         "wbgt_status": ["ok"],
-        "wbgt_value_c": [22.5],
+        "wbgt_c": [22.5],
         "relative_humidity_percent": [50.0],
         "air_vapour_pressure_hpa": [15.0],
         "cosine_solar_zenith": [0.8],
@@ -155,9 +155,9 @@ def test_component_reader_rejects_identity_and_status_value_defects(
     if defect == "duplicate":
         frame = pd.concat([frame, frame], ignore_index=True)
     elif defect == "status":
-        frame.loc[0, "globe_status"] = "unknown"
+        frame.loc[0, "tg_status"] = "unknown"
     else:
-        frame.loc[0, "globe_value_c"] = None
+        frame.loc[0, "tg_c"] = None
     path = tmp_path / "components.csv"
     frame.to_csv(path, index=False, lineterminator="\n", na_rep="")
     with pytest.raises(RunError):

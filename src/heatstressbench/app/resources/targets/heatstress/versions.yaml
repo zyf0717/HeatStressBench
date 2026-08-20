@@ -5,7 +5,7 @@ versions:
     revision:
       commit: f77a263ba6820a79b7092518ff4376c787ac45b2
       source_tree: 87522ff9e3af83678ee576b2ac33d9ec9fed983f
-    adapter_profile: heatstress-wbgt-legacy-common-v1
+    adapter_profile: heatstress-wbgt-legacy-common-v2
     tested:
       - {dataset: generator-n, mode: comparison}
       - {dataset: generator-n, mode: performance}

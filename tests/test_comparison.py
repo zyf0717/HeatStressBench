@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app.analysis.results import (
+    COMPARISON_RESULT_SCHEMA_ID,
     ResultRow,
     compare_results,
     matched_success_coverage,
@@ -30,8 +31,12 @@ def _row(
         cycle_ordinal=1,
         row_id=row_id,
         row_ordinal=1,
-        status=target_status,
-        value_c=None if value is None else Decimal(value),
+        wbgt_status=target_status,
+        wbgt_c=None if value is None else Decimal(value),
+        tg_status=target_status,
+        tg_c=None if value is None else Decimal(value),
+        tnwb_status=target_status,
+        tnwb_c=None if value is None else Decimal(value),
     )
 
 
@@ -85,6 +90,40 @@ def test_non_ok_and_unmatched_rows_are_explicit() -> None:
     assert matched_success_coverage(unmatched) == 0
 
 
+def test_components_use_independent_status_value_pairs() -> None:
+    left = _row("30")
+    right = ResultRow(
+        cycle_ordinal=1,
+        row_id="wbgt-000001",
+        row_ordinal=1,
+        wbgt_status="ok",
+        wbgt_c=Decimal("29"),
+        tg_status="non-convergent",
+        tg_c=None,
+        tnwb_status="ok",
+        tnwb_c=Decimal("28"),
+    )
+
+    wbgt = compare_results(
+        [left],
+        [right],
+        left_target_id="heatstress-jl",
+        right_target_id="heatstress-r",
+        component="wbgt",
+    )[0]
+    tg = compare_results(
+        [left],
+        [right],
+        left_target_id="heatstress-jl",
+        right_target_id="heatstress-r",
+        component="tg",
+    )[0]
+
+    assert wbgt.status == "comparable"
+    assert wbgt.signed_difference_c == Decimal("1")
+    assert tg.status == "non-comparable:ok:non-convergent"
+
+
 def test_partial_and_all_row_failure_never_gain_success_eligibility() -> None:
     partial = _compare(
         [_row("1"), _row(None, target_status="target-error", row_id="wbgt-000002")],
@@ -118,10 +157,15 @@ def test_comparison_rejects_ambiguous_target_identity() -> None:
 
 
 def test_result_reader_rejects_nan_and_manifest_drift(tmp_path: Path) -> None:
-    content = b"cycle_ordinal,row_id,row_ordinal,status,value_c\n1,wbgt-000001,1,ok,NaN\n"
+    content = (
+        b"cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,"
+        b"tnwb_status,tnwb_c\n1,wbgt-000001,1,ok,NaN,ok,30,ok,20\n"
+    )
     (tmp_path / "results.csv").write_bytes(content)
     manifest = {
         "result_rows": 1,
+        "format_version": 2,
+        "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
         "results_sha256": hashlib.sha256(content).hexdigest(),
     }
     (tmp_path / "result-manifest.json").write_text(json.dumps(manifest) + "\n")

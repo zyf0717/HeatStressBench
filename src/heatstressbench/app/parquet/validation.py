@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
+from heatstressbench.app.analysis.results import COMPARISON_RESULT_SCHEMA_ID
 from heatstressbench.app.parquet import (
     CONVERTER_ID,
     IMAGE_ID,
@@ -27,7 +28,7 @@ def _verify_parquet_rows(
     *,
     workload: Path | None = None,
     cycles: int | None = None,
-) -> tuple[int, dict[str, int]]:
+) -> tuple[int, dict[str, dict[str, int]]]:
     pa, pq, pc, pacsv = _arrow_csv()
     expected_schema = _schema(pa)
     try:
@@ -46,8 +47,9 @@ def _verify_parquet_rows(
     ):
         raise RunError("run Parquet row-group size differs")
     if any(
-        not {"RLE_DICTIONARY", "PLAIN_DICTIONARY"} & set(group.column(3).encodings)
+        not {"RLE_DICTIONARY", "PLAIN_DICTIONARY"} & set(group.column(column).encodings)
         for group in row_groups
+        for column in (3, 5, 7)
     ):
         raise RunError("run Parquet status encoding differs")
     if any(
@@ -58,7 +60,7 @@ def _verify_parquet_rows(
         raise RunError("run Parquet compression differs")
     workload_ids = _read_workload_ids(workload, pa, pc, pacsv) if workload is not None else None
     rows = 0
-    counts = Counter[str]()
+    counts = {component: Counter[str]() for component in ("wbgt", "tg", "tnwb")}
     try:
         for batch in parquet.iter_batches(batch_size=ROW_GROUP_SIZE):
             if workload_ids is not None and cycles is not None:
@@ -73,14 +75,20 @@ def _verify_parquet_rows(
                 )
             else:
                 rows += int(batch.num_rows)
-            counts.update(_validate_result_batch(batch, pa, pc, label="run Parquet result"))
+            for component, component_counts in _validate_result_batch(
+                batch, pa, pc, label="run Parquet result"
+            ).items():
+                counts[component].update(component_counts)
         if workload_ids is not None and cycles is not None and rows != len(workload_ids) * cycles:
             raise RunError("run Parquet result is missing rows")
     except RunError:
         raise
     except Exception as error:
         raise RunError("run Parquet result data is malformed") from error
-    return rows, dict(sorted(counts.items()))
+    return rows, {
+        component: dict(sorted(component_counts.items()))
+        for component, component_counts in counts.items()
+    }
 
 
 def verify_parquet_result(
@@ -121,6 +129,7 @@ def verify_parquet_result(
             "parquet_sha256",
             "pyarrow_version",
             "result_rows",
+            "results_schema_id",
             "row_group_size",
             "schema",
             "statuses",
@@ -139,7 +148,8 @@ def verify_parquet_result(
         or IMAGE_ID.fullmatch(str(manifest.get("image_id"))) is None
         or not isinstance(manifest.get("target_id"), str)
         or not manifest.get("target_id")
-        or manifest.get("format_version") != 2
+        or manifest.get("format_version") != 3
+        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
         or manifest.get("converter_id") != CONVERTER_ID
         or not isinstance(manifest.get("pyarrow_version"), str)
         or not isinstance(manifest.get("row_group_size"), int)
@@ -161,6 +171,8 @@ def verify_parquet_result(
         or adapter_manifest.get("run_configuration_sha256") != manifest.get("configuration_sha256")
         or adapter_manifest.get("result_rows") != manifest.get("result_rows")
         or adapter_manifest.get("results_sha256") != manifest.get("adapter_results_sha256")
+        or adapter_manifest.get("format_version") != 2
+        or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
     ):
         raise RunError("run adapter result manifest identity differs")
     rows, statuses = _verify_parquet_rows(

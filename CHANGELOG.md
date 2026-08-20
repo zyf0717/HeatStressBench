@@ -14,6 +14,8 @@ Versioning for its documented public interfaces.
 
 - The supported Python range is 3.11 through 3.14.
 - Target containers use explicit semantic multi-architecture base-image tags.
+- Run-contract 4.0 comparison results and pairwise analysis expose WBGT, Tg, and Tnwb;
+  performance results remain WBGT-only.
 
 ## [1.0.0] - Unreleased
 

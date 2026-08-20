@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app import provenance
+from heatstressbench.app.analysis.results import COMPARISON_RESULT_SCHEMA_ID, RESULT_HEADER
 from heatstressbench.app.data.generator_n.serialization import canonical_json_bytes, sha256_hex
 from heatstressbench.app.data.nasa_power import (
     PARAMETERS,
@@ -420,10 +421,11 @@ def _fake_process(calls: list[str], fail_once: set[str] | None = None):
         cycles = int(command[-2])
         with workload.open(encoding="ascii", newline="") as stream:
             row_ids = [row["row_id"] for row in csv.DictReader(stream)]
-        content = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
+        content = [",".join(RESULT_HEADER) + "\n"]
         for cycle in range(1, cycles + 1):
             content.extend(
-                f"{cycle},{row_id},{ordinal},ok,30.5\n" for ordinal, row_id in enumerate(row_ids, 1)
+                f"{cycle},{row_id},{ordinal},ok,30.5,ok,32,ok,25\n"
+                for ordinal, row_id in enumerate(row_ids, 1)
             )
         results = "".join(content).encode("ascii")
         (output / "results.csv").write_bytes(results)
@@ -436,9 +438,11 @@ def _fake_process(calls: list[str], fail_once: set[str] | None = None):
             canonical_json(
                 {
                     "cycles": cycles,
+                    "format_version": 2,
                     "image_id": image_id,
                     "result_rows": len(row_ids) * cycles,
                     "results_sha256": hashlib.sha256(results).hexdigest(),
+                    "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
                     "run_configuration_sha256": sha256_file(configuration),
                     "target_id": target,
                 }

@@ -338,8 +338,8 @@ def test_pathology_counts_deduplicate_pairwise_records_and_keep_pressure_pole() 
             {
                 "cycle_ordinal": 1,
                 "row_id": "r1",
-                "globe_status": "non-convergent",
-                "natural_wet_bulb_status": "target-error",
+                "tg_status": "non-convergent",
+                "tnwb_status": "target-error",
                 "wet_bulb_pressure_margin_hpa": -2.0,
             }
         ]

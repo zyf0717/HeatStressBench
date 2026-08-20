@@ -89,12 +89,12 @@ def analyze_component_contributions(
     required = {
         "cycle_ordinal",
         "row_id",
-        "globe_status",
-        "globe_value_c",
-        "natural_wet_bulb_status",
-        "natural_wet_bulb_value_c",
+        "tg_status",
+        "tg_c",
+        "tnwb_status",
+        "tnwb_c",
         "wbgt_status",
-        "wbgt_value_c",
+        "wbgt_c",
     }
     indexed: dict[str, Any] = {}
     identity = None
@@ -122,19 +122,17 @@ def analyze_component_contributions(
         mutually_ok = (
             left_frame["wbgt_status"].eq("ok")
             & right_frame["wbgt_status"].eq("ok")
-            & left_frame["globe_status"].eq("ok")
-            & right_frame["globe_status"].eq("ok")
-            & left_frame["natural_wet_bulb_status"].eq("ok")
-            & right_frame["natural_wet_bulb_status"].eq("ok")
+            & left_frame["tg_status"].eq("ok")
+            & right_frame["tg_status"].eq("ok")
+            & left_frame["tnwb_status"].eq("ok")
+            & right_frame["tnwb_status"].eq("ok")
         )
         for cycle, row_id in left_frame.index[mutually_ok]:
             left_row = left_frame.loc[(cycle, row_id)]
             right_row = right_frame.loc[(cycle, row_id)]
-            delta_wbgt = float(left_row["wbgt_value_c"]) - float(right_row["wbgt_value_c"])
-            delta_tg = float(left_row["globe_value_c"]) - float(right_row["globe_value_c"])
-            delta_tnwb = float(left_row["natural_wet_bulb_value_c"]) - float(
-                right_row["natural_wet_bulb_value_c"]
-            )
+            delta_wbgt = float(left_row["wbgt_c"]) - float(right_row["wbgt_c"])
+            delta_tg = float(left_row["tg_c"]) - float(right_row["tg_c"])
+            delta_tnwb = float(left_row["tnwb_c"]) - float(right_row["tnwb_c"])
             tg_contribution = 0.2 * delta_tg
             tnwb_contribution = 0.7 * delta_tnwb
             recomposed = tg_contribution + tnwb_contribution

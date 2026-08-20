@@ -14,7 +14,27 @@ from pathlib import Path
 
 from heatstressbench.errors import RunError
 
-RESULT_HEADER = ("cycle_ordinal", "row_id", "row_ordinal", "status", "value_c")
+RESULT_HEADER = (
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "wbgt_status",
+    "wbgt_c",
+    "tg_status",
+    "tg_c",
+    "tnwb_status",
+    "tnwb_c",
+)
+PERFORMANCE_RESULT_HEADER = (
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "wbgt_status",
+    "wbgt_c",
+)
+COMPONENTS = ("wbgt", "tg", "tnwb")
+COMPARISON_RESULT_SCHEMA_ID = "hsb-wbgt-comparison-results-csv-v2"
+PERFORMANCE_RESULT_SCHEMA_ID = "hsb-wbgt-performance-results-csv-v2"
 STATUSES = frozenset(
     {
         "ok",
@@ -39,12 +59,21 @@ class ResultRow:
     cycle_ordinal: int
     row_id: str
     row_ordinal: int
-    status: str
-    value_c: Decimal | None
+    wbgt_status: str
+    wbgt_c: Decimal | None
+    tg_status: str
+    tg_c: Decimal | None
+    tnwb_status: str
+    tnwb_c: Decimal | None
 
     @property
     def identity(self) -> tuple[int, str]:
         return self.cycle_ordinal, self.row_id
+
+    def component(self, name: str) -> tuple[str, Decimal | None]:
+        if name not in COMPONENTS:
+            raise ValueError(f"unknown result component: {name}")
+        return getattr(self, f"{name}_status"), getattr(self, f"{name}_c")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +104,11 @@ def read_results(bundle: Path) -> list[ResultRow]:
         raise RunError("result manifest is malformed") from error
     if manifest.get("results_sha256") != hashlib.sha256(content).hexdigest():
         raise RunError("result digest differs")
+    if (
+        manifest.get("format_version") != 2
+        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
+    ):
+        raise RunError("result schema identity differs")
     try:
         reader = csv.reader(io.StringIO(content.decode("utf-8"), newline=""))
         header = next(reader)
@@ -90,17 +124,22 @@ def read_results(bundle: Path) -> list[ResultRow]:
                 raise RunError("result row width differs")
             cycle = int(fields[0])
             ordinal = int(fields[2])
-            status = fields[3]
-            if cycle < 1 or ordinal < 1 or status not in STATUSES:
+            if cycle < 1 or ordinal < 1:
                 raise RunError("result identity or status is invalid")
-            value = None
-            if status == "ok":
-                value = Decimal(fields[4])
-                if not value.is_finite():
-                    raise RunError("ok result must be finite")
-            elif fields[4]:
-                raise RunError("non-ok result must not carry a value")
-            row = ResultRow(cycle, fields[1], ordinal, status, value)
+            parsed: list[str | Decimal | None] = []
+            for offset in (3, 5, 7):
+                status = fields[offset]
+                value = None
+                if status not in STATUSES:
+                    raise RunError("result identity or status is invalid")
+                if status == "ok":
+                    value = Decimal(fields[offset + 1])
+                    if not value.is_finite():
+                        raise RunError("ok result must be finite")
+                elif fields[offset + 1]:
+                    raise RunError("non-ok result must not carry a value")
+                parsed.extend((status, value))
+            row = ResultRow(cycle, fields[1], ordinal, *parsed)
             if row.identity in identities:
                 raise RunError("duplicate result identity")
             identities.add(row.identity)
@@ -120,6 +159,7 @@ def compare_results(
     *,
     left_target_id: str,
     right_target_id: str,
+    component: str = "wbgt",
 ) -> list[ComparisonRow]:
     """Compare left minus right while retaining explicit target identities."""
 
@@ -129,6 +169,8 @@ def compare_results(
         or left_target_id == right_target_id
     ):
         raise RunError("comparison target IDs must be distinct canonical IDs")
+    if component not in COMPONENTS:
+        raise RunError(f"comparison component is invalid: {component}")
     left_by_id = {row.identity: row for row in left_rows}
     right_by_id = {row.identity: row for row in right_rows}
     identities = sorted(set(left_by_id) | set(right_by_id))
@@ -148,21 +190,23 @@ def compare_results(
                     ComparisonRow(*identity, f"unmatched-{right_target_id}", None, None, None)
                 )
                 continue
-            if left.status != "ok" or right.status != "ok":
+            left_status, left_value = left.component(component)
+            right_status, right_value = right.component(component)
+            if left_status != "ok" or right_status != "ok":
                 output.append(
                     ComparisonRow(
                         *identity,
-                        f"non-comparable:{left.status}:{right.status}",
+                        f"non-comparable:{left_status}:{right_status}",
                         None,
                         None,
                         None,
                     )
                 )
                 continue
-            assert left.value_c is not None and right.value_c is not None
-            signed = left.value_c - right.value_c
+            assert left_value is not None and right_value is not None
+            signed = left_value - right_value
             absolute = abs(signed)
-            denominator = abs(left.value_c) + abs(right.value_c)
+            denominator = abs(left_value) + abs(right_value)
             relative = Decimal(0) if denominator == 0 else Decimal(2) * absolute / denominator
             output.append(ComparisonRow(*identity, "comparable", signed, absolute, relative))
     return output
@@ -181,14 +225,16 @@ def summarize_pairwise_results(
     *,
     left_target_id: str,
     right_target_id: str,
+    component: str = "wbgt",
 ) -> dict[str, object]:
-    """Summarize one declared WBGT-C operand order without imposing tolerance."""
+    """Summarize one declared component operand order without imposing tolerance."""
 
     rows = compare_results(
         left_rows,
         right_rows,
         left_target_id=left_target_id,
         right_target_id=right_target_id,
+        component=component,
     )
     if not rows:
         raise RunError("numeric comparison has no result rows")

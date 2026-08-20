@@ -306,7 +306,7 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
     return record
 
 
-def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
+def _realistic(variant: str, target: str, version: str, execution_mode: str) -> dict[str, object]:
     source = (
         {"snapshot_id": "hsb-wbgt-nasa-power-hourly-v3"}
         if variant == "nasa-power"
@@ -316,12 +316,13 @@ def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
         }
     )
     return {
-        "configuration_id": f"hsb-resolved-wbgt-{variant}-{target}-v1",
+        "configuration_id": f"hsb-resolved-wbgt-{variant}-{target}-v2",
         "controls": {
             control: _realistic_control(variant, target, control)
             for control in sorted(_REALISTIC_CONTROLS[target])
         },
         "format_version": 2,
+        "execution_mode": execution_mode,
         "mapping_revision": _MAPPING_REVISIONS[variant][target],
         "mode": "native-use",
         "native_controls": _NATIVE_CONTROLS[target],
@@ -366,16 +367,21 @@ def _wind_input(variant: str, height_m: int) -> dict[str, object]:
 
 
 def _generated(
-    target: str, version: str, capability: dict[str, Any], capability_digest: str
+    target: str,
+    version: str,
+    capability: dict[str, Any],
+    capability_digest: str,
+    execution_mode: str,
 ) -> dict[str, object]:
     return {
         "capability": {
             "mapping_revision": capability["mapping_revision"],
             "sha256": capability_digest,
         },
-        "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v1",
+        "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v2",
         "controls": capability["controls"],
         "format_version": 1,
+        "execution_mode": execution_mode,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-input-v1"},
         "target_id": target,
@@ -385,7 +391,7 @@ def _generated(
 
 def _decomposition(target: str, version: str, execution_mode: str) -> dict[str, object]:
     return {
-        "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v1",
+        "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v2",
         "controls": {
             "direct_fraction": _DECOMPOSITION_DIRECT[target],
             "pressure_hpa": (
@@ -436,16 +442,16 @@ def resolve_target_configuration(
     ):
         raise TargetError(f"target wind height is unavailable: {target}/{wind_height_m}")
     if variant == "generated":
-        value = _generated(target, resolved_version, capability, capability_digest)
+        value = _generated(target, resolved_version, capability, capability_digest, execution_mode)
     elif variant == "decomposition":
         value = _decomposition(target, resolved_version, execution_mode)
     elif variant in {"nasa-power", "era5"}:
-        value = _realistic(variant, target, resolved_version)
+        value = _realistic(variant, target, resolved_version, execution_mode)
     else:
         raise TargetError(f"target configuration is unavailable: {target}/{variant}")
     if target in CONFIGURABLE_WIND_TARGETS:
         value["wind_input"] = _wind_input(variant, wind_height_m)
-        value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v2"
+        value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v3"
     content = canonical_json(value)
     return ResolvedTargetConfiguration(
         str(value["configuration_id"]),

@@ -33,8 +33,8 @@ COMPONENT_METRICS = (
         "tg",
         "Globe temperature (Tg)",
         "°C",
-        "globe_status",
-        "globe_value_c",
+        "tg_status",
+        "tg_c",
         1.0,
         "target-native/replayed",
     ),
@@ -42,8 +42,8 @@ COMPONENT_METRICS = (
         "tnwb",
         "Natural wet-bulb temperature (Tnwb)",
         "°C",
-        "natural_wet_bulb_status",
-        "natural_wet_bulb_value_c",
+        "tnwb_status",
+        "tnwb_c",
         1.0,
         "target-native/replayed",
     ),
@@ -152,7 +152,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-saturation-vapour-pressure",
         "Wet-bulb saturation vapour pressure",
         "hPa",
-        "natural_wet_bulb_status",
+        "tnwb_status",
         "wet_bulb_saturation_vapour_pressure_hpa",
         1.0,
         "target-native/replayed",
@@ -161,7 +161,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-pressure-margin",
         "Wet-bulb pressure margin P-esat(Tnwb)",
         "hPa",
-        "natural_wet_bulb_status",
+        "tnwb_status",
         "wet_bulb_pressure_margin_hpa",
         1.0,
         "derived-comparable-diagnostic",
@@ -170,7 +170,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-vapour-pressure-ratio",
         "Wet-bulb vapour-pressure ratio",
         "1",
-        "natural_wet_bulb_status",
+        "tnwb_status",
         "wet_bulb_vapour_pressure_ratio",
         0.1,
         "derived-comparable-diagnostic",
@@ -227,9 +227,9 @@ def read_component_frame(path: Path) -> Any:
     if frame.duplicated(["cycle_ordinal", "row_id"]).any():
         raise RunError(f"component identity is duplicated: {path}")
     for status_column, value_column in (
-        ("globe_status", "globe_value_c"),
-        ("natural_wet_bulb_status", "natural_wet_bulb_value_c"),
-        ("wbgt_status", "wbgt_value_c"),
+        ("tg_status", "tg_c"),
+        ("tnwb_status", "tnwb_c"),
+        ("wbgt_status", "wbgt_c"),
     ):
         if not set(frame[status_column]).issubset(STATUSES):
             raise RunError(f"unknown component status: {path}")
@@ -238,7 +238,7 @@ def read_component_frame(path: Path) -> Any:
         if values[ok].isna().any() or frame.loc[~ok, value_column].ne("").any():
             raise RunError(f"component status/value semantics differ: {path}")
         frame[value_column] = values
-    wet_ok = frame["natural_wet_bulb_status"].eq("ok")
+    wet_ok = frame["tnwb_status"].eq("ok")
     for column in RAW_PRECOMPONENTS:
         values = pd.to_numeric(frame[column], errors="coerce")
         if column == "wet_bulb_saturation_vapour_pressure_hpa":
@@ -278,8 +278,8 @@ def _recorded_frame(run_path: Path, run: dict[str, Any], target: str, pd: Any) -
             "cycle_ordinal": [row.cycle_ordinal for row in rows],
             "row_id": [row.row_id for row in rows],
             "row_ordinal": [row.row_ordinal for row in rows],
-            "status": [row.status for row in rows],
-            "value_c": [row.value_c for row in rows],
+            "wbgt_status": [row.wbgt_status for row in rows],
+            "wbgt_c": [row.wbgt_c for row in rows],
         }
     )
 
@@ -301,12 +301,12 @@ def validate_components(
         identities = ["cycle_ordinal", "row_id", "row_ordinal"]
         if not component[identities].equals(recorded[identities]):
             raise RunError(f"component identity/order differs for {target}")
-        if not component["wbgt_status"].eq(recorded["status"]).all():
+        if not component["wbgt_status"].eq(recorded["wbgt_status"]).all():
             raise RunError(f"component probe WBGT statuses differ for {target}")
         mutually_ok = component["wbgt_status"].eq("ok")
-        recorded_values = pd.to_numeric(recorded["value_c"], errors="coerce")
+        recorded_values = pd.to_numeric(recorded["wbgt_c"], errors="coerce")
         probe_delta = np.abs(
-            component.loc[mutually_ok, "wbgt_value_c"].to_numpy(dtype=float)
+            component.loc[mutually_ok, "wbgt_c"].to_numpy(dtype=float)
             - recorded_values[mutually_ok].to_numpy(dtype=float)
         )
         probe_max = float(probe_delta.max(initial=0.0))
@@ -326,16 +326,14 @@ def validate_components(
             reference_air = air
         elif not np.array_equal(reference_air, air):
             raise RunError("cross-target air temperature differs")
-        components_ok = component["globe_status"].eq("ok") & component[
-            "natural_wet_bulb_status"
-        ].eq("ok")
+        components_ok = component["tg_status"].eq("ok") & component["tnwb_status"].eq("ok")
         recomposed = (
             0.1 * air[components_ok]
-            + 0.2 * component.loc[components_ok, "globe_value_c"].to_numpy(dtype=float)
-            + 0.7 * component.loc[components_ok, "natural_wet_bulb_value_c"].to_numpy(dtype=float)
+            + 0.2 * component.loc[components_ok, "tg_c"].to_numpy(dtype=float)
+            + 0.7 * component.loc[components_ok, "tnwb_c"].to_numpy(dtype=float)
         )
         recomposition_delta = np.abs(
-            recomposed - component.loc[components_ok, "wbgt_value_c"].to_numpy(dtype=float)
+            recomposed - component.loc[components_ok, "wbgt_c"].to_numpy(dtype=float)
         )
         recomposition_max = float(recomposition_delta.max(initial=0.0))
         if recomposition_max > COMPONENT_RECOMPOSITION_TOLERANCE_C:
@@ -344,8 +342,8 @@ def validate_components(
             {
                 "target": target,
                 "rows": len(component),
-                "globe_ok": int(component["globe_status"].eq("ok").sum()),
-                "natural_wet_bulb_ok": int(component["natural_wet_bulb_status"].eq("ok").sum()),
+                "globe_ok": int(component["tg_status"].eq("ok").sum()),
+                "natural_wet_bulb_ok": int(component["tnwb_status"].eq("ok").sum()),
                 "wbgt_ok": int(mutually_ok.sum()),
                 "maximum_probe_vs_recorded_wbgt_c": probe_max,
                 "maximum_component_recomposition_error_c": recomposition_max,
@@ -421,7 +419,7 @@ def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
         wet_saturation = frame["wet_bulb_saturation_vapour_pressure_hpa"].to_numpy(dtype=float)
         pressure = frame["effective_pressure_hpa"].to_numpy(dtype=float)
         air_vapour = frame["air_vapour_pressure_hpa"].to_numpy(dtype=float)
-        wet_ok = frame["natural_wet_bulb_status"].eq("ok").to_numpy()
+        wet_ok = frame["tnwb_status"].eq("ok").to_numpy()
         margin = pressure - wet_saturation
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = (wet_saturation - air_vapour) / margin

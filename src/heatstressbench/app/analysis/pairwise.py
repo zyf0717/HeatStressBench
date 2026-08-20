@@ -12,14 +12,29 @@ from itertools import combinations, zip_longest
 from pathlib import Path
 from typing import Any
 
-from heatstressbench.app.analysis.results import STATUSES, read_results
+from heatstressbench.app.analysis.results import (
+    COMPARISON_RESULT_SCHEMA_ID,
+    COMPONENTS,
+    STATUSES,
+    read_results,
+)
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import read_object
 
 _BATCH_SIZE = 100_000
 _OUTLIERS_PER_PAIR = 10
 _THRESHOLDS = (0.1, 0.5, 1.0, 2.0)
-_COLUMNS = ("cycle_ordinal", "row_id", "row_ordinal", "status", "value_c")
+_COLUMNS = (
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "wbgt_status",
+    "wbgt_c",
+    "tg_status",
+    "tg_c",
+    "tnwb_status",
+    "tnwb_c",
+)
 _FRAME_FILES = {
     "run_summary": "run-summary.csv",
     "target_summary": "target-summary.csv",
@@ -184,13 +199,18 @@ def _parquet(run: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
             pa.field("cycle_ordinal", pa.uint32(), nullable=False),
             pa.field("row_id", pa.string(), nullable=False),
             pa.field("row_ordinal", pa.uint32(), nullable=False),
-            pa.field("status", pa.string(), nullable=False),
-            pa.field("value_c", pa.float64(), nullable=True),
+            pa.field("wbgt_status", pa.string(), nullable=False),
+            pa.field("wbgt_c", pa.float64(), nullable=True),
+            pa.field("tg_status", pa.string(), nullable=False),
+            pa.field("tg_c", pa.float64(), nullable=True),
+            pa.field("tnwb_status", pa.string(), nullable=False),
+            pa.field("tnwb_c", pa.float64(), nullable=True),
         ]
     )
     if (
         not parquet.schema_arrow.equals(expected)
-        or manifest.get("format_version") != 2
+        or manifest.get("format_version") != 3
+        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
         or manifest.get("target_id") != target
         or manifest.get("result_rows") != parquet.metadata.num_rows
     ):
@@ -211,8 +231,15 @@ def _csv_table(run: Path, result_root: Path, target: str, pa: Any) -> Any:
             "cycle_ordinal": [row.cycle_ordinal for row in rows],
             "row_id": [row.row_id for row in rows],
             "row_ordinal": [row.row_ordinal for row in rows],
-            "status": [row.status for row in rows],
-            "value_c": [None if row.value_c is None else float(row.value_c) for row in rows],
+            **{
+                field: [
+                    getattr(row, field)
+                    if field.endswith("status")
+                    else (None if getattr(row, field) is None else float(getattr(row, field)))
+                    for row in rows
+                ]
+                for field in _COLUMNS[3:]
+            },
         }
     )
 
@@ -299,10 +326,16 @@ def analyze_run(root: Path) -> RunAnalysis:
         for record in shards
     ]
     pairs = list(combinations(targets, 2))
-    target_moments = {target: _Moments() for target in targets}
-    target_statuses = {target: Counter[str]() for target in targets}
+    target_moments = {
+        (target, component): _Moments() for target in targets for component in COMPONENTS
+    }
+    target_statuses = {
+        (target, component): Counter[str]() for target in targets for component in COMPONENTS
+    }
     target_durations = {target: 0.0 for target in targets}
-    pair_stats = {pair: _PairStats() for pair in pairs}
+    pair_stats = {
+        (left, right, component): _PairStats() for left, right in pairs for component in COMPONENTS
+    }
     status_names = sorted(STATUSES)
     status_count = len(status_names)
     ok_code = status_names.index("ok")
@@ -333,8 +366,8 @@ def analyze_run(root: Path) -> RunAnalysis:
             row_ids_arrow = reference.column(1)
             row_ids = row_ids_arrow.to_numpy(zero_copy_only=False)
             ordinals = reference.column(2).to_numpy(zero_copy_only=False)
-            values: dict[str, Any] = {}
-            codes: dict[str, Any] = {}
+            values: dict[tuple[str, str], Any] = {}
+            codes: dict[tuple[str, str], Any] = {}
             for target in targets:
                 batch = batches[target]
                 assert batch is not sentinel
@@ -345,54 +378,60 @@ def analyze_run(root: Path) -> RunAnalysis:
                     or not batch.column(2).equals(reference.column(2))
                 ):
                     raise RunError(f"run analysis target identities differ: {shard_id}/{target}")
-                status = batch.column(3).to_numpy(zero_copy_only=False)
-                value = batch.column(4).to_numpy(zero_copy_only=False)
-                code, counts = _status_codes(status, np)
-                ok = status == "ok"
-                if not np.isfinite(value[ok]).all() or not np.isnan(value[~ok]).all():
-                    raise RunError(
-                        f"run analysis result status/value semantics differ: {shard_id}/{target}"
-                    )
-                target_moments[target].add(value[ok])
-                target_statuses[target].update(counts)
-                values[target] = value
-                codes[target] = code
+                for component_index, component in enumerate(COMPONENTS):
+                    status = batch.column(3 + component_index * 2).to_numpy(zero_copy_only=False)
+                    value = batch.column(4 + component_index * 2).to_numpy(zero_copy_only=False)
+                    code, counts = _status_codes(status, np)
+                    ok = status == "ok"
+                    if not np.isfinite(value[ok]).all() or not np.isnan(value[~ok]).all():
+                        raise RunError(
+                            "run analysis result status/value semantics differ: "
+                            f"{shard_id}/{target}/{component}"
+                        )
+                    target_moments[target, component].add(value[ok])
+                    target_statuses[target, component].update(counts)
+                    values[target, component] = value
+                    codes[target, component] = code
             for left, right in pairs:
-                stats = pair_stats[left, right]
-                stats.total_rows += int(reference.num_rows)
-                combined = codes[left] * status_count + codes[right]
-                overlap = np.bincount(combined, minlength=status_count * status_count)
-                for encoded in np.flatnonzero(overlap).tolist():
-                    stats.statuses[
-                        status_names[encoded // status_count], status_names[encoded % status_count]
-                    ] += int(overlap[encoded])
-                comparable_mask = (codes[left] == ok_code) & (codes[right] == ok_code)
-                comparable_indices = np.flatnonzero(comparable_mask)
-                left_values = values[left][comparable_mask]
-                right_values = values[right][comparable_mask]
-                difference = left_values - right_values
-                absolute = np.abs(difference)
-                stats.differences.add(difference)
-                stats.absolute_sum += float(absolute.sum())
-                stats.squared_sum += float(difference @ difference)
-                for threshold in _THRESHOLDS:
-                    stats.within[threshold] += int((absolute <= threshold).sum())
-                _retain_outliers(
-                    stats.outliers,
-                    _top_batch_outliers(
-                        absolute,
-                        difference,
-                        comparable_indices,
-                        cycles,
-                        row_ids,
-                        ordinals,
-                        shard_id=shard_id,
-                        shard_index=shard_index,
-                        left_values=left_values,
-                        right_values=right_values,
-                        np=np,
-                    ),
-                )
+                for component in COMPONENTS:
+                    stats = pair_stats[left, right, component]
+                    stats.total_rows += int(reference.num_rows)
+                    combined = codes[left, component] * status_count + codes[right, component]
+                    overlap = np.bincount(combined, minlength=status_count * status_count)
+                    for encoded in np.flatnonzero(overlap).tolist():
+                        stats.statuses[
+                            status_names[encoded // status_count],
+                            status_names[encoded % status_count],
+                        ] += int(overlap[encoded])
+                    comparable_mask = (codes[left, component] == ok_code) & (
+                        codes[right, component] == ok_code
+                    )
+                    comparable_indices = np.flatnonzero(comparable_mask)
+                    left_values = values[left, component][comparable_mask]
+                    right_values = values[right, component][comparable_mask]
+                    difference = left_values - right_values
+                    absolute = np.abs(difference)
+                    stats.differences.add(difference)
+                    stats.absolute_sum += float(absolute.sum())
+                    stats.squared_sum += float(difference @ difference)
+                    for threshold in _THRESHOLDS:
+                        stats.within[threshold] += int((absolute <= threshold).sum())
+                    _retain_outliers(
+                        stats.outliers,
+                        _top_batch_outliers(
+                            absolute,
+                            difference,
+                            comparable_indices,
+                            cycles,
+                            row_ids,
+                            ordinals,
+                            shard_id=shard_id,
+                            shard_index=shard_index,
+                            left_values=left_values,
+                            right_values=right_values,
+                            np=np,
+                        ),
+                    )
         for target in targets:
             assert isinstance(record, dict)
             try:

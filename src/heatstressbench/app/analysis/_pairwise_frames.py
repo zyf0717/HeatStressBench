@@ -16,6 +16,7 @@ from heatstressbench.app.analysis.pairwise import (
     _Moments,
     _PairStats,
 )
+from heatstressbench.app.analysis.results import COMPONENTS
 from heatstressbench.errors import RunError
 
 
@@ -89,10 +90,10 @@ def _parse_time(value: object) -> datetime:
 def _frames(
     root: Path,
     run: dict[str, object],
-    target_moments: dict[str, _Moments],
-    target_statuses: dict[str, Counter[str]],
+    target_moments: dict[tuple[str, str], _Moments],
+    target_statuses: dict[tuple[str, str], Counter[str]],
     target_durations: dict[str, float],
-    pair_stats: dict[tuple[str, str], _PairStats],
+    pair_stats: dict[tuple[str, str, str], _PairStats],
     pd: Any,
 ) -> dict[str, Any]:
     execution = run["execution"]
@@ -114,8 +115,8 @@ def _frames(
     cycles = execution.get("cycles")
     if not isinstance(cycles, int) or isinstance(cycles, bool) or cycles < 1:
         raise RunError("run cycles are malformed")
-    projected_rows = sum(target_statuses[targets[0]].values()) // cycles
-    if projected_rows * cycles != sum(target_statuses[targets[0]].values()):
+    projected_rows = sum(target_statuses[targets[0], "wbgt"].values()) // cycles
+    if projected_rows * cycles != sum(target_statuses[targets[0], "wbgt"].values()):
         raise RunError("run result cycle coverage differs")
     run_summary = pd.DataFrame(
         [
@@ -144,75 +145,82 @@ def _frames(
     target_rows = []
     status_rows = []
     for target in targets:
-        moments = target_moments[target]
-        statuses = target_statuses[target]
-        total = sum(statuses.values())
-        ok = statuses.get("ok", 0)
-        target_rows.append(
-            {
-                "target": target,
-                "total_rows": total,
-                "ok_rows": ok,
-                "non_ok_rows": total - ok,
-                "ok_percentage": 100.0 * ok / total,
-                "mean_value_c": moments.mean,
-                "stddev_value_c": math.sqrt(moments.m2 / moments.count),
-                "minimum_value_c": moments.minimum,
-                "maximum_value_c": moments.maximum,
-                "operational_execution_seconds": target_durations[target],
-            }
-        )
-        for status, count in sorted(statuses.items()):
-            status_rows.append(
+        for component in COMPONENTS:
+            moments = target_moments[target, component]
+            statuses = target_statuses[target, component]
+            total = sum(statuses.values())
+            ok = statuses.get("ok", 0)
+            target_rows.append(
                 {
                     "target": target,
-                    "status": status,
-                    "count": count,
-                    "percentage": 100.0 * count / total,
+                    "component": component,
+                    "total_rows": total,
+                    "ok_rows": ok,
+                    "non_ok_rows": total - ok,
+                    "ok_percentage": 100.0 * ok / total,
+                    "mean_value_c": moments.mean,
+                    "stddev_value_c": math.sqrt(moments.m2 / moments.count),
+                    "minimum_value_c": moments.minimum,
+                    "maximum_value_c": moments.maximum,
+                    "operational_execution_seconds": target_durations[target],
                 }
             )
+            for status, count in sorted(statuses.items()):
+                status_rows.append(
+                    {
+                        "target": target,
+                        "component": component,
+                        "status": status,
+                        "count": count,
+                        "percentage": 100.0 * count / total,
+                    }
+                )
     pair_rows = []
     pair_status_rows = []
     outlier_rows = []
     for left, right in combinations(targets, 2):
-        stats = pair_stats[left, right]
-        comparable = stats.differences.count
-        row = {
-            "target_a": left,
-            "target_b": right,
-            "total_rows": stats.total_rows,
-            "mutually_ok_rows": comparable,
-            "matched_success_percentage": 100.0 * comparable / stats.total_rows,
-            "mean_delta_a_minus_b_c": stats.differences.mean,
-            "mean_absolute_delta_c": stats.absolute_sum / comparable,
-            "rmse_c": math.sqrt(stats.squared_sum / comparable),
-            "maximum_absolute_delta_c": float(stats.outliers[0]["absolute_delta_c"]),
-        }
-        for threshold in _THRESHOLDS:
-            label = str(threshold).replace(".", "_")
-            row[f"within_{label}_c_count"] = stats.within[threshold]
-            row[f"within_{label}_c_percentage"] = 100.0 * stats.within[threshold] / comparable
-        pair_rows.append(row)
-        for (left_status, right_status), count in sorted(stats.statuses.items()):
-            pair_status_rows.append(
-                {
-                    "target_a": left,
-                    "target_b": right,
-                    "target_a_status": left_status,
-                    "target_b_status": right_status,
-                    "count": count,
-                    "percentage": 100.0 * count / stats.total_rows,
-                }
-            )
-        for rank, outlier in enumerate(stats.outliers, 1):
-            outlier_rows.append(
-                {
-                    "target_a": left,
-                    "target_b": right,
-                    "rank": rank,
-                    **{key: value for key, value in outlier.items() if key != "_order"},
-                }
-            )
+        for component in COMPONENTS:
+            stats = pair_stats[left, right, component]
+            comparable = stats.differences.count
+            row = {
+                "target_a": left,
+                "target_b": right,
+                "component": component,
+                "total_rows": stats.total_rows,
+                "mutually_ok_rows": comparable,
+                "matched_success_percentage": 100.0 * comparable / stats.total_rows,
+                "mean_delta_a_minus_b_c": stats.differences.mean,
+                "mean_absolute_delta_c": stats.absolute_sum / comparable,
+                "rmse_c": math.sqrt(stats.squared_sum / comparable),
+                "maximum_absolute_delta_c": float(stats.outliers[0]["absolute_delta_c"]),
+            }
+            for threshold in _THRESHOLDS:
+                label = str(threshold).replace(".", "_")
+                row[f"within_{label}_c_count"] = stats.within[threshold]
+                row[f"within_{label}_c_percentage"] = 100.0 * stats.within[threshold] / comparable
+            pair_rows.append(row)
+            for (left_status, right_status), count in sorted(stats.statuses.items()):
+                pair_status_rows.append(
+                    {
+                        "target_a": left,
+                        "target_b": right,
+                        "component": component,
+                        "target_a_status": left_status,
+                        "target_b_status": right_status,
+                        "count": count,
+                        "percentage": 100.0 * count / stats.total_rows,
+                    }
+                )
+            for rank, outlier in enumerate(stats.outliers, 1):
+                outlier_rows.append(
+                    {
+                        "target_a": left,
+                        "target_b": right,
+                        "component": component,
+                        "rank": rank,
+                        **{key: value for key, value in outlier.items() if key != "_order"},
+                    }
+                )
     return {
         "run_summary": run_summary,
         "target_summary": pd.DataFrame(target_rows),
@@ -230,6 +238,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         [
             "target_a",
             "target_b",
+            "component",
             "mutually_ok_rows",
             "mean_delta_a_minus_b_c",
             "mean_absolute_delta_c",
@@ -241,6 +250,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         columns={
             "target_a": "Target A",
             "target_b": "Target B",
+            "component": "Component",
             "mutually_ok_rows": "Mutually ok",
             "mean_delta_a_minus_b_c": "Mean A-B (C)",
             "mean_absolute_delta_c": "MAE (C)",
@@ -250,10 +260,19 @@ def _markdown(frames: dict[str, Any]) -> str:
         }
     )
     target = frames["target_summary"][
-        ["target", "total_rows", "ok_rows", "non_ok_rows", "ok_percentage", "mean_value_c"]
+        [
+            "target",
+            "component",
+            "total_rows",
+            "ok_rows",
+            "non_ok_rows",
+            "ok_percentage",
+            "mean_value_c",
+        ]
     ].rename(
         columns={
             "target": "Target",
+            "component": "Component",
             "total_rows": "Rows",
             "ok_rows": "Ok",
             "non_ok_rows": "Non-ok",
@@ -266,6 +285,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         [
             "target_a",
             "target_b",
+            "component",
             "row_id",
             "target_a_value_c",
             "target_b_value_c",
@@ -275,6 +295,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         columns={
             "target_a": "Target A",
             "target_b": "Target B",
+            "component": "Component",
             "row_id": "Row ID",
             "target_a_value_c": "A (C)",
             "target_b_value_c": "B (C)",
@@ -288,6 +309,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         [
             "target_a",
             "target_b",
+            "component",
             "target_a_status",
             "target_b_status",
             "count",
@@ -297,6 +319,7 @@ def _markdown(frames: dict[str, Any]) -> str:
         columns={
             "target_a": "Target A",
             "target_b": "Target B",
+            "component": "Component",
             "target_a_status": "A status",
             "target_b_status": "B status",
             "count": "Rows",

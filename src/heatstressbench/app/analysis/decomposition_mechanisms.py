@@ -297,8 +297,8 @@ def _status_pathologies(
     rows: list[dict[str, object]] = []
     for target, frame in component_frames.items():
         for component, status_column in (
-            ("tg", "globe_status"),
-            ("tnwb", "natural_wet_bulb_status"),
+            ("tg", "tg_status"),
+            ("tnwb", "tnwb_status"),
         ):
             failed = frame[~frame[status_column].eq("ok")]
             for record in failed.itertuples(index=False):

@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from heatstressbench.app import provenance
+from heatstressbench.app.analysis.results import COMPARISON_RESULT_SCHEMA_ID, RESULT_HEADER
 from heatstressbench.app.audit import audit_run
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.data.adapters import wbgt_bundle
@@ -138,18 +139,23 @@ def _fake_process(
         with workload.open(encoding="ascii", newline="") as stream:
             workload_rows = list(csv.DictReader(stream))
         row_count = len(workload_rows)
-        lines = ["cycle_ordinal,row_id,row_ordinal,status,value_c\n"]
-        for cycle in range(1, cycles + 1):
-            for ordinal in range(1, row_count + 1):
-                lines.append(f"{cycle},wbgt-row-{ordinal:08d},{ordinal},ok,30\n")
-        results = "".join(lines).encode("ascii")
-        (output / "results.csv").write_bytes(results)
         resolved_configuration = read_object(configuration)
-        if (
+        decomposition = (
             resolved_configuration.get("source", {}).get("schema_id")
             == "hsb-wbgt-decomposition-sweep-v2"
             and resolved_configuration.get("execution_mode") == "comparison"
-        ):
+        )
+        lines = [",".join(RESULT_HEADER) + "\n"]
+        for cycle in range(1, cycles + 1):
+            for ordinal, row in enumerate(workload_rows, 1):
+                tg = float(row["air_temperature_c"]) if decomposition else 30.0
+                tnwb = (30.0 - 0.3 * tg) / 0.7 if decomposition else 30.0
+                lines.append(
+                    f"{cycle},wbgt-row-{ordinal:08d},{ordinal},ok,30,ok,{tg!r},ok,{tnwb!r}\n"
+                )
+        results = "".join(lines).encode("ascii")
+        (output / "results.csv").write_bytes(results)
+        if decomposition:
             component_lines = [",".join(COMPONENT_HEADER) + "\n"]
             for cycle in range(1, cycles + 1):
                 for ordinal, row in enumerate(workload_rows, start=1):
@@ -191,9 +197,11 @@ def _fake_process(
         )
         manifest = {
             "cycles": cycles,
+            "format_version": 2,
             "image_id": image_id,
             "result_rows": row_count * cycles,
             "results_sha256": hashlib.sha256(results).hexdigest(),
+            "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
             "run_configuration_sha256": sha256_file(configuration),
             "target_id": target,
         }
@@ -656,7 +664,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "3.2"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "4.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -745,7 +753,7 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     candidate = yaml.safe_load(replacement.read_bytes())
     assert candidate["versions"]["0.4-6"] == {
         "revision": {"version": "0.4-6"},
-        "adapter_profile": "meteor-wbgt-v1",
+        "adapter_profile": "meteor-wbgt-v2",
         "tested": [{"dataset": "generator-n", "mode": "comparison"}],
         "acquisition": {
             "source_sha256": "b" * 64,
@@ -1136,7 +1144,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         timeout=5,
     )
 
-    assert result["manifest_version"] == "3.2"
+    assert result["manifest_version"] == "4.0"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]
@@ -1411,16 +1419,24 @@ def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> Non
     _write_rows(workload, [_canonical_row("row-1")])
     output = tmp_path / "output"
     output.mkdir()
-    results = b"cycle_ordinal,row_id,row_ordinal,status,value_c\n1,row-1,1,non-convergent,\n"
+    results = (
+        b"cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,"
+        b"tnwb_status,tnwb_c\n1,row-1,1,non-convergent,,non-convergent,,"
+        b"non-convergent,\n"
+    )
     (output / "results.csv").write_bytes(results)
     configuration_digest = "b" * 64
     manifest = {
         "cycles": 1,
+        "format_version": 2,
         "result_rows": 1,
         "results_sha256": hashlib.sha256(results).hexdigest(),
+        "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
         "run_configuration_sha256": configuration_digest,
         "target_id": "pywbgt",
     }
     (output / "result-manifest.json").write_bytes(canonical_json(manifest))
     identity = result_store("csv").verify(output, workload=workload, cycles=1)
-    assert identity["statuses"] == {"non-convergent": 1}
+    assert identity["statuses"] == {
+        component: {"non-convergent": 1} for component in ("wbgt", "tg", "tnwb")
+    }

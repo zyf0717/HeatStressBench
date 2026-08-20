@@ -7,7 +7,7 @@ versions:
     acquisition:
       source_url: https://files.pythonhosted.org/packages/fa/a5/aeec22f9a35735f62061d133206960b67e72a0ea3ac3ff1ce8bfb5b3e338/thermofeel-2.3.0.tar.gz
       source_sha256: 3546db63e93737e91692973d642c016c1ae832626258e2d8d31aca82fc0fb254
-    adapter_profile: thermofeel-wbgt-liljegren-v1
+    adapter_profile: thermofeel-wbgt-liljegren-v2
     tested:
       - {dataset: generator-n, mode: comparison}
       - {dataset: generator-n, mode: performance}

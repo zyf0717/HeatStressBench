@@ -9,22 +9,30 @@ from collections import Counter
 from pathlib import Path
 from time import perf_counter_ns
 
-from heatstressbench.app.analysis.results import RESULT_HEADER, STATUSES
+from heatstressbench.app.analysis.results import (
+    COMPARISON_RESULT_SCHEMA_ID,
+    RESULT_HEADER,
+    STATUSES,
+)
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 PYARROW_VERSION = "25.0.0"
 ROW_GROUP_SIZE = 100_000
 CSV_BLOCK_SIZE = 8 * 1024 * 1024
-CONVERTER_ID = "hsb-result-csv-to-parquet-v2"
+CONVERTER_ID = "hsb-result-csv-to-parquet-v3"
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 RESULT_SCHEMA = (
     ("cycle_ordinal", "uint32", False),
     ("row_id", "utf8", False),
     ("row_ordinal", "uint32", False),
-    ("status", "utf8-dictionary", False),
-    ("value_c", "float64", True),
+    ("wbgt_status", "utf8-dictionary", False),
+    ("wbgt_c", "float64", True),
+    ("tg_status", "utf8-dictionary", False),
+    ("tg_c", "float64", True),
+    ("tnwb_status", "utf8-dictionary", False),
+    ("tnwb_c", "float64", True),
 )
 DIAGNOSTIC_HEADER = (
     "cycle_ordinal",
@@ -100,8 +108,12 @@ def _schema(pa: object) -> object:
             pa.field("cycle_ordinal", pa.uint32(), nullable=False),  # type: ignore[attr-defined]
             pa.field("row_id", pa.string(), nullable=False),  # type: ignore[attr-defined]
             pa.field("row_ordinal", pa.uint32(), nullable=False),  # type: ignore[attr-defined]
-            pa.field("status", pa.string(), nullable=False),  # type: ignore[attr-defined]
-            pa.field("value_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("wbgt_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
+            pa.field("wbgt_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("tg_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
+            pa.field("tg_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("tnwb_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
+            pa.field("tnwb_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
         ]
     )
 
@@ -238,25 +250,28 @@ def _status_counts(status: object, pc: object) -> dict[str, int]:
 
 def _validate_result_batch(
     batch: object, pa: object, pc: object, *, label: str = "adapter result CSV"
-) -> dict[str, int]:
-    status = batch.column("status")  # type: ignore[attr-defined]
-    value = batch.column("value_c")  # type: ignore[attr-defined]
-    if status.null_count or not _all_true(  # type: ignore[attr-defined]
-        pc.is_in(status, value_set=pa.array(sorted(STATUSES))),
-        pc,  # type: ignore[attr-defined]
-    ):
-        raise RunError(f"{label} status differs")
-    successful = pc.equal(status, "ok")  # type: ignore[attr-defined]
-    present = pc.is_valid(value)  # type: ignore[attr-defined]
-    if not _all_true(pc.equal(successful, present), pc):  # type: ignore[attr-defined]
-        failed_with_value = pc.and_(pc.invert(successful), present)  # type: ignore[attr-defined]
-        if _any_true(failed_with_value, pc):
-            raise RunError(f"{label} failed row carries a value")
-        raise RunError(f"{label} successful row is malformed")
-    finite_or_null = pc.or_(pc.invert(present), pc.fill_null(pc.is_finite(value), False))  # type: ignore[attr-defined]
-    if not _all_true(finite_or_null, pc):
-        raise RunError(f"{label} contains a non-finite value")
-    return _status_counts(status, pc)
+) -> dict[str, dict[str, int]]:
+    counts: dict[str, dict[str, int]] = {}
+    for component in ("wbgt", "tg", "tnwb"):
+        status = batch.column(f"{component}_status")  # type: ignore[attr-defined]
+        value = batch.column(f"{component}_c")  # type: ignore[attr-defined]
+        if status.null_count or not _all_true(  # type: ignore[attr-defined]
+            pc.is_in(status, value_set=pa.array(sorted(STATUSES))),
+            pc,  # type: ignore[attr-defined]
+        ):
+            raise RunError(f"{label} {component} status differs")
+        successful = pc.equal(status, "ok")  # type: ignore[attr-defined]
+        present = pc.is_valid(value)  # type: ignore[attr-defined]
+        if not _all_true(pc.equal(successful, present), pc):  # type: ignore[attr-defined]
+            failed_with_value = pc.and_(pc.invert(successful), present)  # type: ignore[attr-defined]
+            if _any_true(failed_with_value, pc):
+                raise RunError(f"{label} failed {component} carries a value")
+            raise RunError(f"{label} successful {component} is malformed")
+        finite_or_null = pc.or_(pc.invert(present), pc.fill_null(pc.is_finite(value), False))
+        if not _all_true(finite_or_null, pc):
+            raise RunError(f"{label} contains a non-finite {component} value")
+        counts[component] = _status_counts(status, pc)
+    return counts
 
 
 class _RowGroupWriter:
@@ -308,14 +323,14 @@ def _convert_results(
     workload: Path,
     cycles: int,
     timings: dict[str, int] | None = None,
-) -> tuple[int, dict[str, int]]:
+) -> tuple[int, dict[str, dict[str, int]]]:
     pa, pq, pc, pacsv = _arrow_csv()
     schema = _schema(pa)
     started = perf_counter_ns()
     _require_header(csv_path, RESULT_HEADER, "adapter result")
     workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
     _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
-    counts = Counter[str]()
+    counts = {component: Counter[str]() for component in ("wbgt", "tg", "tnwb")}
     offset = 0
     try:
         started = perf_counter_ns()
@@ -330,7 +345,12 @@ def _convert_results(
             ),
         )
         _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
-        writer = _parquet_writer(parquet_path, schema, pq, dictionary=["status"])
+        writer = _parquet_writer(
+            parquet_path,
+            schema,
+            pq,
+            dictionary=["wbgt_status", "tg_status", "tnwb_status"],
+        )
         try:
             output = _RowGroupWriter(writer, schema, pa)
             batches = iter(reader)
@@ -350,7 +370,8 @@ def _convert_results(
                     pc,
                     label="adapter result CSV",
                 )
-                counts.update(_validate_result_batch(batch, pa, pc))
+                for component, component_counts in _validate_result_batch(batch, pa, pc).items():
+                    counts[component].update(component_counts)
                 _add_timing(timings, "csv_validation_ns", perf_counter_ns() - started)
                 started = perf_counter_ns()
                 normalized = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
@@ -373,7 +394,10 @@ def _convert_results(
     except BaseException:
         parquet_path.unlink(missing_ok=True)
         raise RunError("adapter result CSV data is malformed") from None
-    return offset, dict(sorted(counts.items()))
+    return offset, {
+        component: dict(sorted(component_counts.items()))
+        for component, component_counts in counts.items()
+    }
 
 
 def _convert_diagnostics(
@@ -498,6 +522,8 @@ def convert_adapter_result(
         or adapter_manifest.get("run_configuration_sha256") != configuration_sha256
         or adapter_manifest.get("image_id") not in {None, image_id}
         or adapter_manifest.get("results_sha256") != csv_sha256
+        or adapter_manifest.get("format_version") != 2
+        or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
     ):
         raise RunError("adapter result manifest identity differs")
     destination.mkdir(parents=True)
@@ -550,13 +576,14 @@ def convert_adapter_result(
             "converter_id": CONVERTER_ID,
             "cycles": cycles,
             "diagnostics": diagnostics_record,
-            "format_version": 2,
+            "format_version": 3,
             "image_id": image_id,
             "parquet_sha256": _timed_sha256(
                 destination / "results.parquet", operational_timings_ns
             ),
             "pyarrow_version": PYARROW_VERSION,
             "result_rows": rows,
+            "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
             "row_group_size": ROW_GROUP_SIZE,
             "schema": [
                 {"name": name, "nullable": nullable, "type": kind}

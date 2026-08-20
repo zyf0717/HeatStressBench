@@ -28,8 +28,12 @@ SCHEMA = pa.schema(
         pa.field("cycle_ordinal", pa.uint32(), nullable=False),
         pa.field("row_id", pa.string(), nullable=False),
         pa.field("row_ordinal", pa.uint32(), nullable=False),
-        pa.field("status", pa.string(), nullable=False),
-        pa.field("value_c", pa.float64(), nullable=True),
+        pa.field("wbgt_status", pa.string(), nullable=False),
+        pa.field("wbgt_c", pa.float64(), nullable=True),
+        pa.field("tg_status", pa.string(), nullable=False),
+        pa.field("tg_c", pa.float64(), nullable=True),
+        pa.field("tnwb_status", pa.string(), nullable=False),
+        pa.field("tnwb_c", pa.float64(), nullable=True),
     ]
 )
 OFFSETS = {
@@ -104,8 +108,12 @@ def _write_result(
             "cycle_ordinal": cycle_ordinals,
             "row_id": row_ids,
             "row_ordinal": list(range(1, len(indices) + 1)) * cycles,
-            "status": statuses,
-            "value_c": values,
+            "wbgt_status": statuses,
+            "wbgt_c": values,
+            "tg_status": statuses,
+            "tg_c": values,
+            "tnwb_status": statuses,
+            "tnwb_c": values,
         },
         schema=SCHEMA,
     )
@@ -113,8 +121,9 @@ def _write_result(
     (directory / "result-manifest.json").write_bytes(
         canonical_json(
             {
-                "format_version": 2,
+                "format_version": 3,
                 "result_rows": len(expanded),
+                "results_schema_id": "hsb-wbgt-comparison-results-csv-v2",
                 "target_id": target,
             }
         )
@@ -170,7 +179,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "3.0",
+                "manifest_version": "4.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "comparison",
@@ -213,9 +222,11 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
     return root
 
 
-def _pair(analysis, left: str, right: str):
+def _pair(analysis, left: str, right: str, component: str = "wbgt"):
     rows = analysis.frames["pairwise_summary"]
-    return rows[(rows.target_a == left) & (rows.target_b == right)].iloc[0]
+    return rows[
+        (rows.target_a == left) & (rows.target_b == right) & (rows.component == component)
+    ].iloc[0]
 
 
 def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
@@ -225,13 +236,13 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     root = _run(tmp_path)
     analysis = analyze_run(root)
 
-    assert len(analysis.frames["pairwise_summary"]) == 21
-    target = analysis.frames["target_summary"].set_index("target")
-    assert target.loc["heatstress", "total_rows"] == 12
-    assert target.loc["heatstress", "mean_value_c"] == pytest.approx(5.5)
-    assert target.loc["liljegren-c", "ok_rows"] == 11
-    assert target.loc["pywbgt", "non_ok_rows"] == 1
-    assert target.loc["heatstress", "operational_execution_seconds"] == 3.0
+    assert len(analysis.frames["pairwise_summary"]) == 63
+    target = analysis.frames["target_summary"].set_index(["target", "component"])
+    assert target.loc[("heatstress", "wbgt"), "total_rows"] == 12
+    assert target.loc[("heatstress", "wbgt"), "mean_value_c"] == pytest.approx(5.5)
+    assert target.loc[("liljegren-c", "wbgt"), "ok_rows"] == 11
+    assert target.loc[("pywbgt", "wbgt"), "non_ok_rows"] == 1
+    assert target.loc[("heatstress", "wbgt"), "operational_execution_seconds"] == 3.0
 
     comparison = _pair(analysis, "heatstress", "liljegren-c")
     assert comparison["total_rows"] == 12
@@ -243,14 +254,20 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
 
     overlap = analysis.frames["pairwise_status_counts"]
     overlap = overlap[
-        (overlap.target_a == "liljegren-c") & (overlap.target_b == "pywbgt")
+        (overlap.target_a == "liljegren-c")
+        & (overlap.target_b == "pywbgt")
+        & (overlap.component == "wbgt")
     ].set_index(["target_a_status", "target_b_status"])
     assert overlap.loc[("ok", "ok"), "count"] == 10
     assert overlap.loc[("non-convergent", "ok"), "count"] == 1
     assert overlap.loc[("ok", "non-convergent"), "count"] == 1
 
     outliers = analysis.frames["pairwise_outliers"]
-    outliers = outliers[(outliers.target_a == "heatstress") & (outliers.target_b == "liljegren-c")]
+    outliers = outliers[
+        (outliers.target_a == "heatstress")
+        & (outliers.target_b == "liljegren-c")
+        & (outliers.component == "wbgt")
+    ]
     assert outliers["rank"].tolist() == list(range(1, 11))
     assert outliers["row_id"].tolist() == [
         "row-000",
@@ -268,9 +285,9 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
 
 def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
     analysis = analyze_run(_run(tmp_path, cycles=2))
-    target = analysis.frames["target_summary"].set_index("target")
-    assert target.loc["heatstress", "total_rows"] == 24
-    assert target.loc["liljegren-c", "ok_rows"] == 22
+    target = analysis.frames["target_summary"].set_index(["target", "component"])
+    assert target.loc[("heatstress", "wbgt"), "total_rows"] == 24
+    assert target.loc[("liljegren-c", "wbgt"), "ok_rows"] == 22
     comparison = _pair(analysis, "liljegren-c", "pywbgt")
     assert comparison["total_rows"] == 24
     assert comparison["mutually_ok_rows"] == 20
@@ -294,7 +311,7 @@ def test_analysis_writes_stable_csv_markdown_and_cli_output(
     assert output == root / "analysis" / "pairwise"
 
     result = write_pairwise_analysis(analysis, output)
-    assert result["pairs"] == 21
+    assert result["pairs"] == 63
     assert sorted(path.name for path in output.iterdir()) == [
         "pairwise-outliers.csv",
         "pairwise-status-counts.csv",
@@ -400,14 +417,22 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     for target in TARGETS:
         directory = root / "results" / "all" / "0001" / target
         directory.mkdir(parents=True, exist_ok=True)
-        content = "cycle_ordinal,row_id,row_ordinal,status,value_c\n" + "".join(
-            f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]}\n" for index in range(4)
+        content = (
+            "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,"
+            "tnwb_status,tnwb_c\n"
+            + "".join(
+                f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]},"
+                f"ok,{index + OFFSETS[target]},ok,{index + OFFSETS[target]}\n"
+                for index in range(4)
+            )
         )
         (directory / "results.csv").write_text(content, encoding="ascii", newline="\n")
         (directory / "result-manifest.json").write_bytes(
             canonical_json(
                 {
                     "result_rows": 4,
+                    "format_version": 2,
+                    "results_schema_id": "hsb-wbgt-comparison-results-csv-v2",
                     "results_sha256": hashlib.sha256(content.encode("ascii")).hexdigest(),
                     "target_id": target,
                 }
@@ -473,7 +498,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "3.0",
+                "manifest_version": "4.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "mode": "comparison",
                 "reproduction": {

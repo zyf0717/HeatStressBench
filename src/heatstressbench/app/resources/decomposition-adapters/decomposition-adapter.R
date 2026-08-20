@@ -7,11 +7,13 @@ fail <- function(message) {
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 4L) fail("expected INPUT OUTPUT CYCLES TARGET")
+if (length(args) != 5L) fail("expected INPUT OUTPUT CYCLES TARGET CONFIG")
 input_path <- args[[1L]]
 output_path <- args[[2L]]
 cycles <- suppressWarnings(as.integer(args[[3L]]))
 target <- args[[4L]]
+config_text <- paste(readLines(args[[5L]], warn = FALSE), collapse = "")
+native_use <- grepl('"mode":"native-use"', config_text, fixed = TRUE)
 if (is.na(cycles) || cycles <= 0L) fail("cycles must be a positive integer")
 if (!target %in% c("heatstress", "heatstress-r", "meteor")) fail("unsupported target")
 
@@ -74,9 +76,9 @@ writeLines(
   paste(
     c(
       "cycle_ordinal", "row_id", "row_ordinal",
-      "globe_status", "globe_value_c",
-      "natural_wet_bulb_status", "natural_wet_bulb_value_c",
-      "wbgt_status", "wbgt_value_c",
+      "tg_status", "tg_c",
+      "tnwb_status", "tnwb_c",
+      "wbgt_status", "wbgt_c",
       "relative_humidity_percent", "air_vapour_pressure_hpa",
       "cosine_solar_zenith", "effective_solar_radiation_w_m2",
       "effective_direct_fraction", "effective_wind_speed_m_s",
@@ -172,6 +174,9 @@ if (target == "heatstress") {
     if (radiation < 10 && angle == 1.57) radiation <- 0
     c(angle, radiation)
   })
+  surface_albedo <- if (native_use) 0.45 else 0.4
+  globe_diameter <- if (native_use) 0.0508 else 0.05
+  minimum_wind <- if (native_use) 0.13 else 0.1
   preprocess <- function(ordinal, wet) {
     rh <- humidity[[ordinal]]
     pressure <- input$pressure_hpa[[ordinal]]
@@ -183,7 +188,7 @@ if (target == "heatstress") {
       cos(sanitized[[ordinal]][[1L]]),
       sanitized[[ordinal]][[2L]],
       input$direct_fraction[[ordinal]],
-      max(input$wind_speed_m_s[[ordinal]], 0.1),
+      max(input$wind_speed_m_s[[ordinal]], minimum_wind),
       pressure,
       get("emis_atm", namespace)(air_k, rh / 100),
       if (is.na(wet)) NA_real_ else get("esat", namespace)(wet + 273.15)
@@ -205,9 +210,9 @@ if (target == "heatstress") {
       residual_tolerance = 1e-4,
       dewpoint_tolerance = 1e-4,
       pressure = input$pressure_hpa,
-      surface_albedo = 0.4,
-      globe_diameter = 0.05,
-      min_wind_speed = 0.1,
+      surface_albedo = surface_albedo,
+      globe_diameter = globe_diameter,
+      min_wind_speed = minimum_wind,
       workers = 1L,
       solar_time = "timestamp",
       direct_fraction = input$direct_fraction

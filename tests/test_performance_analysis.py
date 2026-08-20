@@ -34,7 +34,7 @@ def _performance_process(calls: list[str]):
         result = output / "results.csv"
         with result.open("w", encoding="ascii", newline="") as stream:
             writer = csv.writer(stream)
-            writer.writerow(("cycle_ordinal", "row_id", "row_ordinal", "status", "value_c"))
+            writer.writerow(("cycle_ordinal", "row_id", "row_ordinal", "wbgt_status", "wbgt_c"))
             for cycle in range(1, cycles + 1):
                 for ordinal, row in enumerate(source_rows, 1):
                     writer.writerow((cycle, row["row_id"], ordinal, "ok", "30"))
@@ -42,8 +42,10 @@ def _performance_process(calls: list[str]):
             canonical_json(
                 {
                     "cycles": cycles,
+                    "format_version": 2,
                     "result_rows": len(source_rows) * cycles,
                     "results_sha256": hashlib.sha256(result.read_bytes()).hexdigest(),
+                    "results_schema_id": "hsb-wbgt-performance-results-csv-v2",
                     "target_id": target,
                 }
             )
@@ -135,7 +137,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
     assert manifest["mode"] == "performance"
-    assert manifest["manifest_version"] == "3.2"
+    assert manifest["manifest_version"] == "4.0"
     assert "verification_workers" not in manifest["scheduler"]
     assert "finalizing" in phases
     assert "verifying" not in phases

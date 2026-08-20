@@ -168,7 +168,7 @@ def prepare(
             "dataset": dataset_record,
             "execution": {
                 "component_schema_id": (
-                    "hsb-wbgt-decomposition-components-csv-v1"
+                    "hsb-wbgt-decomposition-components-csv-v2"
                     if adapter.schema_id == "hsb-wbgt-decomposition-sweep-v2"
                     else None
                 ),

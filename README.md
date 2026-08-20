@@ -92,7 +92,7 @@ immutable execution manifest.
 
 ## Configuration
 
-The generated schema `3.2` file selects:
+The generated schema `4.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
@@ -101,15 +101,15 @@ The generated schema `3.2` file selects:
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison mode.
 
-`decomposition-sweep` comparison runs always retain in-target `components.csv`
-evidence and generate `RUN/analysis/decomposition`; the pairwise option affects
-only the generic WBGT comparison report. Decomposition performance runs remain
-WBGT-only.
+Comparison results carry independently status-bound `wbgt_c`, `tg_c`, and `tnwb_c`
+values. `decomposition-sweep` runs additionally retain in-target `components.csv`
+evidence and generate `RUN/analysis/decomposition`; pairwise analysis reports all
+three components. Performance runs retain the WBGT-only timing contract.
 
-Input YAML and resolved run manifests share contract version `3.2`. A minor
-contract update remains backward-readable within major version 3; other majors
-and newer unknown minors are rejected. Earlier numeric manifest versions and
-schema-v1 YAML require the HeatStressBench revision that created them.
+Input YAML and resolved run manifests share contract version `4.0`. A minor
+contract update remains backward-readable within major version 4; other majors
+and newer unknown minors are rejected. Version 3.x, earlier numeric manifest
+versions, and schema-v1 YAML require the HeatStressBench revision that created them.
 
 Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are

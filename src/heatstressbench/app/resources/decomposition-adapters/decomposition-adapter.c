@@ -40,7 +40,8 @@ static void write_components(
     const char *path,
     const InputRow *rows,
     size_t row_count,
-    long cycles
+    long cycles,
+    int native_use
 )
 {
     FILE *stream = fopen(path, "w");
@@ -49,9 +50,9 @@ static void write_components(
     }
     fprintf(
         stream,
-        "cycle_ordinal,row_id,row_ordinal,globe_status,globe_value_c,"
-        "natural_wet_bulb_status,natural_wet_bulb_value_c,"
-        "wbgt_status,wbgt_value_c,relative_humidity_percent,"
+        "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,"
+        "tnwb_status,tnwb_c,"
+        "wbgt_status,wbgt_c,relative_humidity_percent,"
         "air_vapour_pressure_hpa,cosine_solar_zenith,"
         "effective_solar_radiation_w_m2,effective_direct_fraction,"
         "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,"
@@ -73,7 +74,8 @@ static void write_components(
                 row->year, row->month, row->day, row->hour, row->minute,
                 0, 0, row->latitude_deg_north, row->longitude_deg_east,
                 row->radiation_w_m2, row->pressure_hpa, row->air_c,
-                relative_humidity, row->wind_m_s, 2.0, 0.0, 0,
+                relative_humidity, row->wind_m_s,
+                native_use ? 10.0 : 2.0, native_use ? -1.0 : 0.0, 0,
                 &estimated_speed, &globe, &wet, &psychrometric, &wbgt
             );
 
@@ -121,7 +123,7 @@ static void write_components(
                 cza,
                 effective_solar,
                 fdir,
-                fmax((double) row->wind_m_s, 0.13),
+                fmax((double) row->wind_m_s, native_use ? 0.13 : 0.1),
                 (double) row->pressure_hpa,
                 (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
             );
@@ -146,12 +148,13 @@ int main(int argc, char **argv)
     }
     long cycles = parse_cycles(argv[3]);
     int decomposition = strcmp(argv[4], "decomposition") == 0;
-    if (!decomposition) {
+    int native_use = strcmp(argv[4], "native-use") == 0;
+    if (!decomposition && !native_use) {
         fail("component probe requires decomposition mode");
     }
     size_t row_count = 0;
-    InputRow *rows = read_input(argv[1], &row_count, decomposition);
-    write_components(argv[2], rows, row_count, cycles);
+    InputRow *rows = read_input(argv[1], &row_count, 1);
+    write_components(argv[2], rows, row_count, cycles, native_use);
     free(rows);
     return 0;
 }

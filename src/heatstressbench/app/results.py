@@ -15,17 +15,17 @@ from typing import Protocol
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
 
-COMPONENT_SCHEMA_ID = "hsb-wbgt-decomposition-components-csv-v1"
+COMPONENT_SCHEMA_ID = "hsb-wbgt-decomposition-components-csv-v2"
 COMPONENT_HEADER = (
     "cycle_ordinal",
     "row_id",
     "row_ordinal",
-    "globe_status",
-    "globe_value_c",
-    "natural_wet_bulb_status",
-    "natural_wet_bulb_value_c",
+    "tg_status",
+    "tg_c",
+    "tnwb_status",
+    "tnwb_c",
     "wbgt_status",
-    "wbgt_value_c",
+    "wbgt_c",
     "relative_humidity_percent",
     "air_vapour_pressure_hpa",
     "cosine_solar_zenith",
@@ -112,9 +112,9 @@ def _component_identity(
         ):
             raise RunError(f"run component identities differ: {target}")
         values: dict[str, float | None] = {}
-        for prefix in ("globe", "natural_wet_bulb", "wbgt"):
+        for prefix in ("tg", "tnwb", "wbgt"):
             status = row.get(f"{prefix}_status")
-            value_text = row.get(f"{prefix}_value_c", "")
+            value_text = row.get(f"{prefix}_c", "")
             if status not in STATUSES or (status == "ok") != bool(value_text):
                 raise RunError(f"run component status/value semantics differ: {target}")
             values[prefix] = (
@@ -126,22 +126,25 @@ def _component_identity(
                 raise RunError(f"run component numeric evidence differs: {target}")
             if value_text:
                 _finite(value_text, label=name)
-        result_status = getattr(result, "status", None)
-        result_value = getattr(result, "value_c", None)
-        if row["wbgt_status"] != result_status:
-            raise RunError(f"run component WBGT status differs: {target}")
+        for prefix in ("wbgt", "tg", "tnwb"):
+            result_status = getattr(result, f"{prefix}_status", None)
+            result_value = getattr(result, f"{prefix}_c", None)
+            if row[f"{prefix}_status"] != result_status:
+                raise RunError(f"run component {prefix} status differs: {target}")
+            component_value = values[prefix]
+            if component_value is None:
+                if result_value is not None:
+                    raise RunError(f"run component {prefix} value differs: {target}")
+            elif (
+                result_value is None
+                or abs(component_value - float(result_value)) > _COMPONENT_TOLERANCE_C
+            ):
+                raise RunError(f"run component {prefix} value differs: {target}")
         component_wbgt = values["wbgt"]
         if component_wbgt is None:
-            if result_value is not None:
-                raise RunError(f"run component WBGT value differs: {target}")
             continue
-        if (
-            result_value is None
-            or abs(component_wbgt - float(result_value)) > _COMPONENT_TOLERANCE_C
-        ):
-            raise RunError(f"run component WBGT value differs: {target}")
-        globe = values["globe"]
-        wet = values["natural_wet_bulb"]
+        globe = values["tg"]
+        wet = values["tnwb"]
         if globe is None or wet is None:
             raise RunError(f"run component recomposition inputs differ: {target}")
         air = _finite(workload["air_temperature_c"], label="air temperature")
@@ -224,8 +227,12 @@ def _csv_identity(
         "manifest_path": "result-manifest.json",
         "manifest_sha256": digest(output / "result-manifest.json"),
         "results_path": "results.csv",
+        "results_schema_id": manifest["results_schema_id"],
         "results_sha256": digest(output / "results.csv"),
-        "statuses": dict(sorted(Counter(row.status for row in rows).items())),
+        "statuses": {
+            component: dict(sorted(Counter(row.component(component)[0] for row in rows).items()))
+            for component in ("wbgt", "tg", "tnwb")
+        },
     }
     components = output / "components.csv"
     component_fields = {

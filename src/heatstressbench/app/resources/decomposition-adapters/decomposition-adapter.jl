@@ -5,10 +5,12 @@ using Dates
 using HeatStress
 
 fail(message) = (println(stderr, "decomposition-adapter-error: ", message); exit(2))
-length(ARGS) == 3 || fail("expected INPUT OUTPUT CYCLES")
-input_path, output_path, cycles_text = ARGS
+length(ARGS) == 4 || fail("expected INPUT OUTPUT CYCLES CONFIG")
+input_path, output_path, cycles_text, config_path = ARGS
 cycles = tryparse(Int, cycles_text)
 cycles !== nothing && cycles > 0 || fail("cycles must be a positive integer")
+config_text = read(config_path, String)
+native_use = occursin("\"mode\":\"native-use\"", config_text)
 
 expected = [
     "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -16,19 +18,23 @@ expected = [
     "latitude_deg_north", "pressure_hpa", "direct_fraction",
 ]
 lines = readlines(input_path)
-!isempty(lines) && split(lines[1], ",") == expected || fail("input differs")
+header = isempty(lines) ? String[] : split(lines[1], ",")
+all(name in header for name in expected) || fail("input differs")
 rows = [split(line, ",") for line in lines[2:end]]
-!isempty(rows) && all(length(row) == 10 for row in rows) || fail("input differs")
-row_ids = getindex.(rows, 1)
-parse_column(index) = parse.(Float64, getindex.(rows, index))
-air = parse_column(2)
-dew = parse_column(3)
-wind = parse_column(4)
-ghi = parse_column(5)
-times = [DateTime(chop(value; tail=1)) for value in getindex.(rows, 6)]
-longitude = parse_column(7)
-latitude = parse_column(8)
-pressure = parse_column(9)
+!isempty(rows) && all(length(row) == length(header) for row in rows) || fail("input differs")
+column_index(name) = findfirst(==(name), header)
+text_column(name) = getindex.(rows, column_index(name))
+parse_column(name) = parse.(Float64, text_column(name))
+row_ids = text_column("row_id")
+air = parse_column("air_temperature_c")
+dew = parse_column("dew_point_c")
+wind = parse_column("wind_speed_m_s")
+ghi = parse_column("solar_radiation_w_m2")
+times = [DateTime(chop(value; tail=1)) for value in text_column("timestamp_utc")]
+longitude = parse_column("longitude_deg_east")
+latitude = parse_column("latitude_deg_north")
+pressure = parse_column("pressure_hpa")
+dhi = "diffuse_horizontal_w_m2" in header ? parse_column("diffuse_horizontal_w_m2") : nothing
 
 saturation_vapour_pressure_hpa(temperature_c) =
     6.108 * exp(17.27 * temperature_c / (temperature_c + 237.3))
@@ -57,9 +63,9 @@ atmospheric_emissivity = 0.575 .* air_vapour_pressure .^ (1 / 7)
 config = LiljegrenConfig(
     solver=SolverConfig(root_tolerance_k=1e-6, residual_tolerance_k=1e-4),
     dew_point_tolerance_c=1e-4,
-    surface_albedo=0.4,
-    globe_diameter_m=0.05,
-    minimum_wind_speed_m_s=0.1,
+    surface_albedo=native_use ? 0.45 : 0.4,
+    globe_diameter_m=native_use ? 0.0508 : 0.05,
+    minimum_wind_speed_m_s=native_use ? 0.13 : 0.1,
 )
 
 status(value) = ismissing(value) ? "non-convergent" :
@@ -69,24 +75,40 @@ field(value, state) = state == "ok" ? repr(value) : ""
 open(output_path, "w") do stream
     println(
         stream,
-        "cycle_ordinal,row_id,row_ordinal,globe_status,globe_value_c,",
-        "natural_wet_bulb_status,natural_wet_bulb_value_c,wbgt_status,wbgt_value_c",
+        "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,",
+        "tnwb_status,tnwb_c,wbgt_status,wbgt_c",
         ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith,",
         "effective_solar_radiation_w_m2,effective_direct_fraction,",
         "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,",
         "wet_bulb_saturation_vapour_pressure_hpa",
     )
     for cycle in 1:cycles
-        result = liljegren_wbgt_batch(
-            air, dew, wind, times, longitude, latitude;
-            ghi_w_m2=ghi,
-            pressure_hpa=pressure,
-            partition=LiljegrenClearnessFraction(),
-            wind_height_m=2.0,
-            wind_height_policy=NoWindHeightAdjustment(),
-            config=config,
-            threaded=false,
-        )
+        result = if native_use
+            dhi === nothing && fail("native diffuse radiation is unavailable")
+            liljegren_wbgt_batch(
+                air, dew, wind, times, longitude, latitude;
+                ghi_w_m2=ghi,
+                dhi_w_m2=dhi,
+                pressure_hpa=pressure,
+                wind_height_m=10.0,
+                wind_height_policy=LiljegrenStabilityPowerLaw(),
+                terrain=Rural(),
+                vertical_temperature_difference_c=-1.0,
+                config=config,
+                threaded=false,
+            )
+        else
+            liljegren_wbgt_batch(
+                air, dew, wind, times, longitude, latitude;
+                ghi_w_m2=ghi,
+                pressure_hpa=pressure,
+                partition=LiljegrenClearnessFraction(),
+                wind_height_m=2.0,
+                wind_height_policy=NoWindHeightAdjustment(),
+                config=config,
+                threaded=false,
+            )
+        end
         for ordinal in eachindex(row_ids)
             globe = result.globe_temperature_c[ordinal]
             wet = result.natural_wet_bulb_c[ordinal]

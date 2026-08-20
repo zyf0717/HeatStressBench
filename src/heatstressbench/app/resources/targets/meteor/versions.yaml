@@ -6,7 +6,7 @@ versions:
       version: 0.4-5
     acquisition:
       source_sha256: 91a38df68443d6b76adbc5b994c52926c0a5e61aea820589b1a0bd9149748fcd
-    adapter_profile: meteor-wbgt-v1
+    adapter_profile: meteor-wbgt-v2
     tested:
       - {dataset: generator-n, mode: comparison}
       - {dataset: generator-n, mode: performance}
@@ -23,7 +23,7 @@ versions:
       version: 0.4-4
     acquisition:
       source_sha256: 07edcf7030abf148fd71c54871319a711564ff8266955302891cbd19f649a13f
-    adapter_profile: meteor-wbgt-v1
+    adapter_profile: meteor-wbgt-v2
     tested:
       - {dataset: generator-n, mode: comparison}
       - {dataset: generator-n, mode: performance}

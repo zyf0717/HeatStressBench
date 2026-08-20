@@ -9,7 +9,7 @@ versions:
       path: src/wbgt.c.original
       git_blob: 7bc6e6ddd76a538d6454b27e9b252667846e6c9b
       file_sha256: 1bd6bd3a8365225dc9f872e8674c5f76b6fcd62a6edda08df087010e44617d90
-    adapter_profile: liljegren-c-wbgt-native-v1
+    adapter_profile: liljegren-c-wbgt-native-v2
     tested:
       - {dataset: generator-n, mode: comparison}
       - {dataset: generator-n, mode: performance}

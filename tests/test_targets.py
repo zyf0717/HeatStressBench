@@ -16,13 +16,10 @@ from heatstressbench.errors import TargetError
 from heatstressbench.framework.execution import Measurement
 
 
-def test_decomposition_execution_mode_is_explicit() -> None:
-    comparison = resolve_target_configuration(
-        "heatstress", "decomposition", execution_mode="comparison"
-    )
-    performance = resolve_target_configuration(
-        "heatstress", "decomposition", execution_mode="performance"
-    )
+@pytest.mark.parametrize("variant", ["generated", "decomposition", "nasa-power", "era5"])
+def test_execution_mode_is_explicit_in_every_target_configuration(variant: str) -> None:
+    comparison = resolve_target_configuration("heatstress", variant, execution_mode="comparison")
+    performance = resolve_target_configuration("heatstress", variant, execution_mode="performance")
 
     assert comparison.value["execution_mode"] == "comparison"
     assert performance.value["execution_mode"] == "performance"
