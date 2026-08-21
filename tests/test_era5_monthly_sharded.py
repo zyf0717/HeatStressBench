@@ -281,6 +281,20 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         assert all(array.shape == (24, 2, 2) for array in loader(0, 2).values())
 
     materialized = materialize_target_shards(dataset, shards[0], tmp_path / "workloads")
+    first_rows = {}
+    for target, workload in materialized.targets.items():
+        with workload.path.open(encoding="ascii", newline="") as stream:
+            first_rows[target] = next(csv.DictReader(stream))
+    assert {target: row["timestamp_utc"] for target, row in first_rows.items()} == {
+        "heatstress": "2025-01-01T23:00:00Z",
+        "heatstress-r": "2025-01-01T23:30:00Z",
+        "heatstress-jl": "2025-01-01T23:30:00Z",
+        "liljegren-c": "2025-01-01T23:30:00Z",
+        "meteor": "2025-01-01T23:30:00Z",
+        "pywbgt": "2025-01-02T00:00:00Z",
+        "thermofeel": "2025-01-01T23:30:00Z",
+    }
+    assert first_rows["pywbgt"]["source_interval_start_utc"] == "2025-01-01T23:00:00Z"
     with materialized.targets["liljegren-c"].path.open(encoding="ascii", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 48

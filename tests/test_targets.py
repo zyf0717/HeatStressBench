@@ -270,6 +270,41 @@ def test_liljegren_c_native_adapter_uses_explicit_lapse_rate_assumption() -> Non
     assert "liljegren-c-era5-global-native-v3" in era5
 
 
+def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
+    adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
+    source = " ".join((adapters / "adapter.c").read_text().split())
+
+    assert "char *row_id;" in source
+    assert "(!decomposition && strcmp(fields[0], expected_id) != 0)" in source
+    assert "row->row_id = strdup(fields[0]);" in source
+    assert "row->minute != (native_use ? 30 : 0)" in source
+    assert "(!decomposition && !native_use && direct_fraction != 0.8f)" in source
+    assert "free(rows[index].row_id);" in source
+
+
+def test_comparison_dispatch_skips_primary_for_native_component_targets() -> None:
+    dispatch = (
+        Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
+    ).read_text()
+
+    assert (
+        "heatstress|heatstress-r|heatstress-jl|liljegren-c|pywbgt) native_components=1"
+    ) in dispatch
+    assert 'if [ "$native_components" -eq 0 ]; then\n    run_adapter "$@"' in dispatch
+    assert 'write_native_component_manifest "$target_id" "$2" "$3" "$4"' in dispatch
+    assert r"\"component_strategy\":\"native-single-pass\"" in dispatch
+    native_case = dispatch.split('case "$target_id" in', 1)[1].split("esac", 1)[0]
+    assert "thermofeel" not in native_case
+    assert "meteor" not in native_case
+
+
+def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    pywbgt = " ".join((resources / "pywbgt/adapters/adapter.py").read_text().split())
+
+    assert "(not decomposition and np.any(direct != 0.8))" in pywbgt
+
+
 def test_target_images_use_semantic_multi_architecture_bases() -> None:
     targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
     expected = {

@@ -153,8 +153,8 @@ int main(int argc, char **argv)
         fail("component probe requires decomposition mode");
     }
     size_t row_count = 0;
-    InputRow *rows = read_input(argv[1], &row_count, 1);
+    InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
     write_components(argv[2], rows, row_count, cycles, native_use);
-    free(rows);
+    free_input(rows, row_count);
     return 0;
 }

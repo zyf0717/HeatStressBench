@@ -46,7 +46,7 @@ extern int calc_wbgt(
 extern float esat(double temperature_k, int phase);
 
 typedef struct {
-    char row_id[18];
+    char *row_id;
     float air_c;
     float dew_c;
     float wind_m_s;
@@ -87,7 +87,12 @@ static int days_in_month(int year, int month)
     return days[month];
 }
 
-static void parse_timestamp(const char *text, InputRow *row, size_t ordinal)
+static void parse_timestamp(
+    const char *text,
+    InputRow *row,
+    size_t ordinal,
+    int native_use
+)
 {
     int second;
     int consumed = 0;
@@ -110,7 +115,7 @@ static void parse_timestamp(const char *text, InputRow *row, size_t ordinal)
         row->month < 1 || row->month > 12 ||
         row->day < 1 || row->day > days_in_month(row->year, row->month) ||
         row->hour < 0 || row->hour > 23 ||
-        row->minute != 0 || second != 0) {
+        row->minute != (native_use ? 30 : 0) || second != 0) {
         fail_row("timestamp is outside the target UTC-hour domain", ordinal);
     }
 }
@@ -158,7 +163,12 @@ static void strip_canonical_line(char *line, ssize_t length)
     line[length - 1] = '\0';
 }
 
-static InputRow *read_input(const char *path, size_t *row_count, int decomposition)
+static InputRow *read_input(
+    const char *path,
+    size_t *row_count,
+    int decomposition,
+    int native_use
+)
 {
     FILE *stream = fopen(path, "r");
     if (stream == NULL) {
@@ -202,17 +212,21 @@ static InputRow *read_input(const char *path, size_t *row_count, int decompositi
 
         char expected_id[18];
         snprintf(expected_id, sizeof(expected_id), "wbgt-row-%08zu", ordinal);
-        if (strcmp(fields[0], expected_id) != 0) {
+        if (fields[0][0] == '\0' ||
+            (!decomposition && strcmp(fields[0], expected_id) != 0)) {
             fail_row("row ID or order differs", ordinal);
         }
 
         InputRow *row = &rows[count];
-        memcpy(row->row_id, expected_id, sizeof(expected_id));
+        row->row_id = strdup(fields[0]);
+        if (row->row_id == NULL) {
+            fail("cannot allocate row ID");
+        }
         row->air_c = parse_float(fields[1], "air temperature", ordinal);
         row->dew_c = parse_float(fields[2], "dew point", ordinal);
         row->wind_m_s = parse_float(fields[3], "wind speed", ordinal);
         row->radiation_w_m2 = parse_float(fields[4], "solar radiation", ordinal);
-        parse_timestamp(fields[5], row, ordinal);
+        parse_timestamp(fields[5], row, ordinal, native_use);
         row->longitude_deg_east = parse_float(fields[6], "longitude", ordinal);
         row->latitude_deg_north = parse_float(fields[7], "latitude", ordinal);
         row->pressure_hpa = parse_float(fields[8], "pressure", ordinal);
@@ -221,7 +235,7 @@ static InputRow *read_input(const char *path, size_t *row_count, int decompositi
         if (row->dew_c > row->air_c || row->wind_m_s < 0.0f ||
             row->radiation_w_m2 < 0.0f || row->pressure_hpa <= 0.0f ||
             (!decomposition && row->pressure_hpa != 1010.0f) ||
-            direct_fraction != 0.8f) {
+            (!decomposition && !native_use && direct_fraction != 0.8f)) {
             fail_row("input violates the target-native configuration", ordinal);
         }
         ++count;
@@ -239,6 +253,14 @@ static InputRow *read_input(const char *path, size_t *row_count, int decompositi
     }
     *row_count = count;
     return rows;
+}
+
+static void free_input(InputRow *rows, size_t row_count)
+{
+    for (size_t index = 0; index < row_count; ++index) {
+        free(rows[index].row_id);
+    }
+    free(rows);
 }
 
 static long parse_cycles(const char *text)
@@ -362,9 +384,9 @@ int main(int argc, char **argv)
     if (!decomposition && strcmp(argv[4], "generated") != 0) {
         fail("input mode differs");
     }
-    InputRow *rows = read_input(argv[1], &row_count, decomposition);
+    InputRow *rows = read_input(argv[1], &row_count, decomposition, 0);
     write_results(argv[2], rows, row_count, cycles);
-    free(rows);
+    free_input(rows, row_count);
 
     printf("%zu\n", row_count * (size_t) cycles);
     return 0;

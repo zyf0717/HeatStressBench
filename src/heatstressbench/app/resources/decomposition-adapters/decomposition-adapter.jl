@@ -3,6 +3,7 @@
 
 using Dates
 using HeatStress
+include(joinpath(@__DIR__, "realistic_status.jl"))
 
 fail(message) = (println(stderr, "decomposition-adapter-error: ", message); exit(2))
 length(ARGS) == 4 || fail("expected INPUT OUTPUT CYCLES CONFIG")
@@ -11,6 +12,9 @@ cycles = tryparse(Int, cycles_text)
 cycles !== nothing && cycles > 0 || fail("cycles must be a positive integer")
 config_text = read(config_path, String)
 native_use = occursin("\"mode\":\"native-use\"", config_text)
+diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
+diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
+diagnostics_enabled = diagnostics_setting == "1"
 
 expected = [
     "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -71,72 +75,117 @@ config = LiljegrenConfig(
 status(value) = ismissing(value) ? "non-convergent" :
     !isfinite(value) ? "non-finite" : "ok"
 field(value, state) = state == "ok" ? repr(value) : ""
+cell(value) = (ismissing(value) || isnothing(value)) ? "" :
+    value isa AbstractFloat ? repr(value) : string(value)
 
-open(output_path, "w") do stream
-    println(
-        stream,
-        "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,",
-        "tnwb_status,tnwb_c,wbgt_status,wbgt_c",
-        ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith,",
-        "effective_solar_radiation_w_m2,effective_direct_fraction,",
-        "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,",
-        "wet_bulb_saturation_vapour_pressure_hpa",
+options = if native_use
+    dhi === nothing && fail("native diffuse radiation is unavailable")
+    (;
+        ghi_w_m2=ghi,
+        dhi_w_m2=dhi,
+        pressure_hpa=pressure,
+        wind_height_m=10.0,
+        wind_height_policy=LiljegrenStabilityPowerLaw(),
+        terrain=Rural(),
+        vertical_temperature_difference_c=-1.0,
+        config=config,
+        threaded=false,
     )
-    for cycle in 1:cycles
-        result = if native_use
-            dhi === nothing && fail("native diffuse radiation is unavailable")
-            liljegren_wbgt_batch(
-                air, dew, wind, times, longitude, latitude;
-                ghi_w_m2=ghi,
-                dhi_w_m2=dhi,
-                pressure_hpa=pressure,
-                wind_height_m=10.0,
-                wind_height_policy=LiljegrenStabilityPowerLaw(),
-                terrain=Rural(),
-                vertical_temperature_difference_c=-1.0,
-                config=config,
-                threaded=false,
-            )
-        else
-            liljegren_wbgt_batch(
-                air, dew, wind, times, longitude, latitude;
-                ghi_w_m2=ghi,
-                pressure_hpa=pressure,
-                partition=LiljegrenClearnessFraction(),
-                wind_height_m=2.0,
-                wind_height_policy=NoWindHeightAdjustment(),
-                config=config,
-                threaded=false,
-            )
-        end
-        for ordinal in eachindex(row_ids)
-            globe = result.globe_temperature_c[ordinal]
-            wet = result.natural_wet_bulb_c[ordinal]
-            wbgt = result.wbgt_c[ordinal]
-            globe_status = status(globe)
-            wet_status = status(wet)
-            wbgt_status = status(wbgt)
-            println(
-                stream,
-                join(
-                    (
-                        cycle, row_ids[ordinal], ordinal,
-                        globe_status, field(globe, globe_status),
-                        wet_status, field(wet, wet_status),
-                        wbgt_status, field(wbgt, wbgt_status),
-                        relative_humidity[ordinal],
-                        air_vapour_pressure[ordinal],
-                        cosine_zenith[ordinal],
-                        effective_solar[ordinal],
-                        effective_direct[ordinal],
-                        effective_wind[ordinal],
-                        pressure[ordinal],
-                        atmospheric_emissivity[ordinal],
-                        wet_status == "ok" ? saturation_vapour_pressure_hpa(wet) : "",
+else
+    (;
+        ghi_w_m2=ghi,
+        pressure_hpa=pressure,
+        partition=LiljegrenClearnessFraction(),
+        wind_height_m=2.0,
+        wind_height_policy=NoWindHeightAdjustment(),
+        config=config,
+        threaded=false,
+    )
+end
+
+diagnostics_path = joinpath(dirname(output_path), "diagnostics.csv")
+diagnostic_stream = diagnostics_enabled ? open(diagnostics_path, "w") : nothing
+try
+    open(output_path, "w") do stream
+        println(
+            stream,
+            "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,",
+            "tnwb_status,tnwb_c,wbgt_status,wbgt_c",
+            ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith,",
+            "effective_solar_radiation_w_m2,effective_direct_fraction,",
+            "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,",
+            "wet_bulb_saturation_vapour_pressure_hpa",
+        )
+        diagnostics_enabled && write(
+            diagnostic_stream,
+            "cycle_ordinal,row_id,row_ordinal,input_status,irradiance_closure_mismatch,globe_reason,natural_wet_bulb_reason,globe_value_c,natural_wet_bulb_value_c,wbgt_value_c,supplied_wind_speed_m_s,measurement_height_m,reference_height_m,wind_speed_at_reference_height_m_s,effective_wind_speed_m_s,stability_class,power_law_exponent,stability_class_supplied,height_adjusted,minimum_wind_floor_applied\n",
+        )
+        for cycle in 1:cycles
+            execution = diagnostics_enabled ?
+                diagnose_liljegren_batch(
+                    air, dew, wind, times, longitude, latitude; options...
+                ) :
+                liljegren_wbgt_batch(
+                    air, dew, wind, times, longitude, latitude; options...
+                )
+            result = diagnostics_enabled ? execution.result : execution
+            for ordinal in eachindex(row_ids)
+                globe = result.globe_temperature_c[ordinal]
+                wet = result.natural_wet_bulb_c[ordinal]
+                wbgt = result.wbgt_c[ordinal]
+                globe_status = status(globe)
+                wet_status = status(wet)
+                wbgt_status = status(wbgt)
+                println(
+                    stream,
+                    join(
+                        (
+                            cycle, row_ids[ordinal], ordinal,
+                            globe_status, field(globe, globe_status),
+                            wet_status, field(wet, wet_status),
+                            wbgt_status, field(wbgt, wbgt_status),
+                            relative_humidity[ordinal],
+                            air_vapour_pressure[ordinal],
+                            cosine_zenith[ordinal],
+                            effective_solar[ordinal],
+                            effective_direct[ordinal],
+                            effective_wind[ordinal],
+                            pressure[ordinal],
+                            atmospheric_emissivity[ordinal],
+                            wet_status == "ok" ? saturation_vapour_pressure_hpa(wet) : "",
+                        ),
+                        ",",
                     ),
-                    ",",
-                ),
-            )
+                )
+                diagnostics_enabled || continue
+                wind_diagnostic = execution.wind_height
+                diagnostic_values = (
+                    execution.input_status[ordinal],
+                    execution.irradiance.closure_mismatch[ordinal],
+                    execution.globe.reason[ordinal],
+                    execution.natural_wet_bulb.reason[ordinal],
+                    execution.globe.value_c[ordinal],
+                    execution.natural_wet_bulb.value_c[ordinal],
+                    wbgt,
+                    wind_diagnostic.supplied_wind_speed_m_s[ordinal],
+                    wind_diagnostic.measurement_height_m[ordinal],
+                    wind_diagnostic.reference_height_m[ordinal],
+                    wind_diagnostic.wind_speed_at_reference_height_m_s[ordinal],
+                    wind_diagnostic.effective_wind_speed_m_s[ordinal],
+                    wind_diagnostic.stability_class[ordinal],
+                    wind_diagnostic.power_law_exponent[ordinal],
+                    wind_diagnostic.stability_class_supplied[ordinal],
+                    wind_diagnostic.height_adjusted[ordinal],
+                    wind_diagnostic.minimum_wind_floor_applied[ordinal],
+                )
+                println(
+                    diagnostic_stream,
+                    cycle, ",", row_ids[ordinal], ",", ordinal, ",",
+                    join(cell.(diagnostic_values), ","),
+                )
+            end
         end
     end
+finally
+    diagnostics_enabled && close(diagnostic_stream)
 end

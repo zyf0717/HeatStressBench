@@ -117,7 +117,7 @@ def read_input(
         or np.any((latitude < -90) | (latitude > 90))
         or np.any(pressure <= 0)
         or (not decomposition and np.any(pressure != 1010))
-        or np.any(direct != 0.8)
+        or (not decomposition and np.any(direct != 0.8))
     ):
         fail("input violates the pywbgt run configuration")
     return row_ids, arrays, np.asarray(timestamps, dtype="datetime64[s]")

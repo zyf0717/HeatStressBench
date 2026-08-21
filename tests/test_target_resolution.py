@@ -61,6 +61,35 @@ def test_realistic_resolution_preserves_legacy_effective_semantics(
     )
 
 
+def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
+    for target in ("heatstress-r", "heatstress-jl", "liljegren-c", "thermofeel"):
+        control = resolve_target_configuration(target, "era5").value["controls"][
+            "solar_geometry_midpoint"
+        ]
+        assert control["effective"]["source_field"] == "solar_geometry_time_utc"
+        assert control["effective"]["transformation"] == "identity-v1"
+        assert control["transport"] == "midpoint timestamp"
+
+    heatstress = resolve_target_configuration("heatstress", "era5").value
+    assert "solar_geometry_midpoint" not in heatstress["controls"]
+    assert heatstress["native_controls"]["timestamp_policy"] == "interval-start-utc-hour"
+
+    meteor = resolve_target_configuration("meteor", "era5").value
+    assert "solar_geometry_midpoint" not in meteor["controls"]
+    assert meteor["native_controls"]["solar_geometry"] == "calendar-date-latitude-1200-utc"
+
+    pywbgt = resolve_target_configuration("pywbgt", "era5").value
+    assert pywbgt["controls"]["solar_geometry_midpoint"]["transport"] == (
+        "interval-end timestamp minus half of 60-minute average"
+    )
+    assert pywbgt["native_controls"]["timestamp"] == {
+        "averaging_period_minutes": "60",
+        "effective_geometry_time": "interval-midpoint",
+        "source_timestamp": "interval-start",
+        "supplied_target_timestamp": "interval-end",
+    }
+
+
 @pytest.mark.parametrize("target", TARGETS)
 def test_generated_resolution_comes_from_target_capability(target: str) -> None:
     resolved = resolve_target_configuration(target, "generated")
