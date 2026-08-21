@@ -9,17 +9,51 @@ images, or execute targets.
 `hsb doctor [CONFIG]` provides a read-only environment report. With a config it
 checks only the provider and optional dependencies that config requires.
 
-`hsb run CONFIG` validates first, prepares the dataset, automatically reuses or
-builds each target image, writes immutable execution identity, executes bounded
-shards or performance rounds, validates and checkpoints each output inline,
-finalizes aggregate verification coverage, performs requested analysis, and
-writes the final bundle inventory. Explicit `hsb verify RUN [--workers N]` is the
-separate full-artifact audit operation.
+`hsb run CONFIG` performs validated resolution, execution, inline verification,
+requested analysis, and terminal inventory. `hsb verify RUN [--workers N]` is a
+separate full-artifact audit.
 
-Every execution unit records attempts atomically in `state.json`. A crash leaves
-either the prior complete JSON value or the next complete value. Resume skips
-successful units. Comparison scheduling bounds materialization and target
-concurrency; performance scheduling uses deterministic cyclic target order.
+Comparison shards may run concurrently within manifest limits; `state.json`
+mutations remain serialized and atomic.
+
+```mermaid
+sequenceDiagram
+    participant E as Run engine
+    participant D as Dataset adapter
+    participant S as state.json
+    participant C as Target container
+    participant R as Result store
+
+    E->>D: Materialize one bounded shard
+    D-->>E: Per-target workloads, maps, digests, and rejections
+    loop Targets in manifest order
+        E->>S: Read cached unit evidence
+        alt Verified artifact is still present
+            S-->>E: Skip completed unit
+        else Unit requires execution
+            E->>S: Checkpoint running attempt
+            E->>C: Workload + effective configuration + image identity
+            C-->>E: Result artifacts or failure
+            alt Container and result contract succeed
+                E->>R: Validate, convert, and atomically commit
+                R-->>E: Content-bound result record
+                E->>S: Checkpoint succeeded unit + verification evidence
+            else Execution or validation fails
+                E->>S: Checkpoint failure + retained log path
+            end
+        end
+    end
+    Note over E,S: After every planned unit succeeds
+    E->>S: Seal aggregate verification coverage
+```
+
+Performance mode uses the same resolved identities and atomic unit history, but
+materializes one combined workload per target, calibrates a common timeout, runs
+warmups, and measures targets in deterministic cyclic order. It retains
+`observations.csv` and `summary.json` rather than comparison result shards.
+
+Atomic replacement means a crash leaves either the prior or next complete
+`state.json`. Resume skips verified units.
 
 Known input and operational failures are rendered without Python tracebacks.
 Use `--debug` for unexpected failures. Target failures identify the unit,

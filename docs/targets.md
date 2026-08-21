@@ -49,6 +49,28 @@ These snapshots explicitly preserve non-equivalent API behavior such as wind
 height handling, radiation partition, solar timing, solver tolerance, pressure,
 and internal derivation policies.
 
+```mermaid
+flowchart TD
+    version["Exact target version or revision"] --> recipe["Recipe and verified upstream identity"]
+    catalog["Optional versions.yaml coverage record"] --> recipe
+    recipe --> image["One normal target image"]
+
+    capabilities["Target capabilities"] --> resolution["Resolve target-effective behavior"]
+    semantics["Dataset semantics and run mode"] --> resolution
+    wind["Effective wind height"] --> resolution
+    resolution --> config["Immutable target configuration snapshot"]
+
+    shard["Verified provider shard"] --> projection["Host-side target projection"]
+    resolution --> projection
+    projection --> workload["Adapter workload + row identity"]
+
+    image --> invocation["Isolated container invocation"]
+    config --> invocation
+    workload --> invocation
+    invocation --> contract["Strict result contract"]
+    contract --> evidence["Committed result + content-bound verification evidence"]
+```
+
 HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
 YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
 from canonical 10 m wind with Thermofeel's public Liljegren conversion and
@@ -56,11 +78,8 @@ earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
 Liljegren C, thermofeel, and pywbgt keep their built-in height treatment and
 always receive 10 m wind.
 
-There is one normal runtime image per target. Generated, NASA POWER, ERA5, and
-strict CSV data are projected on the host to the adapter workload expected by
-that same image. Decomposition comparison adapters emit authoritative WBGT and
-component evidence in the same container invocation; no probe image or host source
-mount is used.
+Decomposition comparison adapters emit authoritative WBGT and component evidence
+in the same container invocation; no probe image or host source mount is used.
 
 Normal runs build or reuse matching images automatically. `hsb target ...` is a
 secondary diagnostic interface for inspecting recipes and isolated adapters.
