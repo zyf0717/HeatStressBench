@@ -6,6 +6,39 @@ Providers describe source kinds: `generated`, `csv`, `nasa-power`, `era5`, and
 the deferred `netcdf` interface. The remote presets are `nasa-power` and
 `era5-global`; neither embeds a year. Use `hsb datasets` to list all presets.
 
+Target containers consume projected workloads, never provider acquisitions or
+arbitrary user CSV directly:
+
+```mermaid
+flowchart TD
+    generated["generator-n or decomposition-sweep"] --> provider["Provider build and schema validation"]
+    csv["Local CSV plus optional mapping"] --> provider
+    nasa["NASA POWER monthly responses"] --> normalize["Normalize and bundle"]
+    era5["ERA5 yearly acquisition plans and NetCDF artifacts"] --> descriptor["Verify content-addressed descriptor"]
+    normalize --> provider
+    descriptor --> provider
+
+    provider --> semantics["Provider-specific decode, normalization, and domain validation"]
+    semantics --> accepted["Verified executable rows"]
+    semantics --> rejected["Explicit evidence for rejected rows, when present"]
+    accepted --> selection["Apply configured date selection"]
+    selection --> shards["Create deterministic bounded shards"]
+
+    shards --> materializer["Host-side target API projection"]
+    targetConfig["Target capabilities, mode, and effective wind height"] --> materializer
+    wind["Canonical 10 m wind or native NASA POWER WS2M and WS10M"] --> materializer
+    materializer --> workloads["Per-target workload CSVs"]
+    materializer --> maps["Row maps, digests, and rejection counts"]
+    workloads --> containers["Recorded target images"]
+    containers --> results["Validated CSV or Parquet results"]
+    maps --> verification["Projection and result verification evidence"]
+    results --> verification
+```
+
+These are semantic stages, not one common intermediate format. Bundled providers
+normalize during bundle construction; global ERA5 is decoded lazily by bounded
+execution shard.
+
 Both remote providers acquire inclusive month ranges using only `--from YYYY-MM`
 and `--to YYYY-MM`:
 

@@ -1,8 +1,6 @@
 # Runs and reproducibility
 
-A run directory contains the exact input YAML, immutable resolved manifest,
-atomic mutable state, bundled dataset evidence, target snapshots, results,
-analysis, diagnostics, logs, and a terminal bundle inventory.
+Each run directory uses this layout:
 
 ```text
 RUN/
@@ -18,19 +16,39 @@ RUN/
 └── bundle-manifest.json
 ```
 
+Artifact authority and derivation are separate:
+
+```mermaid
+flowchart TD
+    input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>immutable resolved authority"]
+    resolved["Dataset identity, target snapshots, images, schedule, and policy"] --> manifest
+    manifest --> engine["Manifest-authoritative execution"]
+    engine <--> state["state.json<br/>atomic mutable checkpoints"]
+    engine --> results["results/<br/>committed target artifacts or performance observations"]
+    results --> verification["Inline verification evidence and aggregate coverage digest"]
+    verification --> state
+    results --> analysis["analysis/<br/>derived reports"]
+    state --> analysis
+    manifest --> analysis
+    analysis --> inventory["bundle-manifest.json<br/>immutable terminal inventory"]
+    results --> inventory
+    manifest --> inventory
+    input --> inventory
+```
+
 `run-manifest.json` is written once after dataset, target configuration, image,
-scheduler, timeout policy, and workload identities are resolved, but before
-measured execution. It contains no status. Resume reads this manifest and
-retries incomplete units from `state.json`; it never reparses `input.yaml`.
+scheduler, timeout policy, and shard identities are resolved, but before measured
+execution. Comparison workload identities are checkpointed as shards are
+materialized; performance workload identities are resolved into the manifest
+before timing begins. The manifest contains no status. Resume reads it and retries
+incomplete units from `state.json`; it never reparses `input.yaml`.
 Contract version `4.0` records execution scheduling policy (`maximum_workers` and
 `maximum_materializers`) and each target's effective wind height; audit
 concurrency is deliberately invocation-scoped.
 
-Each successful target/shard unit atomically checkpoints content-bound verification
-evidence in `state.json`. Resume trusts that evidence, skips fully verified shards,
-and materializes only shards containing incomplete units. A successful terminal
-resume is a read-only status response. Use `hsb verify RUN` to deliberately
-re-materialize and validate every workload and result again.
+Resume trusts content-bound unit evidence, materializes only shards containing
+incomplete units, and leaves terminal runs read-only. `hsb verify RUN` forces
+full workload and result validation.
 
 For `decomposition-sweep` comparisons, each target directory contains `results.csv`,
 `components.csv`, and one manifest binding both. The result rows use canonical
@@ -47,25 +65,40 @@ verification reports remain available from other revisions.
 
 The automatic lifecycle is:
 
-```text
-preparing → running → finalizing → analyzing → succeeded
+```mermaid
+stateDiagram-v2
+    [*] --> preparing
+    preparing --> running: manifest and state written
+    running --> finalizing: every unit succeeds
+    running --> failed: any unit fails
+    finalizing --> analyzing: verification coverage sealed
+    finalizing --> failed: verification evidence differs
+    analyzing --> succeeded: analysis written or skipped; bundle inventoried
+    analyzing --> failed: requested analysis fails
+    failed --> running: resume incomplete execution
+    failed --> analyzing: resume after verified execution
+    succeeded --> succeeded: terminal hsb resume is read-only
 ```
 
-During execution, each target result is validated and its content-bound
-verification evidence is checkpointed immediately. `finalizing` then checks
-that every planned unit has consistent cached evidence and seals one aggregate
-coverage digest. It reads O(number of units) state records and does not reread
-or rehash result payloads.
+`finalizing` checks cached evidence for every planned unit and seals one aggregate
+coverage digest in O(number of units), without rereading result payloads.
 
-`verifying` is reserved for `hsb verify RUN`, which independently rematerializes
-workloads and rereads every committed result. Verification is parallel by shard:
+`hsb verify RUN` is a separate audit branch:
+
+```mermaid
+flowchart LR
+    recorded["Recorded lifecycle phase"] --> audit["verifying"]
+    audit --> restore["Full dataset, workload, configuration, and result audit"]
+    restore -- "success" --> recorded
+    restore -- "failure" --> failed["failed"]
+```
 
 ```sh
 hsb verify RUN --workers 8
 ```
 
-Without `--workers`, concurrency is the smaller of the available CPU count and
-the shard count. This policy is never written to `run-manifest.json`.
+Audit is parallel by shard. Without `--workers`, concurrency is the smaller of
+the available CPU count and shard count; it is never manifest identity.
 
 Input YAML and run manifests share contract version `4.0`. Readers accept the
 same major through their own current minor; incompatible majors and newer unknown minors

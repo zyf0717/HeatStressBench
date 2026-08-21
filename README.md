@@ -69,8 +69,12 @@ Use `--json` on primary commands for structured automation output.
 
 ## User model
 
-```text
-choose data → choose targets → validate → run → inspect results
+```mermaid
+flowchart LR
+    data["Choose data"] --> targets["Choose targets"]
+    targets --> validate["Validate configuration"]
+    validate --> run["Run or resume"]
+    run --> inspect["Verify and inspect results"]
 ```
 
 The editable YAML records intent. `run-manifest.json` is the immutable resolved
@@ -225,5 +229,5 @@ Normal execution does not require manual dataset preparation, image building,
 or explicit image mappings.
 
 See [Architecture](docs/architecture.md), [Data](docs/data.md),
-[Runs and reproducibility](docs/runs.md), [Execution](docs/execution.md), and
-[Targets](docs/targets.md).
+[Runs and reproducibility](docs/runs.md), [Execution](docs/execution.md),
+[Targets](docs/targets.md), and [WBGT analysis](docs/wbgt.md).
