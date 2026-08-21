@@ -41,7 +41,8 @@ static void write_components(
     const InputRow *rows,
     size_t row_count,
     long cycles,
-    int native_use
+    int native_use,
+    int component_evidence
 )
 {
     FILE *stream = fopen(path, "w");
@@ -52,12 +53,19 @@ static void write_components(
         stream,
         "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,"
         "tnwb_status,tnwb_c,"
-        "wbgt_status,wbgt_c,relative_humidity_percent,"
-        "air_vapour_pressure_hpa,cosine_solar_zenith,"
-        "effective_solar_radiation_w_m2,effective_direct_fraction,"
-        "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,"
-        "wet_bulb_saturation_vapour_pressure_hpa\n"
+        "wbgt_status,wbgt_c"
     );
+    if (component_evidence) {
+        fprintf(
+            stream,
+            ",relative_humidity_percent,air_vapour_pressure_hpa,"
+            "cosine_solar_zenith,effective_solar_radiation_w_m2,"
+            "effective_direct_fraction,effective_wind_speed_m_s,"
+            "effective_pressure_hpa,atmospheric_emissivity,"
+            "wet_bulb_saturation_vapour_pressure_hpa"
+        );
+    }
+    fputc('\n', stream);
 
     for (long cycle = 1; cycle <= cycles; ++cycle) {
         for (size_t index = 0; index < row_count; ++index) {
@@ -103,32 +111,34 @@ static void write_components(
             print_component(stream, wet_status, wet);
             fputc(',', stream);
             print_component(stream, wbgt_status, wbgt);
-            double effective_solar = row->radiation_w_m2;
-            double cza = 0.0;
-            double fdir = 0.0;
-            double decimal_day = row->day +
-                (row->hour + row->minute / 60.0) / 24.0;
-            calc_solar_parameters(
-                row->year, row->month, decimal_day,
-                row->latitude_deg_north, row->longitude_deg_east,
-                &effective_solar, &cza, &fdir
-            );
-            double eair = relative_humidity / 100.0 *
-                esat((double) row->air_c + 273.15, 0);
-            fprintf(
-                stream,
-                ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,",
-                (double) relative_humidity,
-                eair,
-                cza,
-                effective_solar,
-                fdir,
-                fmax((double) row->wind_m_s, native_use ? 0.13 : 0.1),
-                (double) row->pressure_hpa,
-                (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
-            );
-            if (strcmp(wet_status, "ok") == 0) {
-                fprintf(stream, "%.9g", (double) esat((double) wet + 273.15, 0));
+            if (component_evidence) {
+                double effective_solar = row->radiation_w_m2;
+                double cza = 0.0;
+                double fdir = 0.0;
+                double decimal_day = row->day +
+                    (row->hour + row->minute / 60.0) / 24.0;
+                calc_solar_parameters(
+                    row->year, row->month, decimal_day,
+                    row->latitude_deg_north, row->longitude_deg_east,
+                    &effective_solar, &cza, &fdir
+                );
+                double eair = relative_humidity / 100.0 *
+                    esat((double) row->air_c + 273.15, 0);
+                fprintf(
+                    stream,
+                    ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,",
+                    (double) relative_humidity,
+                    eair,
+                    cza,
+                    effective_solar,
+                    fdir,
+                    fmax((double) row->wind_m_s, native_use ? 0.13 : 0.1),
+                    (double) row->pressure_hpa,
+                    (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
+                );
+                if (strcmp(wet_status, "ok") == 0) {
+                    fprintf(stream, "%.9g", (double) esat((double) wet + 273.15, 0));
+                }
             }
             fputc('\n', stream);
         }
@@ -152,9 +162,19 @@ int main(int argc, char **argv)
     if (!decomposition && !native_use) {
         fail("component probe requires decomposition mode");
     }
+    const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
+    int component_evidence = component_evidence_setting == NULL ||
+        strcmp(component_evidence_setting, "1") == 0;
+    if (component_evidence_setting != NULL &&
+        strcmp(component_evidence_setting, "0") != 0 &&
+        strcmp(component_evidence_setting, "1") != 0) {
+        fail("component evidence setting is invalid");
+    }
     size_t row_count = 0;
     InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
-    write_components(argv[2], rows, row_count, cycles, native_use);
+    write_components(
+        argv[2], rows, row_count, cycles, native_use, component_evidence
+    );
     free_input(rows, row_count);
     return 0;
 }

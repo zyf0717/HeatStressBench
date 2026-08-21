@@ -15,6 +15,9 @@ native_use = occursin("\"mode\":\"native-use\"", config_text)
 diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
 diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
 diagnostics_enabled = diagnostics_setting == "1"
+component_evidence_setting = get(ENV, "HSB_COMPONENT_EVIDENCE", "1")
+component_evidence_setting in ("0", "1") || fail("component evidence setting is invalid")
+component_evidence = component_evidence_setting == "1"
 
 expected = [
     "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -42,27 +45,29 @@ dhi = "diffuse_horizontal_w_m2" in header ? parse_column("diffuse_horizontal_w_m
 
 saturation_vapour_pressure_hpa(temperature_c) =
     6.108 * exp(17.27 * temperature_c / (temperature_c + 237.3))
-air_vapour_pressure = saturation_vapour_pressure_hpa.(dew)
-relative_humidity =
-    100 .* air_vapour_pressure ./ saturation_vapour_pressure_hpa.(air)
-zenith = deg2rad.(solar_zenith_batch(times, longitude, latitude))
-cosine_zenith = cos.(zenith)
-effective_solar = copy(ghi)
-effective_direct = similar(ghi)
-for ordinal in eachindex(ghi)
-    if zenith[ordinal] >= π / 2
-        effective_solar[ordinal] = 0.0
-        effective_direct[ordinal] = 0.0
-        continue
+if component_evidence
+    air_vapour_pressure = saturation_vapour_pressure_hpa.(dew)
+    relative_humidity =
+        100 .* air_vapour_pressure ./ saturation_vapour_pressure_hpa.(air)
+    zenith = deg2rad.(solar_zenith_batch(times, longitude, latitude))
+    cosine_zenith = cos.(zenith)
+    effective_solar = copy(ghi)
+    effective_direct = similar(ghi)
+    for ordinal in eachindex(ghi)
+        if zenith[ordinal] >= π / 2
+            effective_solar[ordinal] = 0.0
+            effective_direct[ordinal] = 0.0
+            continue
+        end
+        day_angle = 2π * dayofyear(times[ordinal]) / 365
+        toa = 1367.0 * (1.0 + 0.033 * cos(day_angle)) * max(0.0, cosine_zenith[ordinal])
+        clearness = toa > 0 ? min(effective_solar[ordinal] / toa, 0.85) : 0.0
+        effective_direct[ordinal] = clearness > 0 ?
+            clamp(exp(3.0 - 1.34 * clearness - 1.65 / clearness), 0.0, 0.9) : 0.0
     end
-    day_angle = 2π * dayofyear(times[ordinal]) / 365
-    toa = 1367.0 * (1.0 + 0.033 * cos(day_angle)) * max(0.0, cosine_zenith[ordinal])
-    clearness = toa > 0 ? min(effective_solar[ordinal] / toa, 0.85) : 0.0
-    effective_direct[ordinal] = clearness > 0 ?
-        clamp(exp(3.0 - 1.34 * clearness - 1.65 / clearness), 0.0, 0.9) : 0.0
+    effective_wind = max.(wind, 0.1)
+    atmospheric_emissivity = 0.575 .* air_vapour_pressure .^ (1 / 7)
 end
-effective_wind = max.(wind, 0.1)
-atmospheric_emissivity = 0.575 .* air_vapour_pressure .^ (1 / 7)
 
 config = LiljegrenConfig(
     solver=SolverConfig(root_tolerance_k=1e-6, residual_tolerance_k=1e-4),
@@ -111,10 +116,11 @@ try
             stream,
             "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,",
             "tnwb_status,tnwb_c,wbgt_status,wbgt_c",
-            ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith,",
-            "effective_solar_radiation_w_m2,effective_direct_fraction,",
-            "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity,",
-            "wet_bulb_saturation_vapour_pressure_hpa",
+            component_evidence ?
+                ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith," *
+                "effective_solar_radiation_w_m2,effective_direct_fraction," *
+                "effective_wind_speed_m_s,effective_pressure_hpa,atmospheric_emissivity," *
+                "wet_bulb_saturation_vapour_pressure_hpa" : "",
         )
         diagnostics_enabled && write(
             diagnostic_stream,
@@ -136,14 +142,16 @@ try
                 globe_status = status(globe)
                 wet_status = status(wet)
                 wbgt_status = status(wbgt)
-                println(
-                    stream,
-                    join(
+                component_values = Any[
+                    cycle, row_ids[ordinal], ordinal,
+                    globe_status, field(globe, globe_status),
+                    wet_status, field(wet, wet_status),
+                    wbgt_status, field(wbgt, wbgt_status),
+                ]
+                if component_evidence
+                    append!(
+                        component_values,
                         (
-                            cycle, row_ids[ordinal], ordinal,
-                            globe_status, field(globe, globe_status),
-                            wet_status, field(wet, wet_status),
-                            wbgt_status, field(wbgt, wbgt_status),
                             relative_humidity[ordinal],
                             air_vapour_pressure[ordinal],
                             cosine_zenith[ordinal],
@@ -154,9 +162,9 @@ try
                             atmospheric_emissivity[ordinal],
                             wet_status == "ok" ? saturation_vapour_pressure_hpa(wet) : "",
                         ),
-                        ",",
-                    ),
-                )
+                    )
+                end
+                println(stream, join(component_values, ","))
                 diagnostics_enabled || continue
                 wind_diagnostic = execution.wind_height
                 diagnostic_values = (

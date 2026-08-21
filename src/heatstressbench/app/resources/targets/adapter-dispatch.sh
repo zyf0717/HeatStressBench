@@ -68,20 +68,25 @@ if grep -q '"execution_mode":"comparison"' "$4"; then
     run_adapter "$@"
   fi
   component_path="$2/.components.csv.tmp"
+  component_evidence=0
   if grep -q '"schema_id":"hsb-wbgt-decomposition-sweep-v2"' "$4"; then
     component_path="$2/components.csv"
+    component_evidence=1
   fi
   case "${HSB_ADAPTER_RUNTIME}" in
-    julia) julia --startup-file=no --project=/opt/environment \
+    julia) HSB_COMPONENT_EVIDENCE="$component_evidence" \
+      julia --startup-file=no --project=/opt/environment \
       /opt/decomposition-adapter.jl "$1" "$component_path" "$3" "$4" ;;
-    python) HSB_SELECTED_ADAPTER="$adapter" /opt/venv/bin/python \
+    python) HSB_COMPONENT_EVIDENCE="$component_evidence" \
+      HSB_SELECTED_ADAPTER="$adapter" /opt/venv/bin/python \
       /opt/decomposition-adapter.py "$1" "$component_path" "$3" "$target_id" ;;
-    r) Rscript --vanilla \
+    r) HSB_COMPONENT_EVIDENCE="$component_evidence" Rscript --vanilla \
       /opt/decomposition-adapter.R "$1" "$component_path" "$3" "$target_id" "$4" ;;
     shell)
       component_mode=decomposition
       grep -q '"mode":"native-use"' "$4" && component_mode=native-use
-      /opt/liljegren-c-decomposition "$1" "$component_path" "$3" "$component_mode"
+      HSB_COMPONENT_EVIDENCE="$component_evidence" \
+        /opt/liljegren-c-decomposition "$1" "$component_path" "$3" "$component_mode"
       ;;
     *) echo "adapter-error: image runtime is invalid" >&2; exit 2 ;;
   esac

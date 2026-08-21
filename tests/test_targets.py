@@ -255,6 +255,18 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-era5" in dockerfile
 
 
+def test_target_build_identity_includes_shared_adapter_dispatcher() -> None:
+    checked = targets.check("heatstress")
+    files = {str(item["path"]): item for item in checked["files"]}
+    dispatch = Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
+
+    assert files["adapter-dispatch.sh"] == {
+        "path": "adapter-dispatch.sh",
+        "sha256": sha256(dispatch.read_bytes()).hexdigest(),
+        "size": dispatch.stat().st_size,
+    }
+
+
 def test_liljegren_c_native_adapter_uses_explicit_lapse_rate_assumption() -> None:
     adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
@@ -296,6 +308,28 @@ def test_comparison_dispatch_skips_primary_for_native_component_targets() -> Non
     native_case = dispatch.split('case "$target_id" in', 1)[1].split("esac", 1)[0]
     assert "thermofeel" not in native_case
     assert "meteor" not in native_case
+
+
+def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
+
+    assert "component_evidence=0" in dispatch
+    decomposition_case = dispatch.split("component_evidence=0", 1)[1].split(
+        'case "${HSB_ADAPTER_RUNTIME}"', 1
+    )[0]
+    assert '"schema_id":"hsb-wbgt-decomposition-sweep-v2"' in decomposition_case
+    assert "component_evidence=1" in decomposition_case
+    assert dispatch.count('HSB_COMPONENT_EVIDENCE="$component_evidence"') == 4
+
+    r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
+    python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
+    julia_adapter = (resources / "decomposition-adapters/decomposition-adapter.jl").read_text()
+    c_adapter = (resources / "decomposition-adapters/decomposition-adapter.c").read_text()
+    assert "if (component_evidence) {\n    namespace <- asNamespace" in r_adapter
+    assert "if component_evidence:\n        from metpy.calc" in python_adapter
+    assert "if component_evidence\n    air_vapour_pressure" in julia_adapter
+    assert "if (component_evidence) {\n                double effective_solar" in c_adapter
 
 
 def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> None:

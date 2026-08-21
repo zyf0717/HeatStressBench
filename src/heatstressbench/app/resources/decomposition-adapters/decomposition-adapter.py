@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-HEADER = (
+COMPONENT_HEADER = (
     "cycle_ordinal",
     "row_id",
     "row_ordinal",
@@ -21,6 +21,8 @@ HEADER = (
     "tnwb_c",
     "wbgt_status",
     "wbgt_c",
+)
+EVIDENCE_HEADER = (
     "relative_humidity_percent",
     "air_vapour_pressure_hpa",
     "cosine_solar_zenith",
@@ -31,6 +33,13 @@ HEADER = (
     "atmospheric_emissivity",
     "wet_bulb_saturation_vapour_pressure_hpa",
 )
+
+
+def _component_evidence() -> bool:
+    setting = os.environ.get("HSB_COMPONENT_EVIDENCE", "1")
+    if setting not in {"0", "1"}:
+        raise RuntimeError("component evidence setting is invalid")
+    return setting == "1"
 
 
 def _adapter():
@@ -59,7 +68,7 @@ def _component_field(value: float, *, available: bool = True) -> str:
     return _field(value, _status(value)) if available else ""
 
 
-def _thermofeel(input_path: Path):
+def _thermofeel(input_path: Path, component_evidence: bool):
     import thermofeel
     from thermofeel.liljegren import (
         CZA_MIN,
@@ -121,27 +130,26 @@ def _thermofeel(input_path: Path):
         1.0,
     )
     wbgt = adapter.calculate(arrays, timestamps)
-    air_vapour_pressure = humidity / 100.0 * esat(air_k)
-    wet_saturation = esat(wet + 273.15)
-    precomponents = (
-        humidity,
-        air_vapour_pressure,
-        cosines,
-        arrays["solar_radiation_w_m2"],
-        direct,
-        speed,
-        arrays["pressure_hpa"],
-        0.575 * air_vapour_pressure**0.143,
-        wet_saturation,
-    )
+    precomponents: tuple[np.ndarray, ...] = ()
+    if component_evidence:
+        air_vapour_pressure = humidity / 100.0 * esat(air_k)
+        precomponents = (
+            humidity,
+            air_vapour_pressure,
+            cosines,
+            arrays["solar_radiation_w_m2"],
+            direct,
+            speed,
+            arrays["pressure_hpa"],
+            0.575 * air_vapour_pressure**0.143,
+            esat(wet + 273.15),
+        )
     return row_ids, globe, wet, wbgt, precomponents
 
 
-def _pywbgt(input_path: Path):
+def _pywbgt(input_path: Path, component_evidence: bool):
     import pywbgt
-    from metpy.calc import relative_humidity_from_dewpoint
     from metpy.units import units
-    from pywbgt.solar import solar_parameters
 
     adapter = _adapter()
     if hasattr(adapter, "load"):
@@ -172,43 +180,48 @@ def _pywbgt(input_path: Path):
     def celsius(index: int) -> np.ndarray:
         return np.asarray(outputs[index].to("degree_Celsius").magnitude, dtype=np.float64)
 
-    solar, cosine, direct = solar_parameters(
-        timestamps,
-        arrays["latitude_deg_north"],
-        arrays["longitude_deg_east"],
-        arrays["solar_radiation_w_m2"].copy(),
-        gmt=0,
-        avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
-    )
-    returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
-    returned = np.isfinite(returned_solar)
-    if not np.allclose(solar[returned], returned_solar[returned], rtol=0.0, atol=1e-4):
-        raise RuntimeError("pywbgt solar preprocessing replay differs")
-    humidity_fraction = np.asarray(
-        relative_humidity_from_dewpoint(
-            units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
-            units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
-        ).magnitude,
-        dtype=float,
-    )
-
-    def esat(temperature_k: np.ndarray) -> np.ndarray:
-        y = (temperature_k - 273.15) / (temperature_k - 32.18)
-        return 1.004 * 6.1121 * np.exp(17.502 * y)
-
-    air_vapour_pressure = humidity_fraction * esat(arrays["air_temperature_c"] + 273.15)
     wet = celsius(2)
-    precomponents = (
-        100.0 * humidity_fraction,
-        air_vapour_pressure,
-        cosine,
-        solar,
-        direct,
-        np.asarray(outputs[5].to("meter/second").magnitude, dtype=float),
-        arrays["pressure_hpa"],
-        0.575 * air_vapour_pressure**0.143,
-        esat(wet + 273.15),
-    )
+    precomponents: tuple[np.ndarray, ...] = ()
+    if component_evidence:
+        from metpy.calc import relative_humidity_from_dewpoint
+        from pywbgt.solar import solar_parameters
+
+        solar, cosine, direct = solar_parameters(
+            timestamps,
+            arrays["latitude_deg_north"],
+            arrays["longitude_deg_east"],
+            arrays["solar_radiation_w_m2"].copy(),
+            gmt=0,
+            avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
+        )
+        returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
+        returned = np.isfinite(returned_solar)
+        if not np.allclose(solar[returned], returned_solar[returned], rtol=0.0, atol=1e-4):
+            raise RuntimeError("pywbgt solar preprocessing replay differs")
+        humidity_fraction = np.asarray(
+            relative_humidity_from_dewpoint(
+                units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
+                units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
+            ).magnitude,
+            dtype=float,
+        )
+
+        def esat(temperature_k: np.ndarray) -> np.ndarray:
+            y = (temperature_k - 273.15) / (temperature_k - 32.18)
+            return 1.004 * 6.1121 * np.exp(17.502 * y)
+
+        air_vapour_pressure = humidity_fraction * esat(arrays["air_temperature_c"] + 273.15)
+        precomponents = (
+            100.0 * humidity_fraction,
+            air_vapour_pressure,
+            cosine,
+            solar,
+            direct,
+            np.asarray(outputs[5].to("meter/second").magnitude, dtype=float),
+            arrays["pressure_hpa"],
+            0.575 * air_vapour_pressure**0.143,
+            esat(wet + 273.15),
+        )
     return row_ids, celsius(0), wet, celsius(3), precomponents
 
 
@@ -221,36 +234,37 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
+    component_evidence = _component_evidence()
     calculate = _thermofeel if arguments.target == "thermofeel" else _pywbgt
-    row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input)
+    row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input, component_evidence)
     with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(HEADER)
+        writer.writerow(COMPONENT_HEADER + (EVIDENCE_HEADER if component_evidence else ()))
         for cycle in range(1, arguments.cycles + 1):
             for ordinal, (row_id, globe_value, wet_value, wbgt_value) in enumerate(
                 zip(row_ids, globe, wet, wbgt, strict=True), start=1
             ):
                 statuses = tuple(_status(value) for value in (globe_value, wet_value, wbgt_value))
-                writer.writerow(
-                    (
-                        cycle,
-                        row_id,
-                        ordinal,
-                        statuses[0],
-                        _field(globe_value, statuses[0]),
-                        statuses[1],
-                        _field(wet_value, statuses[1]),
-                        statuses[2],
-                        _field(wbgt_value, statuses[2]),
-                        *(
-                            _component_field(
-                                values[ordinal - 1],
-                                available=index != 8 or statuses[1] == "ok",
-                            )
-                            for index, values in enumerate(precomponents)
-                        ),
-                    )
+                row = (
+                    cycle,
+                    row_id,
+                    ordinal,
+                    statuses[0],
+                    _field(globe_value, statuses[0]),
+                    statuses[1],
+                    _field(wet_value, statuses[1]),
+                    statuses[2],
+                    _field(wbgt_value, statuses[2]),
                 )
+                if component_evidence:
+                    row += tuple(
+                        _component_field(
+                            values[ordinal - 1],
+                            available=index != 8 or statuses[1] == "ok",
+                        )
+                        for index, values in enumerate(precomponents)
+                    )
+                writer.writerow(row)
 
 
 if __name__ == "__main__":

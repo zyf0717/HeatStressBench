@@ -190,6 +190,16 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
             "size": decomposition_adapter.stat().st_size,
         }
     )
+    dispatch = root.parent / "adapter-dispatch.sh"
+    if not dispatch.is_file():
+        raise TargetError(f"target adapter dispatcher is unavailable: {target_id}")
+    files.append(
+        {
+            "path": "adapter-dispatch.sh",
+            "sha256": sha256_file(dispatch),
+            "size": dispatch.stat().st_size,
+        }
+    )
     return {
         "files": sorted(files, key=lambda item: str(item["path"])),
         "recipe": recipe,
