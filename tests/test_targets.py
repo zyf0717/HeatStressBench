@@ -294,20 +294,31 @@ def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
     assert "free(rows[index].row_id);" in source
 
 
-def test_comparison_dispatch_skips_primary_for_native_component_targets() -> None:
+def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> None:
     dispatch = (
         Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
     ).read_text()
 
-    assert (
-        "heatstress|heatstress-r|heatstress-jl|liljegren-c|pywbgt) native_components=1"
-    ) in dispatch
-    assert 'if [ "$native_components" -eq 0 ]; then\n    run_adapter "$@"' in dispatch
-    assert 'write_native_component_manifest "$target_id" "$2" "$3" "$4"' in dispatch
-    assert r"\"component_strategy\":\"native-single-pass\"" in dispatch
-    native_case = dispatch.split('case "$target_id" in', 1)[1].split("esac", 1)[0]
-    assert "thermofeel" not in native_case
-    assert "meteor" not in native_case
+    comparison = dispatch.split(
+        "if grep -q '\"execution_mode\":\"comparison\"'", 1
+    )[1].split("else\n  grep -q", 1)[0]
+    assert 'run_adapter "$@"' not in comparison
+    assert "native_components" not in dispatch
+    assert 'write_comparison_manifest "$target_id" "$2" "$3" "$4"' in comparison
+    assert r"\"component_strategy\":\"single-adapter-execution\"" in dispatch
+
+
+def test_split_component_targets_do_not_repeat_wbgt_in_comparison() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
+    python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
+
+    meteor = r_adapter.split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1]
+    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split(
+        "def _pywbgt", 1
+    )[0]
+    assert meteor.count("compute(meteor::WBGT)") == 1
+    assert thermofeel.count("adapter.calculate(arrays, timestamps)") == 1
 
 
 def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition() -> None:

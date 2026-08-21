@@ -34,7 +34,7 @@ rewrite_manifest() {
   mv "$2/.result-manifest.json.tmp" "$2/result-manifest.json"
 }
 
-write_native_component_manifest() {
+write_comparison_manifest() {
   target_id=$1
   output_dir=$2
   cycles=$3
@@ -53,20 +53,13 @@ write_native_component_manifest() {
     diagnostics_fields="\"diagnostics_rows\":${diagnostics_rows},\"diagnostics_sha256\":\"${diagnostics_sha256}\","
   fi
   printf '%s\n' \
-    "{\"adapter_revision\":\"${target_id}-native-components-v1\",\"component_strategy\":\"native-single-pass\",\"cycles\":${cycles},${diagnostics_fields}\"format_version\":2,\"image_id\":\"${HSB_IMAGE_ID}\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":${result_rows},\"results_schema_id\":\"hsb-wbgt-comparison-results-csv-v2\",\"results_sha256\":\"${results_sha256}\",\"run_configuration_sha256\":\"${config_sha256}\",\"target_id\":\"${target_id}\"}" \
+    "{\"adapter_revision\":\"${target_id}-comparison-components-v2\",\"component_strategy\":\"single-adapter-execution\",\"cycles\":${cycles},${diagnostics_fields}\"format_version\":2,\"image_id\":\"${HSB_IMAGE_ID}\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":${result_rows},\"results_schema_id\":\"hsb-wbgt-comparison-results-csv-v2\",\"results_sha256\":\"${results_sha256}\",\"run_configuration_sha256\":\"${config_sha256}\",\"target_id\":\"${target_id}\"}" \
     > "$output_dir/result-manifest.json"
 }
 
 if grep -q '"execution_mode":"comparison"' "$4"; then
   target_id=$(sed -n 's/.*"target_id":"\([^"]*\)".*/\1/p' "$4")
   [ -n "$target_id" ] || { echo "adapter-error: target identity is unavailable" >&2; exit 2; }
-  native_components=0
-  case "$target_id" in
-    heatstress|heatstress-r|heatstress-jl|liljegren-c|pywbgt) native_components=1 ;;
-  esac
-  if [ "$native_components" -eq 0 ]; then
-    run_adapter "$@"
-  fi
   component_path="$2/.components.csv.tmp"
   component_evidence=0
   if grep -q '"schema_id":"hsb-wbgt-decomposition-sweep-v2"' "$4"; then
@@ -96,11 +89,7 @@ if grep -q '"execution_mode":"comparison"' "$4"; then
   if [ "$component_path" = "$2/.components.csv.tmp" ]; then
     rm "$component_path"
   fi
-  if [ "$native_components" -eq 1 ]; then
-    write_native_component_manifest "$target_id" "$2" "$3" "$4"
-  else
-    rewrite_manifest "hsb-wbgt-comparison-results-csv-v2" "$2"
-  fi
+  write_comparison_manifest "$target_id" "$2" "$3" "$4"
 else
   grep -q '"execution_mode":"performance"' "$4" || {
     echo "adapter-error: execution mode is unavailable" >&2
