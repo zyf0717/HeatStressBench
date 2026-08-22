@@ -187,11 +187,10 @@ def main(arguments: list[str]) -> None:
         config = json.loads(config_content)
     except (UnicodeDecodeError, json.JSONDecodeError):
         fail("run configuration is malformed")
-    targets = config.get("targets", {})
     if (
         config.get("format_version") not in {1, 2}
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
-        or (config.get("target_id") != "thermofeel" and "thermofeel" not in targets)
+        or config.get("target_id") != "thermofeel"
     ):
         fail("run configuration does not support thermofeel")
     config_digest = hashlib.sha256(config_content).hexdigest()
@@ -223,7 +222,7 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "thermofeel-wbgt-liljegren-v2",
+        "adapter_revision": "thermofeel-wbgt-liljegren-v4",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "earthkit_meteo_version": earthkit_meteo_version,

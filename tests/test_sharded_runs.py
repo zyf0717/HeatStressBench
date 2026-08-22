@@ -107,7 +107,10 @@ def _materialized(output: Path, targets: tuple[str, ...] = TARGETS) -> Materiali
 
 def _run_definition(maximum_materializers: int, maximum_workers: int) -> dict[str, object]:
     return {
-        "execution": {"target_order": list(TARGETS)},
+        "execution": {
+            "target_order": list(TARGETS),
+            "wind_height_m": dict.fromkeys(TARGETS, 10),
+        },
         "scheduler": {
             "maximum_materializers": maximum_materializers,
             "maximum_workers": maximum_workers,
@@ -299,7 +302,14 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
     with pytest.raises(RuntimeError, match="verification failure: part-0"):
         run_validation.verify_shards(
             root,
-            {"execution": {}, "targets": {}},
+            {
+                "execution": {
+                    "result_format": "csv",
+                    "target_order": list(TARGETS),
+                    "wind_height_m": dict.fromkeys(TARGETS, 10),
+                },
+                "targets": {},
+            },
             FailingVerificationAdapter(),
             FakeDataset(tmp_path),
             shards,

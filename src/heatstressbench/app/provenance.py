@@ -127,7 +127,6 @@ def capture_dirty_patch(identity: dict[str, object], root: Path) -> dict[str, ob
     path = root / "diagnostics" / "source.patch"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(patch)
-    path.chmod(0o444)
     return {
         **identity,
         "patch": {

@@ -81,5 +81,22 @@ always receive 10 m wind.
 Decomposition-purpose adapters emit authoritative WBGT and component evidence
 in the same container invocation; no probe image or host source mount is used.
 
+Comparison and decomposition use the minimum target-native solver passes needed
+to obtain all three retained values:
+
+| Target | Component provenance | Native-call strategy | Authoritative WBGT |
+| --- | --- | --- | --- |
+| HeatStress | `wbgt.Liljegren` result | One scalar call per row | Direct result |
+| HeatStressR | `wbgt.Liljegren` result | One vector call per cycle | Direct result |
+| HeatStress.jl | Target component result | One vector call per cycle | Direct result |
+| Liljegren C | Target component ABI | One native component call per row | Direct result |
+| thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
+| pywbgt | Public `pywbgt.wbgt` tuple | One vector call per cycle | Direct result |
+| meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
+
+Thermofeel's internal access is confined to the purpose adapter, bound to the
+catalogued 2.3.0 source identity, and covered by exact equivalence tests against
+`calculate_wbgt_liljegren`. Performance continues to call that public WBGT API.
+
 Normal runs build or reuse matching images automatically. `hsb target ...` is a
 secondary diagnostic interface for inspecting recipes and isolated adapters.

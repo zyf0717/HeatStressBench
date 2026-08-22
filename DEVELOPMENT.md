@@ -90,10 +90,10 @@ retry that analysis with:
 uv run --extra analysis hsb analyze .hsb/runs/wbgt-comparison-example
 ```
 
-Decomposition comparison targets emit `results.csv` and `components.csv` in one
-container execution. Component validation and hierarchical analysis are intrinsic
-to the run and are written atomically under `RUN/analysis/decomposition`. `hsb
-analyze RUN` regenerates controller-side analysis without rerunning targets.
+Version 5 decomposition targets emit one expanded `evidence.csv` in each container
+execution. Component validation and hierarchical analysis are intrinsic to the run
+and are written atomically under `RUN/analysis/decomposition`. `hsb analyze RUN`
+regenerates controller-side analysis without rerunning targets.
 
 The precursor analysis includes only quantities with comparable semantics
 across all targets: effective pressure, humidity and vapour pressure, solar

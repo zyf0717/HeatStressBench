@@ -249,7 +249,7 @@ def _fake_process(
                     "diagnostics_sha256": hashlib.sha256(diagnostics).hexdigest(),
                 }
             )
-        (output / "result-manifest.json").write_bytes(canonical_json(manifest))
+        (output / "adapter-report.json").write_bytes(canonical_json(manifest))
         return Measurement(1, 0, False, 0)
 
     return execute
@@ -321,6 +321,14 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     state = read_object(output / "state.json")["units"]["2025-01-01-0001::thermofeel"]
     assert "materialization_sha256" in state["projection"]
     assert "canonical_sha256" not in state["projection"]
+    assert {artifact["path"] for artifact in state["result"]["artifacts"]} == {
+        "result-manifest.json",
+        "results.parquet",
+    }
+    assert all(
+        len(artifact["sha256"]) == 64 and artifact["size_bytes"] > 0
+        for artifact in state["result"]["artifacts"]
+    )
     calls.clear()
     assert runs.resume(output)["status"] == "succeeded"
     assert calls == []
@@ -602,7 +610,6 @@ def test_run_verification_rejects_corrupted_parquet(tmp_path: Path, monkeypatch)
         maximum_rows_per_shard=1_000_000,
     )
     result = output / "results" / "2025-01-01" / "0001" / "thermofeel" / "results.parquet"
-    result.chmod(0o644)
     result.write_bytes(result.read_bytes() + b"tamper")
     with pytest.raises(RunError, match="identity"):
         runs.verify(output)

@@ -7,7 +7,7 @@ versions:
     acquisition:
       source_url: https://files.pythonhosted.org/packages/01/6f/cc261ff2b29b58f8ce9455f2d86d25ef67437d8d7ee6211fe6e5954b59e2/pywbgt-3.0.7.tar.gz
       source_sha256: 91910aa2139f49c7bfbc2a08eda70db8e7b9d15cb5c0c53201c52df08bfff3e1
-    adapter_profile: pywbgt-3.0.7-liljegren-v2
+    adapter_profile: pywbgt-3.0.7-liljegren-v3
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]

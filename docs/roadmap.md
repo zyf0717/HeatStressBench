@@ -6,5 +6,5 @@ additional NASA POWER or ERA5 query dimensions, additional heat-stress metrics, 
 plugin discovery, a public third-party provider API, fuzzy CSV inference, and
 target correctness ranking or certification.
 
-The immutable run boundary and provider/target capability separation leave room
+The content-addressed run boundary and provider/target capability separation leave room
 for those features without adding unused abstractions now.

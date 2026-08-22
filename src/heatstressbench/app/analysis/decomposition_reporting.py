@@ -212,12 +212,21 @@ def _manifest(analysis: DecompositionAnalysis, root: Path) -> dict[str, object]:
                 configuration = record.get("configuration", {})
                 projection = record.get("projection", {})
                 result = record.get("result", {})
+                artifacts = result.get("artifacts", []) if isinstance(result, dict) else []
+                result_digest = next(
+                    (
+                        artifact.get("sha256")
+                        for artifact in artifacts
+                        if isinstance(artifact, dict) and artifact.get("role") == "evidence"
+                    ),
+                    None,
+                )
                 target_input_hashes[str(target)] = {
                     "configuration": configuration.get("sha256")
                     if isinstance(configuration, dict)
                     else None,
                     "map": projection.get("map_sha256") if isinstance(projection, dict) else None,
-                    "results": result.get("results_sha256") if isinstance(result, dict) else None,
+                    "results": result_digest,
                     "workload": projection.get("workload_sha256")
                     if isinstance(projection, dict)
                     else None,

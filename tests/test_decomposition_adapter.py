@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import runpy
 from pathlib import Path
 
 import numpy as np
@@ -39,3 +40,12 @@ def test_component_evidence_can_be_disabled_for_ordinary_comparisons(
     monkeypatch.setenv("HSB_COMPONENT_EVIDENCE", "invalid")
     with np.testing.assert_raises_regex(RuntimeError, "component evidence setting"):
         adapter._component_evidence()
+
+
+def test_thermofeel_component_composition_matches_pinned_public_api() -> None:
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "src/heatstressbench/app/resources/targets/thermofeel/adapters/check-composition.py"
+    )
+
+    runpy.run_path(str(script))

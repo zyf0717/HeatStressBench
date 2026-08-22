@@ -192,7 +192,22 @@ def verify_parquet_result(
             )
         ):
             raise RunError("run Parquet diagnostics schema differs")
-    return manifest
+    manifest_path = root / "result-manifest.json"
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        raise RunError("run Parquet artifact inventory differs")
+    return {
+        **manifest,
+        "artifacts": [
+            {
+                "path": "result-manifest.json",
+                "role": "manifest",
+                "sha256": sha256_file(manifest_path),
+                "size_bytes": manifest_path.stat().st_size,
+            },
+            *artifacts,
+        ],
+    }
 
 
 def verify_parquet_coverage(root: Path, workload: Path, cycles: int) -> None:

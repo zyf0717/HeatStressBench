@@ -164,14 +164,13 @@ def test_adapters_validate_operation_without_fixed_configuration_digest() -> Non
         assert "liljegren-outdoor-wbgt-v1" in content
 
 
-def test_result_manifests_bind_immutable_image_identity() -> None:
+def test_adapter_reports_bind_immutable_image_identity() -> None:
     adapters = ROOT / "src/heatstressbench/app/resources/targets"
     for path in adapters.glob("*/adapters/adapter*"):
         if path.suffix == ".c":
             continue
         content = path.read_text(encoding="utf-8")
-        if "result-manifest" not in content:
-            continue
+        assert "adapter-report" in content, path
         assert "HSB_IMAGE_ID" in content, path
         assert "image_id" in content, path
 

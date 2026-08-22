@@ -255,8 +255,20 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         assert "adapter-era5" in dockerfile
 
 
-def test_target_build_identity_includes_shared_adapter_dispatcher() -> None:
-    checked = targets.check("heatstress")
+@pytest.mark.parametrize(
+    "target",
+    [
+        "heatstress",
+        "heatstress-r",
+        "heatstress-jl",
+        "liljegren-c",
+        "meteor",
+        "pywbgt",
+        "thermofeel",
+    ],
+)
+def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -> None:
+    checked = targets.check(target)
     files = {str(item["path"]): item for item in checked["files"]}
     dispatch = Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
 
@@ -311,15 +323,90 @@ def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> 
     assert "awk" not in dispatch
 
 
-def test_split_component_targets_do_not_repeat_wbgt_in_comparison() -> None:
+def test_split_component_targets_compose_wbgt_without_repeating_solves() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
     python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
 
     meteor = r_adapter.split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1]
     thermofeel = python_adapter.split("def _thermofeel", 1)[1].split("def _pywbgt", 1)[0]
-    assert meteor.count("compute(meteor::WBGT)") == 1
-    assert thermofeel.count("adapter.calculate(arrays, timestamps)") == 1
+    assert "compute(meteor::WBGT)" not in meteor
+    assert meteor.count("compute(meteor::Tg)") == 1
+    assert meteor.count("compute(meteor::Tnwb)") == 1
+    assert "wbgt <- 0.7 * wet + 0.2 * globe + 0.1 * input$air_temperature_c" in meteor
+    assert "adapter.calculate(arrays, timestamps)" not in thermofeel
+    assert "wbgt_c = 0.1 * air_c + 0.2 * globe + 0.7 * wet" in thermofeel
+    assert "thermofeel.calculate_wind_speed_2m_liljegren" in thermofeel
+
+
+def test_r_component_serializer_is_vectorized_and_bounded() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
+
+    assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in adapter
+    assert "write_row <-" not in adapter
+    assert 'writeLines(do.call(paste, c(columns, sep = ",")), stream)' in adapter
+    assert "write_cycle(stream, cycle, result$Tg, result$Tnwb, result$data)" in adapter
+    heatstress_r = adapter.split('} else if (target == "heatstress-r") {', 1)[1].split(
+        "} else {", 1
+    )[0]
+    assert heatstress_r.count("result <- wbgt.Liljegren(") == 1
+
+
+def test_target_images_enforce_component_composition_equivalence() -> None:
+    root = Path(targets.__file__).parents[1] / "resources/targets"
+    meteor_check = (root / "meteor/adapters/check-composition.R").read_text()
+    thermofeel_check = (root / "thermofeel/adapters/check-composition.py").read_text()
+    meteor_dockerfile = (root / "meteor/environment/Dockerfile").read_text()
+    thermofeel_dockerfile = (root / "thermofeel/environment/Dockerfile").read_text()
+
+    assert "stopifnot(identical(direct, composed))" in meteor_check
+    assert "0.7 * wet + 0.2 * globe + 0.1 * workload$temp" in meteor_check
+    assert "np.array_equal(direct_k, composed_k, equal_nan=True)" in thermofeel_check
+    assert "0.1 * round_tripped_air_c + 0.2 * globe_c + 0.7 * wet_c" in thermofeel_check
+    assert "Rscript --vanilla /opt/check-composition.R" in meteor_dockerfile
+    assert "/opt/venv/bin/python /opt/check-composition.py" in thermofeel_dockerfile
+
+
+def test_component_composition_provenance_is_explicit() -> None:
+    root = Path(targets.__file__).parents[1] / "resources/targets"
+    for target in ("meteor", "thermofeel"):
+        checked = targets.check(target)
+        comparison = checked["recipe"]["comparison_interface"]
+        capability = json.loads((root / target / "capabilities.json").read_bytes())
+
+        assert comparison["authoritative_wbgt"] == "exact-target-defined-component-composition"
+        assert "expression" in comparison
+        assert capability["implementation_observations"]["authoritative_wbgt"] == (
+            "exact-target-defined-component-composition"
+        )
+
+
+@pytest.mark.parametrize(
+    ("target", "suffix"),
+    [
+        ("heatstress", "R"),
+        ("heatstress-r", "R"),
+        ("meteor", "R"),
+        ("thermofeel", "py"),
+        ("pywbgt", "py"),
+    ],
+)
+def test_changed_shared_adapters_are_bound_into_image_identity(target: str, suffix: str) -> None:
+    checked = targets.check(target)
+    files = {str(item["path"]): item for item in checked["files"]}
+    adapter = (
+        Path(targets.__file__).parents[1]
+        / "resources/decomposition-adapters"
+        / f"decomposition-adapter.{suffix}"
+    )
+    path = f"decomposition-adapters/decomposition-adapter.{suffix}"
+
+    assert files[path] == {
+        "path": path,
+        "sha256": sha256(adapter.read_bytes()).hexdigest(),
+        "size": adapter.stat().st_size,
+    }
 
 
 def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition() -> None:
@@ -351,6 +438,14 @@ def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> Non
     pywbgt = " ".join((resources / "pywbgt/adapters/adapter.py").read_text().split())
 
     assert "(not decomposition and np.any(direct != 0.8))" in pywbgt
+
+
+def test_generated_python_adapters_require_target_scoped_configuration() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    for target in ("pywbgt", "thermofeel"):
+        adapter = (resources / f"{target}/adapters/adapter.py").read_text()
+        assert f'config.get("target_id") != "{target}"' in adapter
+        assert 'config.get("targets"' not in adapter
 
 
 def test_target_images_use_semantic_multi_architecture_bases() -> None:

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.errors import ExecutionError
 from heatstressbench.framework.execution import (
     container_command,
@@ -31,19 +30,6 @@ def test_remove_tree_handles_read_only_files(tmp_path: Path) -> None:
     assert not root.exists()
 
 
-def test_sealing_skips_already_read_only_container_artifacts(tmp_path: Path, monkeypatch) -> None:
-    artifact = tmp_path / "evidence.csv"
-    artifact.write_text("value\n", encoding="ascii")
-    artifact.chmod(0o444)
-    monkeypatch.setattr(
-        Path,
-        "chmod",
-        lambda *_args, **_kwargs: pytest.fail("read-only artifact must not be chmodded"),
-    )
-
-    run_execution._seal_artifacts(tmp_path)
-
-
 def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     workload = tmp_path / "workload.csv"
     configuration = tmp_path / "configuration.json"
@@ -51,6 +37,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     output.mkdir()
     command = container_command(
         image="sha256:" + "1" * 64,
+        image_id="sha256:" + "1" * 64,
         workload=workload,
         output=output,
         run_config=configuration,
@@ -59,6 +46,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
         name="hsb-test",
         cpu=3,
         environment={"HSB_DIAGNOSTICS": "1"},
+        purpose="comparison",
     )
     joined = " ".join(command)
     assert "--network=none" in command
@@ -70,6 +58,22 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     assert "dst=/input/workload.csv,readonly" in joined
     assert "dst=/input/run-config.json,readonly" in joined
     assert str(Path.cwd()) not in joined
+
+
+def test_container_command_requires_content_addressed_image_identity(tmp_path: Path) -> None:
+    with pytest.raises(ExecutionError, match="image identity"):
+        container_command(
+            image="hsb/heatstress:test",
+            image_id="hsb/heatstress:test",
+            workload=tmp_path / "workload.csv",
+            output=tmp_path / "output",
+            run_config=tmp_path / "configuration.json",
+            target="heatstress",
+            cycles=1,
+            name="hsb-test",
+            cpu=None,
+            purpose="comparison",
+        )
 
 
 def test_resolves_tag_and_stages_readable_input(tmp_path: Path, monkeypatch) -> None:
@@ -117,7 +121,9 @@ def test_inspects_image_platform(monkeypatch, architecture: str, variant: str | 
 )
 def test_rejects_malformed_image_inspection(monkeypatch, stdout: str) -> None:
     monkeypatch.setattr(
-        subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=stdout)
+        subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=stdout),
     )
     with pytest.raises(ExecutionError, match="identity is unavailable"):
         inspect_image("hsb/example:test")

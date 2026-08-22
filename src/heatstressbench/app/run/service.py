@@ -125,7 +125,7 @@ def execute_manifest(
     ):
         raise RunError("resolved rerun target order differs")
     wind_heights = execution.get("wind_height_m")
-    if wind_heights is not None and not isinstance(wind_heights, dict):
+    if not isinstance(wind_heights, dict):
         raise RunError("resolved rerun wind-height configuration differs")
     images = {}
     for target in target_order:
@@ -395,10 +395,7 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
             ),
             "run_manifest_sha256": sha256_file(root / "run-manifest.json"),
         }
-        if extension_path.exists():
-            extension_path.chmod(0o644)
         atomic_write(extension_path, canonical_json(extension))
-        extension_path.chmod(0o444)
     except Exception as error:
         set_phase(
             root,

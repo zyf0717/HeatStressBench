@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from heatstressbench.app.data.sharded import ShardedDatasetAdapter
@@ -16,6 +17,7 @@ from heatstressbench.framework.records import (
 )
 
 VERIFICATION_CONTRACT_VERSION = 1
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def _record_sha256(value: dict[str, object]) -> str:
@@ -72,7 +74,7 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
     assert isinstance(result, dict)
     artifacts = result.get("artifacts")
     if isinstance(artifacts, list) and artifacts:
-        declared: dict[str, tuple[Path, str, str]] = {}
+        declared: dict[str, tuple[Path, int]] = {}
         try:
             for artifact in artifacts:
                 if not isinstance(artifact, dict):
@@ -80,59 +82,29 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
                 relative = artifact.get("path")
                 digest = artifact.get("sha256")
                 role = artifact.get("role")
-                if not all(isinstance(value, str) and value for value in (relative, digest, role)):
+                size = artifact.get("size_bytes")
+                if (
+                    not isinstance(relative, str)
+                    or not relative
+                    or not isinstance(digest, str)
+                    or SHA256.fullmatch(digest) is None
+                    or not isinstance(role, str)
+                    or not role
+                    or not isinstance(size, int)
+                    or isinstance(size, bool)
+                    or size < 0
+                ):
                     return False
-                assert (
-                    isinstance(relative, str) and isinstance(digest, str) and isinstance(role, str)
-                )
                 if relative in declared:
                     return False
-                declared[relative] = (destination / safe_relative(relative), digest, role)
-            if "result-manifest.json" not in declared:
-                path = destination / "result-manifest.json"
-                declared["result-manifest.json"] = (path, "", "manifest")
-            return all(
-                path.is_file() and not path.is_symlink() for path, _, _ in declared.values()
-            ) and all(
-                role != "evidence" or sha256_file(path) == digest
-                for path, digest, role in declared.values()
+                declared[relative] = (destination / safe_relative(relative), size)
+            return "result-manifest.json" in declared and all(
+                path.is_file() and not path.is_symlink() and path.stat().st_size == size
+                for path, size in declared.values()
             )
-        except RecordError:
+        except (OSError, RecordError):
             return False
-    paths = {
-        value
-        for field, value in result.items()
-        if field.endswith("_path") and isinstance(value, str)
-    }
-    if "parquet_sha256" in result:
-        paths.update({"result-manifest.json", "results.parquet"})
-        diagnostics = result.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("path"), str):
-            paths.add(str(diagnostics["path"]))
-    digests: dict[str, str] = {}
-    if "evidence_path" in result:
-        for path_field, digest_field in (
-            ("evidence_path", "evidence_sha256"),
-            ("manifest_path", "manifest_sha256"),
-            ("results_path", "results_sha256"),
-        ):
-            relative = result.get(path_field)
-            digest = result.get(digest_field)
-            if not isinstance(relative, str) or not isinstance(digest, str):
-                return False
-            digests[relative] = digest
-    try:
-        resolved = {relative: destination / safe_relative(relative) for relative in paths}
-        return (
-            bool(paths)
-            and paths == set(resolved)
-            and all(path.is_file() for path in resolved.values())
-            and all(
-                sha256_file(resolved[relative]) == digest for relative, digest in digests.items()
-            )
-        )
-    except RecordError:
-        return False
+    return False
 
 
 def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, object]) -> bool:

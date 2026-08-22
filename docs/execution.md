@@ -44,7 +44,7 @@ sequenceDiagram
         end
     end
     Note over E,S: After every planned unit succeeds
-    E->>S: Seal aggregate verification coverage
+    E->>S: Record aggregate verification coverage
 ```
 
 Performance purpose uses the same resolved identities and atomic unit history, but
@@ -59,6 +59,20 @@ the purpose and semantic workload profile explicitly; target computation
 configuration is purpose-independent. Adapters emit the final comparison or
 decomposition row schema directly. The controller validates the adapter report,
 hashes the retained artifact, and is the sole writer of `result-manifest.json`.
+The adapter report and controller manifest are distinct current-format contracts:
+adapters must emit `adapter-report.json` with the exact resolved image identity,
+and the controller does not reinterpret a result manifest as an adapter report.
+
+Comparison and decomposition adapters maintain a minimal-native-solve invariant:
+no target solver is repeated solely to obtain WBGT after its components are
+available. Direct multi-output APIs are called once; exact target-defined WBGT is
+composed from component results where required. Performance-purpose native timing
+continues to exercise each target's direct WBGT path.
+
+Calculation and result transport are separate costs. Native calls produce bounded
+component vectors or scalar buffers; adapters serialize the final retained schema
+directly. R adapters assemble and write at most 50,000 rows per chunk, avoiding
+row-at-a-time interpreter calls without buffering an entire multi-cycle result.
 
 Atomic replacement means a crash leaves either the prior or next complete
 `state.json`. Resume skips verified units.

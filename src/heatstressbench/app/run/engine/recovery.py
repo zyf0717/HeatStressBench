@@ -101,9 +101,11 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
             "date_range",
             "diagnostics",
             "maximum_rows_per_shard",
+            "result_format",
             "shard_order",
             "target_order",
             "timeout_seconds",
+            "wind_height_m",
         }
         <= set(execution)
         or not isinstance(execution.get("target_order"), list)
@@ -111,6 +113,8 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
         or len(execution["target_order"]) != len(set(execution["target_order"]))
         or not set(execution["target_order"]) <= set(TARGETS)
         or not isinstance(execution.get("diagnostics"), bool)
+        or not isinstance(execution.get("result_format"), str)
+        or not isinstance(execution.get("wind_height_m"), dict)
         or not isinstance(execution.get("cycles"), int)
         or isinstance(execution.get("cycles"), bool)
         or int(execution["cycles"]) < 1
@@ -125,7 +129,7 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
         raise RunError(str(error)) from error
     if execution.get("shard_order") != [adapter.shard_record(shard) for shard in shards]:
         raise RunError("sharded run execution order differs")
-    result_store(execution.get("result_format", "parquet"), shard_count=len(shards))
+    result_store(execution["result_format"], shard_count=len(shards))
     return shards
 
 

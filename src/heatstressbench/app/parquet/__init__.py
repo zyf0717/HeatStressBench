@@ -520,7 +520,7 @@ def convert_adapter_result(
         adapter_manifest.get("target_id") != target
         or adapter_manifest.get("cycles") != cycles
         or adapter_manifest.get("run_configuration_sha256") != configuration_sha256
-        or adapter_manifest.get("image_id") not in {None, image_id}
+        or adapter_manifest.get("image_id") != image_id
         or adapter_manifest.get("results_sha256") != csv_sha256
         or adapter_manifest.get("format_version") != 3
         or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
@@ -608,8 +608,20 @@ def convert_adapter_result(
             "target_id": target,
             "workload_sha256": workload_sha256,
         }
-        (destination / "result-manifest.json").write_bytes(canonical_json(manifest))
-        return manifest
+        manifest_path = destination / "result-manifest.json"
+        manifest_path.write_bytes(canonical_json(manifest))
+        return {
+            **manifest,
+            "artifacts": [
+                {
+                    "path": "result-manifest.json",
+                    "role": "manifest",
+                    "sha256": _timed_sha256(manifest_path, operational_timings_ns),
+                    "size_bytes": manifest_path.stat().st_size,
+                },
+                *artifacts,
+            ],
+        }
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise

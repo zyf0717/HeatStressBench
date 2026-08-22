@@ -110,7 +110,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    '{"adapter_revision":"meteor-wbgt-v2","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,',
+    '{"adapter_revision":"meteor-wbgt-v3","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,',
     '"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1",',
     '"result_rows":%d,"results_sha256":"%s",',
     '"run_configuration_sha256":"%s","runtime":"R %s",',

@@ -112,7 +112,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    "{\"adapter_revision\":\"heatstress-r-wbgt-legacy-common-v2\",",
+    "{\"adapter_revision\":\"heatstress-r-wbgt-legacy-common-v3\",",
     "\"cycles\":%d,\"compute_duration_ns\":%.0f,\"format_version\":1,",
     "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",
