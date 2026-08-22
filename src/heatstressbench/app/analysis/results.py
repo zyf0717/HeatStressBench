@@ -91,10 +91,8 @@ def read_results(bundle: Path, *, evidence: bool = False) -> list[ResultRow]:
         raise RunError("result manifest is malformed") from error
     if manifest.get("results_sha256") != hashlib.sha256(content).hexdigest():
         raise RunError("result digest differs")
-    if (
-        manifest.get("format_version") != 3
-        or manifest.get("results_schema_id")
-        != (DECOMPOSITION_EVIDENCE_SCHEMA_ID if evidence else COMPARISON_RESULT_SCHEMA_ID)
+    if manifest.get("format_version") != 3 or manifest.get("results_schema_id") != (
+        DECOMPOSITION_EVIDENCE_SCHEMA_ID if evidence else COMPARISON_RESULT_SCHEMA_ID
     ):
         raise RunError("result schema identity differs")
     try:

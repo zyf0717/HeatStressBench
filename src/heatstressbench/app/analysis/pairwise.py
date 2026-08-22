@@ -218,9 +218,7 @@ def _parquet(run: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
     return parquet
 
 
-def _csv_table(
-    run: Path, result_root: Path, target: str, pa: Any, *, evidence: bool
-) -> Any:
+def _csv_table(run: Path, result_root: Path, target: str, pa: Any, *, evidence: bool) -> Any:
     directory = result_root / target
     if not _safe_path(run, directory):
         raise RunError(f"run analysis result path is unsafe: {target}")

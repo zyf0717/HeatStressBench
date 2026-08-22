@@ -31,9 +31,7 @@ def test_remove_tree_handles_read_only_files(tmp_path: Path) -> None:
     assert not root.exists()
 
 
-def test_sealing_skips_already_read_only_container_artifacts(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_sealing_skips_already_read_only_container_artifacts(tmp_path: Path, monkeypatch) -> None:
     artifact = tmp_path / "evidence.csv"
     artifact.write_text("value\n", encoding="ascii")
     artifact.chmod(0o444)

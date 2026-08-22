@@ -581,9 +581,7 @@ def verify(
         set_phase(root, "verifying", section="verification", status="running")
     workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-verify-", dir=root.parent))
     try:
-        workloads = _resolved_workloads(
-            root, manifest, workspace / "workloads", prepared_dataset
-        )
+        workloads = _resolved_workloads(root, manifest, workspace / "workloads", prepared_dataset)
         cycles = int(execution["cycles"])
         for target in target_order:
             record = targets[target]
@@ -625,9 +623,7 @@ def verify(
                 if result["result_digest"] != result_digests[target]:
                     raise RunError(f"performance result digest drifted: {target}")
         observations: list[dict[str, object]] = []
-        for ordinal, order in enumerate(
-            cyclic_orders(target_order, int(performance["rounds"])), 1
-        ):
+        for ordinal, order in enumerate(cyclic_orders(target_order, int(performance["rounds"])), 1):
             for target in order:
                 result = _verified_unit(
                     root,
@@ -728,11 +724,14 @@ def execute(
             )
             for index, target in enumerate(target_order, 1)
         ]
-        expected_digests = {str(record["target"]): record["result_digest"] for record in calibration}
+        expected_digests = {
+            str(record["target"]): record["result_digest"] for record in calibration
+        }
 
         def require_stable_digest(record: dict[str, object]) -> None:
             if record.get("result_digest") != expected_digests.get(str(record.get("target"))):
                 raise RunError(f"performance result digest drifted: {record.get('target')}")
+
         policy = performance["timeout_policy"]
         assert isinstance(policy, dict)
         timeout = (

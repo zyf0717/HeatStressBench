@@ -565,9 +565,7 @@ def convert_adapter_result(
             }
         elif "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest:
             raise RunError("adapter diagnostics artifact is unavailable")
-        parquet_sha256 = _timed_sha256(
-            destination / "results.parquet", operational_timings_ns
-        )
+        parquet_sha256 = _timed_sha256(destination / "results.parquet", operational_timings_ns)
         artifacts: list[dict[str, object]] = [
             {
                 "path": "results.parquet",

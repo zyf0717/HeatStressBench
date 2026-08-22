@@ -145,9 +145,7 @@ def _fake_process(
             for ordinal, row in enumerate(workload_rows, 1):
                 tg = float(row["air_temperature_c"]) if decomposition else 30.0
                 tnwb = (30.0 - 0.3 * tg) / 0.7 if decomposition else 30.0
-                lines.append(
-                    f"{cycle},{row['row_id']},{ordinal},ok,30,ok,{tg!r},ok,{tnwb!r}\n"
-                )
+                lines.append(f"{cycle},{row['row_id']},{ordinal},ok,30,ok,{tg!r},ok,{tnwb!r}\n")
         results = "".join(lines).encode("ascii")
         if decomposition:
             component_lines = [",".join(COMPONENT_HEADER) + "\n"]

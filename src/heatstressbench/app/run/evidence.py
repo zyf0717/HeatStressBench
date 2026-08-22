@@ -82,14 +82,18 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
                 role = artifact.get("role")
                 if not all(isinstance(value, str) and value for value in (relative, digest, role)):
                     return False
-                assert isinstance(relative, str) and isinstance(digest, str) and isinstance(role, str)
+                assert (
+                    isinstance(relative, str) and isinstance(digest, str) and isinstance(role, str)
+                )
                 if relative in declared:
                     return False
                 declared[relative] = (destination / safe_relative(relative), digest, role)
             if "result-manifest.json" not in declared:
                 path = destination / "result-manifest.json"
                 declared["result-manifest.json"] = (path, "", "manifest")
-            return all(path.is_file() and not path.is_symlink() for path, _, _ in declared.values()) and all(
+            return all(
+                path.is_file() and not path.is_symlink() for path, _, _ in declared.values()
+            ) and all(
                 role != "evidence" or sha256_file(path) == digest
                 for path, digest, role in declared.values()
             )

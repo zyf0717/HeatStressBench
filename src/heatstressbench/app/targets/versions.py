@@ -258,8 +258,7 @@ def resolve_version(
             provider is not None
             and purpose is not None
             and (
-                (preset or provider) not in tested["datasets"]
-                or purpose not in tested["purposes"]
+                (preset or provider) not in tested["datasets"] or purpose not in tested["purposes"]
             )
         ):
             support = "untested-combination"

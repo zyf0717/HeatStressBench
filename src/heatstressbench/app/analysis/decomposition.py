@@ -413,7 +413,7 @@ def _read_run_metric_frames(
             else:
                 rows = (
                     (row.cycle_ordinal, row.row_id, row.wbgt_status, row.wbgt_c)
-                for row in read_results(result_root / target, evidence=True)
+                    for row in read_results(result_root / target, evidence=True)
                 )
             records[target].extend(
                 {

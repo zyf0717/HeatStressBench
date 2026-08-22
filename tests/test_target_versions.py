@@ -59,9 +59,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
 
 
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
-    resolved = resolve_version(
-        "meteor", "0.4-6", provider="csv", purpose="comparison", preset=None
-    )
+    resolved = resolve_version("meteor", "0.4-6", provider="csv", purpose="comparison", preset=None)
     assert resolved.support == "untested-version"
     assert resolved.entry_sha256 is None
     assert resolved.recipe["revision"] == {"version": "0.4-6"}
