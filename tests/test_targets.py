@@ -306,7 +306,7 @@ def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> 
     assert 'write_adapter_report "$target_id" "$2" "$5" "$6"' in comparison
     assert 'component_path="$2/results.csv"' in comparison
     assert 'component_path="$2/evidence.csv"' in comparison
-    assert "chmod 0444" in comparison
+    assert "chmod 0444" not in comparison
     assert ".components.csv.tmp" not in dispatch
     assert "awk" not in dispatch
 
