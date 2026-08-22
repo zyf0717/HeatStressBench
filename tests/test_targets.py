@@ -300,7 +300,7 @@ def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> 
     ).read_text()
 
     comparison = dispatch.split('if [ "$4" = comparison ] || [ "$4" = decomposition ]', 1)[1]
-    comparison = comparison.split("else\n  [ \"$4\" = benchmark ]", 1)[0]
+    comparison = comparison.split("else\n  [ \"$4\" = performance ]", 1)[0]
     assert 'run_adapter "$@"' not in comparison
     assert "native_components" not in dispatch
     assert 'write_adapter_report "$target_id" "$2" "$5" "$6"' in comparison

@@ -1,4 +1,4 @@
-"""Benchmark execution on the resolved run manifest and aggregate state model."""
+"""Performance execution on the resolved run manifest and aggregate state model."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from heatstressbench.app.analysis.performance import (
     validate_wbgt_performance_output,
 )
 from heatstressbench.app.contracts import (
-    BENCHMARK_OBSERVATIONS_SCHEMA_ID,
-    BENCHMARK_REPORT_SCHEMA_ID,
+    PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
+    PERFORMANCE_REPORT_SCHEMA_ID,
     purpose_contract,
 )
 from heatstressbench.app.data.sharded import (
@@ -62,14 +62,14 @@ def _append_csv(source: Path, destination: Path, *, first: bool) -> None:
     with source.open("rb") as input_stream, destination.open("ab") as output_stream:
         header = input_stream.readline()
         if not header:
-            raise RunError(f"projected benchmark workload is empty: {source}")
+            raise RunError(f"projected performance workload is empty: {source}")
         if first:
             output_stream.write(header)
         else:
             with destination.open("rb") as destination_stream:
                 expected = destination_stream.readline()
             if header != expected:
-                raise RunError("projected benchmark workload headers differ")
+                raise RunError("projected performance workload headers differ")
         shutil.copyfileobj(input_stream, output_stream)
 
 
@@ -96,12 +96,12 @@ def _materialize_workloads(
         for target in target_order:
             projected = materialized.targets.get(target)
             if projected is None:
-                raise RunError(f"projected benchmark workload is unavailable: {target}")
+                raise RunError(f"projected performance workload is unavailable: {target}")
             profile = records[target]["profile"]
             if profile is None:
                 records[target]["profile"] = projected.projection_profile
             elif profile != projected.projection_profile:
-                raise RunError(f"projected benchmark workload profile differs: {target}")
+                raise RunError(f"projected performance workload profile differs: {target}")
             profile_record = profiles.setdefault(
                 projected.projection_profile,
                 {"path": output / f"{projected.projection_profile}.csv", "rows": 0},
@@ -123,7 +123,7 @@ def _materialize_workloads(
         path = record["path"]
         profile = record["profile"]
         if not isinstance(path, Path) or not isinstance(profile, str):
-            raise RunError(f"projected benchmark workload identity differs: {target}")
+            raise RunError(f"projected performance workload identity differs: {target}")
         record["rows"] = profiles[profile]["rows"]
         record["sha256"] = digests[profile]
         record["target"] = target
@@ -161,20 +161,20 @@ def prepare(
     maximum_workers: int = 1,
     maximum_materializers: int = 1,
 ) -> dict[str, object]:
-    """Resolve all benchmark identities and write the immutable manifest once."""
+    """Resolve all performance identities and write the immutable manifest once."""
 
     if not isinstance(dataset, PreparedDataset):
-        raise RunError("benchmark preparation requires a prepared dataset")
+        raise RunError("performance preparation requires a prepared dataset")
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
     if rounds < 1 or warmup_cycles < 0 or cycles < 1:
-        raise RunError("benchmark rounds, warmups, and cycles are invalid")
+        raise RunError("performance rounds, warmups, and cycles are invalid")
     if cpu is not None and (isinstance(cpu, bool) or not isinstance(cpu, int) or cpu < 0):
-        raise RunError("benchmark CPU affinity is invalid")
+        raise RunError("performance CPU affinity is invalid")
     if timeout is not None and (
         isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1
     ):
-        raise RunError("benchmark timeout must be positive")
+        raise RunError("performance timeout must be positive")
     adapter = dataset.adapter
     verified = dataset.value
     dataset_path = dataset.root
@@ -187,7 +187,7 @@ def prepare(
         expected_targets,
         wind_heights=resolved_wind_heights,
     )
-    staging = Path(tempfile.mkdtemp(prefix="hsb-benchmark-resolve-", dir=output.parent))
+    staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
     try:
         workloads, shard_order = _materialize_workloads(
             adapter,
@@ -206,7 +206,7 @@ def prepare(
             for target, record in workloads.items()
         }
         if expected_workloads is not None and workload_manifest != expected_workloads:
-            raise RunError("resolved rerun benchmark workload identity differs")
+            raise RunError("resolved rerun performance workload identity differs")
         output.parent.mkdir(parents=True, exist_ok=True)
         output.mkdir()
         try:
@@ -229,7 +229,7 @@ def prepare(
             dataset_record["source_path"] = "dataset"
             dataset_record["verification"] = dataset.verification
             run_id = f"run-{uuid.uuid4().hex}"
-            purpose = purpose_contract("benchmark")
+            purpose = purpose_contract("performance")
             manifest: dict[str, object] = {
                 "analysis": {"pairwise": False},
                 "created_at_utc": now(),
@@ -237,7 +237,7 @@ def prepare(
                 "execution": {
                     "cycles": cycles,
                     "date_range": selected_range,
-                    "benchmark": {
+                    "performance": {
                         "calibration_timeout_seconds": CALIBRATION_TIMEOUT_SECONDS,
                         "cpu": cpu,
                         "rounds": rounds,
@@ -253,7 +253,7 @@ def prepare(
                     "wind_height_m": resolved_wind_heights,
                     "workloads": workload_manifest,
                     "result_format": "csv",
-                    "result_schema_id": BENCHMARK_OBSERVATIONS_SCHEMA_ID,
+                    "result_schema_id": PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
                 },
                 "heatstressbench": source_identity,
                 "id": run_id,
@@ -261,7 +261,7 @@ def prepare(
                 "manifest_type": "run",
                 "manifest_version": MANIFEST_VERSION,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
-                "purpose": "benchmark",
+                "purpose": "performance",
                 "reproduction": {
                     "dataset": dataset_availability,
                     "format_version": 1,
@@ -290,7 +290,7 @@ def _attempt(root: Path, key: str, target: str, kind: str, ordinal: int) -> dict
     previous = unit(root, key)
     attempts = [] if previous is None else previous.get("attempts")
     if not isinstance(attempts, list):
-        raise RunError(f"benchmark attempt history differs: {key}")
+        raise RunError(f"performance attempt history differs: {key}")
     if attempts and isinstance(attempts[-1], dict) and attempts[-1].get("completed_at_utc") is None:
         attempts[-1]["completed_at_utc"] = now()
         attempts[-1]["failure"] = "execution interrupted before attempt completion"
@@ -325,13 +325,13 @@ def _invoke(
     timeout: int,
     cpu: int | None,
 ) -> dict[str, object]:
-    key = f"benchmark::{kind}::{ordinal:04d}::{target}"
+    key = f"performance::{kind}::{ordinal:04d}::{target}"
     previous = unit(root, key)
     if isinstance(previous, dict) and previous.get("status") == "succeeded":
         result = previous.get("result")
         if isinstance(result, dict):
             return result
-        raise RunError(f"benchmark result state differs: {key}")
+        raise RunError(f"performance result state differs: {key}")
     state = _attempt(root, key, target, kind, ordinal)
     attempt = state["attempts"][-1]  # type: ignore[index]
     targets = manifest["targets"]
@@ -351,7 +351,7 @@ def _invoke(
     output.mkdir(mode=0o777)
     output.chmod(0o777)
     name = f"hsb-{kind[:4]}-{ordinal:03d}-{target}-{uuid.uuid4().hex[:6]}"
-    log_path = root / "logs" / "benchmark" / kind / f"{ordinal:03d}-{target}.log"
+    log_path = root / "logs" / "performance" / kind / f"{ordinal:03d}-{target}.log"
     attempt["log_path"] = log_path.relative_to(root).as_posix()  # type: ignore[index]
     write_unit(root, key, state)
     try:
@@ -360,7 +360,7 @@ def _invoke(
         executed = execute_container_unit(
             ExecutionUnit(
                 target=target,
-                purpose="benchmark",
+                purpose="performance",
                 image_id=str(image["resolved_id"]),
                 workload=workload,
                 output=output,
@@ -391,11 +391,11 @@ def _invoke(
                 else f"container return code {measurement.returncode}"
             )
             raise RunError(
-                f"{target}: benchmark {kind} {ordinal} failed: {reason}; "
+                f"{target}: performance {kind} {ordinal} failed: {reason}; "
                 f"log: {log_path}; resume: hsb resume {root}"
             )
         if executed.artifact is None:
-            raise RunError(f"{target}: benchmark artifact was not bound")
+            raise RunError(f"{target}: performance artifact was not bound")
         record.update(validate_wbgt_performance_output(output, target, row_count * cycles, cycles))
         attempt["completed_at_utc"] = now()  # type: ignore[index]
         state.update({"result": record, "status": "succeeded"})
@@ -446,7 +446,7 @@ def _resolved_workloads(
         for target, record in records.items()
     }
     if identities != expected or shard_order != execution.get("shard_order"):
-        raise RunError("benchmark workload reproduction differs")
+        raise RunError("performance workload reproduction differs")
     return records
 
 
@@ -459,20 +459,20 @@ def _write_results(
 ) -> None:
     execution = manifest["execution"]
     assert isinstance(execution, dict)
-    benchmark = execution["benchmark"]
-    assert isinstance(benchmark, dict)
+    performance = execution["performance"]
+    assert isinstance(performance, dict)
     targets = tuple(execution["target_order"])  # type: ignore[arg-type]
     workloads = execution["workloads"]
     assert isinstance(workloads, dict)
     logical_evaluations = int(workloads[targets[0]]["rows"]) * int(execution["cycles"])  # type: ignore[index]
     summary = summarize_performance(
         targets=targets,
-        rounds=int(benchmark["rounds"]),
+        rounds=int(performance["rounds"]),
         observations=observations,
         logical_evaluations=logical_evaluations,
     )
     summary.update({"calibration": calibration, "timeout_seconds": timeout})
-    output = root / "results" / "benchmark"
+    output = root / "results" / "performance"
     output.mkdir(parents=True, exist_ok=True)
     fields = (
         "kind",
@@ -508,7 +508,7 @@ def _verified_unit(
     target: str,
     logical_evaluations: int,
 ) -> dict[str, object]:
-    key = f"benchmark::{kind}::{ordinal:04d}::{target}"
+    key = f"performance::{kind}::{ordinal:04d}::{target}"
     state = unit(root, key)
     if (
         not isinstance(state, dict)
@@ -524,7 +524,7 @@ def _verified_unit(
         or not isinstance(state["attempts"][-1].get("completed_at_utc"), str)  # type: ignore[index]
         or not isinstance(state.get("result"), dict)
     ):
-        raise RunError(f"benchmark unit state differs: {key}")
+        raise RunError(f"performance unit state differs: {key}")
     result = state["result"]
     assert isinstance(result, dict)
     sha_fields = ("manifest_sha256", "result_digest", "results_sha256")
@@ -534,7 +534,7 @@ def _verified_unit(
         or result.get("cleanup_returncode") not in {None, 0}
         or result.get("timed_out") is not False
         or result.get("statuses") != {"ok": logical_evaluations}
-        or result.get("results_schema_id") != BENCHMARK_REPORT_SCHEMA_ID
+        or result.get("results_schema_id") != PERFORMANCE_REPORT_SCHEMA_ID
         or any(
             not isinstance(result.get(field), int)
             or isinstance(result.get(field), bool)
@@ -549,7 +549,7 @@ def _verified_unit(
             for field in sha_fields
         )
     ):
-        raise RunError(f"benchmark unit result differs: {key}")
+        raise RunError(f"performance unit result differs: {key}")
     return result
 
 
@@ -560,25 +560,25 @@ def verify(
     *,
     persist: bool,
 ) -> dict[str, object]:
-    """Audit benchmark identities, schedule state, and retained aggregate artifacts."""
+    """Audit performance identities, schedule state, and retained aggregate artifacts."""
 
     execution = manifest.get("execution")
     targets = manifest.get("targets")
     if (
-        manifest.get("purpose") != "benchmark"
+        manifest.get("purpose") != "performance"
         or not isinstance(execution, dict)
         or not isinstance(targets, dict)
         or not isinstance(prepared_dataset, PreparedDataset)
     ):
-        raise RunError("run manifest is not a benchmark run")
-    benchmark = execution.get("benchmark")
+        raise RunError("run manifest is not a performance run")
+    performance = execution.get("performance")
     target_order = tuple(execution.get("target_order", ()))
-    if not isinstance(benchmark, dict) or not target_order or set(target_order) != set(targets):
-        raise RunError("benchmark audit dimensions differ")
+    if not isinstance(performance, dict) or not target_order or set(target_order) != set(targets):
+        raise RunError("performance audit dimensions differ")
     previous_phase = read(root).get("phase")
     if persist:
         set_phase(root, "verifying", section="verification", status="running")
-    workspace = Path(tempfile.mkdtemp(prefix="hsb-benchmark-verify-", dir=root.parent))
+    workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-verify-", dir=root.parent))
     try:
         workloads = _resolved_workloads(
             root, manifest, workspace / "workloads", prepared_dataset
@@ -591,11 +591,11 @@ def verify(
                 or not isinstance(record.get("configuration"), dict)
                 or not valid_image(record.get("image"))
             ):
-                raise RunError(f"benchmark target identity differs: {target}")
+                raise RunError(f"performance target identity differs: {target}")
             configuration = record["configuration"]
             assert isinstance(configuration, dict)
             if sha256_file(owned_configuration(root, record)) != configuration.get("sha256"):
-                raise RunError(f"benchmark target configuration differs: {target}")
+                raise RunError(f"performance target configuration differs: {target}")
         logical_evaluations = int(workloads[target_order[0]]["rows"]) * cycles
         calibration = [
             _verified_unit(
@@ -609,8 +609,8 @@ def verify(
         ]
         result_digests = {str(record["target"]): record["result_digest"] for record in calibration}
         for ordinal, order in (
-            enumerate(cyclic_orders(target_order, int(benchmark["warmup_cycles"])), 1)
-            if int(benchmark["warmup_cycles"])
+            enumerate(cyclic_orders(target_order, int(performance["warmup_cycles"])), 1)
+            if int(performance["warmup_cycles"])
             else ()
         ):
             for target in order:
@@ -622,10 +622,10 @@ def verify(
                     logical_evaluations=logical_evaluations,
                 )
                 if result["result_digest"] != result_digests[target]:
-                    raise RunError(f"benchmark result digest drifted: {target}")
+                    raise RunError(f"performance result digest drifted: {target}")
         observations: list[dict[str, object]] = []
         for ordinal, order in enumerate(
-            cyclic_orders(target_order, int(benchmark["rounds"])), 1
+            cyclic_orders(target_order, int(performance["rounds"])), 1
         ):
             for target in order:
                 result = _verified_unit(
@@ -636,9 +636,9 @@ def verify(
                     logical_evaluations=logical_evaluations,
                 )
                 if result["result_digest"] != result_digests[target]:
-                    raise RunError(f"benchmark result digest drifted: {target}")
+                    raise RunError(f"performance result digest drifted: {target}")
                 observations.append(result)
-        policy = benchmark["timeout_policy"]
+        policy = performance["timeout_policy"]
         assert isinstance(policy, dict)
         timeout = (
             int(policy["seconds"])
@@ -647,18 +647,18 @@ def verify(
         )
         expected_summary = summarize_performance(
             targets=target_order,
-            rounds=int(benchmark["rounds"]),
+            rounds=int(performance["rounds"]),
             observations=observations,
             logical_evaluations=logical_evaluations,
         )
         expected_summary.update({"calibration": calibration, "timeout_seconds": timeout})
-        result_root = root / "results" / "benchmark"
+        result_root = root / "results" / "performance"
         if (
             set(result_root.iterdir())
             != {result_root / "observations.csv", result_root / "summary.json"}
             or read_object(result_root / "summary.json") != expected_summary
         ):
-            raise RunError("benchmark retained summary differs")
+            raise RunError("performance retained summary differs")
         with (result_root / "observations.csv").open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream))
         expected_rows = [
@@ -675,7 +675,7 @@ def verify(
             for order, record in enumerate(observations, 1)
         ]
         if rows != expected_rows:
-            raise RunError("benchmark retained observations differ")
+            raise RunError("performance retained observations differ")
         if persist:
             set_phase(root, str(previous_phase), section="verification", status="succeeded")
         return {**manifest, "status": "succeeded"}
@@ -697,21 +697,21 @@ def verify(
 def execute(
     root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
 ) -> dict[str, object]:
-    """Execute or resume benchmark units declared by an immutable manifest."""
+    """Execute or resume performance units declared by an immutable manifest."""
 
     if not isinstance(prepared_dataset, PreparedDataset):
-        raise RunError("benchmark execution requires a prepared dataset")
+        raise RunError("performance execution requires a prepared dataset")
     execution = manifest.get("execution")
-    if manifest.get("purpose") != "benchmark" or not isinstance(execution, dict):
-        raise RunError("run manifest is not a benchmark run")
-    benchmark = execution.get("benchmark")
-    if not isinstance(benchmark, dict):
-        raise RunError("benchmark execution definition differs")
+    if manifest.get("purpose") != "performance" or not isinstance(execution, dict):
+        raise RunError("run manifest is not a performance run")
+    performance = execution.get("performance")
+    if not isinstance(performance, dict):
+        raise RunError("performance execution definition differs")
     target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
-    cpu = benchmark.get("cpu")
+    cpu = performance.get("cpu")
     set_phase(root, "running", section="execution", status="running")
     (root / "diagnostics").mkdir(exist_ok=True)
-    workspace = Path(tempfile.mkdtemp(prefix="hsb-benchmark-", dir=root.parent))
+    workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-", dir=root.parent))
     try:
         workloads = _resolved_workloads(root, manifest, workspace / "workloads", prepared_dataset)
         calibration = [
@@ -722,7 +722,7 @@ def execute(
                 kind="calibration",
                 ordinal=index,
                 target=target,
-                timeout=int(benchmark["calibration_timeout_seconds"]),
+                timeout=int(performance["calibration_timeout_seconds"]),
                 cpu=cpu if isinstance(cpu, int) else None,
             )
             for index, target in enumerate(target_order, 1)
@@ -731,8 +731,8 @@ def execute(
 
         def require_stable_digest(record: dict[str, object]) -> None:
             if record.get("result_digest") != expected_digests.get(str(record.get("target"))):
-                raise RunError(f"benchmark result digest drifted: {record.get('target')}")
-        policy = benchmark["timeout_policy"]
+                raise RunError(f"performance result digest drifted: {record.get('target')}")
+        policy = performance["timeout_policy"]
         assert isinstance(policy, dict)
         timeout = (
             int(policy["seconds"])
@@ -740,8 +740,8 @@ def execute(
             else common_timeout([int(record["duration_ns"]) for record in calibration])
         )
         for ordinal, order in (
-            enumerate(cyclic_orders(target_order, int(benchmark["warmup_cycles"])), 1)
-            if int(benchmark["warmup_cycles"])
+            enumerate(cyclic_orders(target_order, int(performance["warmup_cycles"])), 1)
+            if int(performance["warmup_cycles"])
             else ()
         ):
             for target in order:
@@ -757,7 +757,7 @@ def execute(
                 )
                 require_stable_digest(warmup)
         observations = []
-        for ordinal, order in enumerate(cyclic_orders(target_order, int(benchmark["rounds"])), 1):
+        for ordinal, order in enumerate(cyclic_orders(target_order, int(performance["rounds"])), 1):
             for target in order:
                 observation = _invoke(
                     root,

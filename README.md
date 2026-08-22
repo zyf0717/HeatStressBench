@@ -101,14 +101,19 @@ The generated schema `5.0` file selects:
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
-- one explicit run purpose: `comparison`, `decomposition`, or `benchmark`;
+- one explicit run purpose: `comparison`, `decomposition`, or `performance`;
 - resolved resource limits and optional timeout;
 - optional pairwise analysis for comparison and decomposition purposes.
+
+Every HeatStressBench run is a benchmark. The purpose names the evidence being
+collected: `comparison` benchmarks numerical agreement, `decomposition` benchmarks
+where implementation differences arise, and `performance` benchmarks native
+calculation time. There is no generic `benchmark` purpose.
 
 Comparison results carry independently status-bound `wbgt_c`, `tg_c`, and `tnwb_c`
 values directly in `results.csv`; there is no component precursor or controller
 rewrite. Decomposition runs retain the expanded `evidence.csv` instead and generate
-`RUN/analysis/decomposition`. Benchmark units produce bounded JSON reports that
+`RUN/analysis/decomposition`. Performance units produce bounded JSON reports that
 bind state records, and the run retains WBGT native-compute timing observations.
 
 Input YAML and resolved run manifests share contract version `5.0`. A minor
@@ -183,7 +188,7 @@ dataset:
 
 NASA POWER comparison runs require `uv sync --extra parquet` and write one
 Parquet result per target per year below
-`results/YYYY/0001/TARGET/results.parquet`. Benchmark purpose retains one
+`results/YYYY/0001/TARGET/results.parquet`. Performance purpose retains one
 combined CSV workload per target.
 
 Canonical generated, CSV, decomposition, and ERA5 wind is 10 m. HeatStress,
@@ -206,13 +211,13 @@ hsb resume RUN --dataset-source /data/era5-range
 Locations are supplied at execution time; the recorded content ID remains the
 authority.
 
-## Benchmark purpose
+## Performance purpose
 
-Set `run.purpose: benchmark`, set `analysis.pairwise: false`, remove `run.cycles`,
+Set `run.purpose: performance`, set `analysis.pairwise: false`, remove `run.cycles`,
 and add:
 
 ```yaml
-benchmark:
+performance:
   rounds: 5
   warmup_cycles: 1
   cycles: 1
@@ -223,7 +228,7 @@ Calibration, warmups, measured cyclic ordering, retries, output validation, and
 summaries use the same execution-unit boundary, run manifest, target images,
 dataset resolver, and `state.json` as other purposes. The primary metric is time
 inside the target-native calculation; container wall time is retained separately.
-Results are written below `results/benchmark/`.
+Results are written below `results/performance/`.
 
 ## Advanced commands
 

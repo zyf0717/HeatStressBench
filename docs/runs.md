@@ -18,13 +18,17 @@ RUN/
 
 Artifact authority and derivation are separate:
 
+All runs are benchmarks. `purpose: comparison`, `purpose: decomposition`, and
+`purpose: performance` distinguish the evidence and scheduling contract rather
+than separating “benchmark” runs from other runs.
+
 ```mermaid
 flowchart TD
     input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>immutable resolved authority"]
     resolved["Dataset identity, target snapshots, images, schedule, and policy"] --> manifest
     manifest --> engine["Manifest-authoritative execution"]
     engine <--> state["state.json<br/>atomic mutable checkpoints"]
-    engine --> results["results/<br/>purpose-specific target artifacts or benchmark observations"]
+    engine --> results["results/<br/>purpose-specific target artifacts or performance observations"]
     results --> verification["Inline verification evidence and aggregate coverage digest"]
     verification --> state
     results --> analysis["analysis/<br/>derived reports"]
@@ -39,7 +43,7 @@ flowchart TD
 `run-manifest.json` is written once after dataset, target configuration, image,
 scheduler, timeout policy, and shard identities are resolved, but before measured
 execution. Comparison workload identities are checkpointed as shards are
-materialized; benchmark workload identities are resolved into the manifest
+materialized; performance workload identities are resolved into the manifest
 before timing begins. The manifest contains no status. Resume reads it and retries
 incomplete units from `state.json`; it never reparses `input.yaml`.
 Contract version `5.0` makes purpose, projection profile, adapter invocation, and
@@ -55,8 +59,8 @@ conversion) plus a controller-owned manifest. Decomposition target directories
 contain one expanded `evidence.csv` plus that manifest; they do not duplicate the
 comparison rows. The common prefix is the canonical `wbgt_*`, `tg_*`, and `tnwb_*`
 schema. The controller always writes hierarchical decomposition analysis and can
-also run pairwise analysis. Benchmark units bind bounded reports into state and
-aggregate native-compute observations under `results/benchmark`.
+also run pairwise analysis. Performance units bind bounded reports into state and
+aggregate native-compute observations under `results/performance`.
 
 Incomplete resume, manifest rerun, and new analysis require the recorded
 HeatStressBench version, Git revision, source state, and dirty-patch digest to

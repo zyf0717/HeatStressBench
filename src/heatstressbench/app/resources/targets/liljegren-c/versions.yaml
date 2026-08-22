@@ -12,4 +12,4 @@ versions:
     adapter_profile: liljegren-c-wbgt-native-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
-      purposes: [comparison, decomposition, benchmark]
+      purposes: [comparison, decomposition, performance]

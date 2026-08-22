@@ -93,7 +93,7 @@ def validate(args: argparse.Namespace) -> int:
             "materializers": resolved.scheduler.materializers,
         },
         "analysis": {"pairwise": resolved.pairwise},
-        "benchmark": resolved.benchmark,
+        "performance": resolved.performance,
         "diagnostics": [diagnostic.as_dict() for diagnostic in resolved.warnings],
     }
     if args.json_output:

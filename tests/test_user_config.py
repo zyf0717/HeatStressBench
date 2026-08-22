@@ -212,28 +212,37 @@ def test_validate_json_warns_and_accepts_unlisted_package_version(
 
 
 def test_purpose_incompatible_fields_are_rejected(tmp_path: Path) -> None:
-    content = template_yaml().replace("purpose: comparison", "purpose: benchmark")
+    content = template_yaml().replace("purpose: comparison", "purpose: performance")
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     incompatible = [item for item in diagnostics if item.code == "CONFIG_INCOMPATIBLE_FIELDS"]
     assert {item.field for item in incompatible} >= {"run.cycles", "analysis.pairwise"}
-    assert any(item.field == "benchmark" for item in diagnostics)
+    assert any(item.field == "performance" for item in diagnostics)
 
 
-def test_benchmark_purpose_resolves_without_parallel_state_fields(tmp_path: Path) -> None:
+def test_performance_purpose_resolves_without_parallel_state_fields(tmp_path: Path) -> None:
     content = (
         template_yaml()
-        .replace("  purpose: comparison", "  purpose: benchmark")
+        .replace("  purpose: comparison", "  purpose: performance")
         .replace("  cycles: 1\n", "", 1)
         .replace("  pairwise: true", "  pairwise: false")
-        + "benchmark:\n  rounds: 5\n  warmup_cycles: 0\n  cycles: 2\n  cpu: null\n"
+        + "performance:\n  rounds: 5\n  warmup_cycles: 0\n  cycles: 2\n  cpu: null\n"
     )
     resolved = resolve_config(
-        load_yaml(_write_config(tmp_path / "benchmark.yaml", content)), check_environment=False
+        load_yaml(_write_config(tmp_path / "performance.yaml", content)), check_environment=False
     )
-    assert resolved.purpose == "benchmark"
+    assert resolved.purpose == "performance"
     assert resolved.cycles == 2
-    assert resolved.benchmark is not None
-    assert resolved.benchmark.warmup_cycles == 0
+    assert resolved.performance is not None
+    assert resolved.performance.warmup_cycles == 0
+
+
+def test_generic_benchmark_is_not_a_run_purpose(tmp_path: Path) -> None:
+    content = template_yaml().replace("purpose: comparison", "purpose: benchmark")
+    diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
+
+    purpose = next(item for item in diagnostics if item.field == "run.purpose")
+    assert purpose.code == "CONFIG_SCHEMA"
+    assert "comparison, decomposition, performance" in str(purpose.hint)
 
 
 def test_netcdf_has_explicit_unsupported_diagnostic(tmp_path: Path) -> None:

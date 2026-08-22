@@ -21,8 +21,8 @@ flowchart TD
     contributions --> mechanisms["Analyze preprocessing, forcing, kernel, solver, and pathology mechanisms"]
     mechanisms --> decompositionOutput["analysis/decomposition/<br/>hierarchical CSVs, report, and analysis manifest"]
 
-    purpose -- "benchmark" --> observations["Calibrated, warmup, and measured cyclic invocations"]
-    observations --> performanceOutput["results/benchmark/<br/>native and wall observations plus bootstrap summary.json"]
+    purpose -- "performance" --> observations["Calibrated, warmup, and measured cyclic invocations"]
+    observations --> performanceOutput["results/performance/<br/>native and wall observations plus bootstrap summary.json"]
 ```
 
 Pairwise analysis streams CSV or Parquet and preserves non-OK status combinations
@@ -32,5 +32,5 @@ is retryable with `hsb analyze RUN`.
 Comparison adapters emit the strict header
 `cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,tnwb_status,tnwb_c`.
 Each `ok` status requires a finite value and every non-`ok` status requires an empty
-value. Benchmark adapters use a WBGT-only transport inside the unit and retain a
+value. Performance adapters use a WBGT-only transport inside the unit and retain a
 bounded report containing native duration, coverage, statuses, and result digest.

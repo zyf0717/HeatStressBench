@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-RunPurpose = Literal["comparison", "decomposition", "benchmark"]
+RunPurpose = Literal["comparison", "decomposition", "performance"]
 
 COMPARISON_RESULT_HEADER = (
     "cycle_ordinal",
@@ -18,7 +18,7 @@ COMPARISON_RESULT_HEADER = (
     "tnwb_status",
     "tnwb_c",
 )
-BENCHMARK_TRANSPORT_HEADER = (
+PERFORMANCE_TRANSPORT_HEADER = (
     "cycle_ordinal",
     "row_id",
     "row_ordinal",
@@ -40,9 +40,9 @@ DECOMPOSITION_EVIDENCE_HEADER = (
 
 COMPARISON_RESULT_SCHEMA_ID = "hsb-wbgt-comparison-results-csv-v3"
 DECOMPOSITION_EVIDENCE_SCHEMA_ID = "hsb-wbgt-decomposition-evidence-csv-v3"
-BENCHMARK_REPORT_SCHEMA_ID = "hsb-wbgt-benchmark-report-json-v1"
-BENCHMARK_TRANSPORT_SCHEMA_ID = "hsb-wbgt-benchmark-transport-csv-v1"
-BENCHMARK_OBSERVATIONS_SCHEMA_ID = "hsb-wbgt-benchmark-observations-csv-v1"
+PERFORMANCE_REPORT_SCHEMA_ID = "hsb-wbgt-performance-report-json-v1"
+PERFORMANCE_TRANSPORT_SCHEMA_ID = "hsb-wbgt-performance-transport-csv-v1"
+PERFORMANCE_OBSERVATIONS_SCHEMA_ID = "hsb-wbgt-performance-observations-csv-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,13 +83,13 @@ PURPOSE_CONTRACTS: dict[RunPurpose, PurposeContract] = {
         True,
         "decomposition",
     ),
-    "benchmark": PurposeContract(
-        "benchmark",
+    "performance": PurposeContract(
+        "performance",
         "results.csv",
-        BENCHMARK_TRANSPORT_SCHEMA_ID,
-        "benchmark-report.json",
-        BENCHMARK_REPORT_SCHEMA_ID,
-        "benchmark-report",
+        PERFORMANCE_TRANSPORT_SCHEMA_ID,
+        "performance-report.json",
+        PERFORMANCE_REPORT_SCHEMA_ID,
+        "performance-report",
         "cyclic-target-order",
         "native-compute",
         False,

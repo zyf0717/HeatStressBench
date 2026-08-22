@@ -44,7 +44,7 @@ class SchedulerConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class BenchmarkConfig:
+class PerformanceConfig:
     rounds: int
     warmup_cycles: int
     cycles: int
@@ -64,7 +64,7 @@ class ResolvedConfig:
     timeout: int | None
     scheduler: SchedulerConfig
     pairwise: bool
-    benchmark: BenchmarkConfig | None
+    performance: PerformanceConfig | None
     warnings: tuple[Diagnostic, ...] = ()
 
     @property

@@ -61,7 +61,7 @@ def target(args: argparse.Namespace) -> int:
         staged_configuration.chmod(0o444)
         image_id = resolve_image_identity(args.image)
         name = f"hsb-check-{target_id}-{uuid.uuid4().hex[:8]}"
-        purpose = "decomposition" if args.variant == "decomposition" else "benchmark"
+        purpose = "decomposition" if args.variant == "decomposition" else "performance"
         executed = execute_unit(
             ExecutionUnit(
                 target=str(target_id),

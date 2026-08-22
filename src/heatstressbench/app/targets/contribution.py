@@ -77,7 +77,7 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
         if not isinstance(tested_dataset, str) or purpose not in {
             "comparison",
             "decomposition",
-            "benchmark",
+            "performance",
         }:
             raise RunError(f"run contribution tested claim differs: {target}")
         if tested_dataset not in tested["datasets"]:

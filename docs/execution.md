@@ -47,7 +47,7 @@ sequenceDiagram
     E->>S: Seal aggregate verification coverage
 ```
 
-Benchmark purpose uses the same resolved identities and atomic unit history, but
+Performance purpose uses the same resolved identities and atomic unit history, but
 materializes one combined workload per target, calibrates a common timeout, runs
 warmups, and measures targets in deterministic cyclic order. Native calculation
 time is primary; wall time remains an operational diagnostic. Bounded unit reports

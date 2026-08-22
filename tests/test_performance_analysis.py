@@ -90,7 +90,7 @@ def test_performance_summary_rejects_noncyclic_observations() -> None:
         )
 
 
-def test_benchmark_materializes_each_projection_profile_once(tmp_path: Path) -> None:
+def test_performance_materializes_each_projection_profile_once(tmp_path: Path) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset, row_count=2)
     prepared = prepare_dataset(dataset)
@@ -112,15 +112,15 @@ def test_benchmark_materializes_each_projection_profile_once(tmp_path: Path) -> 
 def test_performance_run_uses_standard_manifest_state_and_resume(
     tmp_path: Path, monkeypatch
 ) -> None:
-    config = tmp_path / "benchmark.yaml"
+    config = tmp_path / "performance.yaml"
     generated = template_yaml().replace("enabled: true", "enabled: false")
     generated = generated.replace("enabled: false", "enabled: true", 1)
     config.write_text(
-        generated.replace("purpose: comparison", "purpose: benchmark")
-        .replace("output_root: .hsb/runs", "output_root: benchmark-run")
+        generated.replace("purpose: comparison", "purpose: performance")
+        .replace("output_root: .hsb/runs", "output_root: performance-run")
         .replace("  cycles: 1\n", "")
         .replace("pairwise: true", "pairwise: false")
-        + "\nbenchmark:\n  rounds: 2\n  warmup_cycles: 1\n  cycles: 1\n  cpu: null\n",
+        + "\nperformance:\n  rounds: 2\n  warmup_cycles: 1\n  cycles: 1\n  cpu: null\n",
         encoding="utf-8",
     )
     image = {
@@ -161,7 +161,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     root = Path(result["run"])
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
-    assert manifest["purpose"] == "benchmark"
+    assert manifest["purpose"] == "performance"
     assert manifest["manifest_version"] == "5.0"
     assert "verification_workers" not in manifest["scheduler"]
     assert "finalizing" in phases
@@ -169,8 +169,8 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert state["phase"] == "succeeded"
     assert len(state["units"]) == 4
     assert len(calls) == 4
-    assert (root / "results/benchmark/observations.csv").is_file()
-    assert (root / "results/benchmark/summary.json").is_file()
+    assert (root / "results/performance/observations.csv").is_file()
+    assert (root / "results/performance/summary.json").is_file()
     assert (root / "bundle-manifest.json").is_file()
     assert not (root / "performance-progress.json").exists()
     assert verify_run(root)["status"] == "succeeded"

@@ -69,13 +69,13 @@ if [ "$4" = comparison ] || [ "$4" = decomposition ]; then
   esac
   write_adapter_report "$target_id" "$2" "$5" "$6"
 else
-  [ "$4" = benchmark ] || {
+  [ "$4" = performance ] || {
     echo "adapter-error: run purpose is unavailable" >&2
     exit 2
   }
   run_adapter "$1" "$2" "$5" "$6"
   [ -f "$2/adapter-report.json" ] || {
-    echo "adapter-error: benchmark report is unavailable" >&2
+    echo "adapter-error: performance adapter report is unavailable" >&2
     exit 2
   }
 fi

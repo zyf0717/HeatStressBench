@@ -13,9 +13,9 @@ from time import perf_counter_ns
 from typing import Protocol
 
 from heatstressbench.app.contracts import (
-    BENCHMARK_TRANSPORT_HEADER,
     DECOMPOSITION_EVIDENCE_HEADER,
     DECOMPOSITION_EVIDENCE_SCHEMA_ID,
+    PERFORMANCE_TRANSPORT_HEADER,
     purpose_contract,
 )
 from heatstressbench.errors import RunError
@@ -109,7 +109,7 @@ def bind_adapter_output(
         raise RunError("adapter report identity differs")
     artifact_path = output / artifact_name
     row_count, transport_sha256, transport_size = _csv_transport(artifact_path)
-    if purpose == "benchmark":
+    if purpose == "performance":
         from heatstressbench.app.analysis.results import STATUSES
 
         compute_duration_ns = report.get("compute_duration_ns")
@@ -120,7 +120,7 @@ def bind_adapter_output(
             or report.get("result_rows") != row_count
             or report.get("results_sha256") != transport_sha256
         ):
-            raise RunError("adapter benchmark measurement differs")
+            raise RunError("adapter performance measurement differs")
         statuses: Counter[str] = Counter()
         try:
             with workload.open(encoding="ascii", newline="") as stream:
@@ -132,23 +132,23 @@ def bind_adapter_output(
             ]
             with artifact_path.open(encoding="ascii", newline="") as stream:
                 reader = csv.DictReader(stream)
-                if tuple(reader.fieldnames or ()) != BENCHMARK_TRANSPORT_HEADER:
-                    raise RunError("adapter benchmark transport header differs")
+                if tuple(reader.fieldnames or ()) != PERFORMANCE_TRANSPORT_HEADER:
+                    raise RunError("adapter performance transport header differs")
                 for identity, row in zip(expected, reader, strict=True):
                     if None in row or any(value is None for value in row.values()):
-                        raise RunError("adapter benchmark transport row width differs")
+                        raise RunError("adapter performance transport row width differs")
                     if tuple(row[field] for field in reader.fieldnames[:3]) != identity:
-                        raise RunError("adapter benchmark transport identities differ")
+                        raise RunError("adapter performance transport identities differ")
                     status = row["wbgt_status"]
                     value = row["wbgt_c"]
                     if status not in STATUSES or (status == "ok") != bool(value):
-                        raise RunError("adapter benchmark transport status/value differs")
+                        raise RunError("adapter performance transport status/value differs")
                     if value:
-                        _finite(value, label="benchmark WBGT")
+                        _finite(value, label="performance WBGT")
                     statuses[status] += 1
         except (OSError, UnicodeDecodeError, csv.Error, KeyError, ValueError) as error:
-            raise RunError("adapter benchmark transport is invalid") from error
-        benchmark_report = {
+            raise RunError("adapter performance transport is invalid") from error
+        performance_report = {
             "compute_duration_ns": compute_duration_ns,
             "cycles": cycles,
             "format_version": 1,
@@ -158,8 +158,8 @@ def bind_adapter_output(
             "statuses": dict(sorted(statuses.items())),
             "target_id": target,
         }
-        artifact_path = output / "benchmark-report.json"
-        atomic_write(artifact_path, canonical_json(benchmark_report))
+        artifact_path = output / "performance-report.json"
+        atomic_write(artifact_path, canonical_json(performance_report))
         (output / "results.csv").unlink()
         artifact_name = contract.artifact_output
         schema_id = contract.artifact_schema_id
@@ -205,7 +205,7 @@ def bind_adapter_output(
         "result_rows": row_count,
         "results_schema_id": schema_id,
         "results_sha256": artifact.sha256,
-        "transport_sha256": transport_sha256 if purpose == "benchmark" else None,
+        "transport_sha256": transport_sha256 if purpose == "performance" else None,
         "run_configuration_sha256": configuration_sha256,
         "target_id": target,
     }

@@ -111,7 +111,7 @@ def test_tested_dataset_and_purpose_claims_are_independent() -> None:
             "0.4-5",
             provider="csv",
             preset=None,
-            purpose="benchmark",
+            purpose="performance",
         ).support
         == "tested"
     )

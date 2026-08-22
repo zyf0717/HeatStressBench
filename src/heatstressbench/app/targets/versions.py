@@ -188,7 +188,7 @@ def _tested(entry: dict[str, Any]) -> dict[str, tuple[str, ...]]:
         or len(set(datasets)) != len(datasets)
         or not isinstance(purposes, list)
         or not purposes
-        or not all(item in {"comparison", "decomposition", "benchmark"} for item in purposes)
+        or not all(item in {"comparison", "decomposition", "performance"} for item in purposes)
         or len(set(purposes)) != len(purposes)
     ):
         raise TargetError("target version tested coverage is invalid")

@@ -7,7 +7,7 @@ import random
 import statistics
 from pathlib import Path
 
-from heatstressbench.app.contracts import BENCHMARK_REPORT_SCHEMA_ID
+from heatstressbench.app.contracts import PERFORMANCE_REPORT_SCHEMA_ID
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import cyclic_orders
 from heatstressbench.framework.records import sha256_file
@@ -75,7 +75,7 @@ def validate_wbgt_performance_output(
     output: Path, target: str, expected_rows: int, cycles: int
 ) -> dict[str, object]:
     manifest_path = output / "result-manifest.json"
-    results_path = output / "benchmark-report.json"
+    results_path = output / "performance-report.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     report = json.loads(results_path.read_text(encoding="utf-8"))
     digest = sha256_file(results_path)
@@ -85,8 +85,8 @@ def validate_wbgt_performance_output(
         or manifest.get("result_rows") != expected_rows
         or manifest.get("results_sha256") != digest
         or manifest.get("format_version") != 3
-        or manifest.get("results_schema_id") != BENCHMARK_REPORT_SCHEMA_ID
-        or report.get("schema_id") != BENCHMARK_REPORT_SCHEMA_ID
+        or manifest.get("results_schema_id") != PERFORMANCE_REPORT_SCHEMA_ID
+        or report.get("schema_id") != PERFORMANCE_REPORT_SCHEMA_ID
         or report.get("target_id") != target
         or report.get("cycles") != cycles
         or report.get("logical_evaluations") != expected_rows

@@ -43,22 +43,22 @@ flowchart TD
     purpose -- "decomposition" --> decompositionPlan["Record decomposition shard plan"]
     plan --> comparisonPlan
     plan --> decompositionPlan
-    purpose -- "benchmark" --> benchmarkPlan["Materialize combined per-profile workloads"]
-    plan --> benchmarkPlan
+    purpose -- "performance" --> performancePlan["Materialize combined per-profile workloads"]
+    plan --> performancePlan
 
     comparisonPlan --> identity["Write input.yaml, target snapshots, run-manifest.json, and initial state.json"]
     decompositionPlan --> identity
-    benchmarkPlan --> identity
+    performancePlan --> identity
     configs --> identity
 
     identity --> executePurpose{"Execute purpose"}
     executePurpose -- "comparison/decomposition" --> materialize["Materialize one shard into semantic projection profiles"]
     materialize --> containers["Run target containers"]
-    executePurpose -- "benchmark" --> timing["Calibrate, warm up, then run measured cyclic rounds"]
+    executePurpose -- "performance" --> timing["Calibrate, warm up, then run measured cyclic rounds"]
     timing --> containers
 
     containers --> validate["Validate purpose artifact and write controller-owned manifest"]
-    validate --> durable["Commit direct results, evidence, or bounded benchmark report"]
+    validate --> durable["Commit direct results, evidence, or bounded performance report"]
     validate --> checkpoint["Atomically checkpoint attempt and validation evidence in state.json"]
     durable --> finalize["Finalize verification; seal row-artifact coverage"]
     checkpoint --> finalize
@@ -83,7 +83,10 @@ Each target has one normal image. Host-side projection converts canonical data
 to each adapter workload. Image identity depends on the target recipe, pinned
 upstream, adapter, and build environment—not on the selected dataset.
 
-Comparison, decomposition, and benchmark share dataset resolution, target
+The three benchmark purposes are named for their question: comparison measures
+numerical agreement, decomposition attributes implementation differences, and
+performance measures native calculation time. Comparison, decomposition, and
+performance share dataset resolution, target
 snapshots, image identities, one execution-unit boundary, `run-manifest.json`,
 `state.json`, and bundle inventory. Their differences are declared by a small
 purpose contract: scheduler, timing authority, adapter output, retained schema,

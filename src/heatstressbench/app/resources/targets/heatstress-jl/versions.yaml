@@ -8,7 +8,7 @@ versions:
     adapter_profile: heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
-      purposes: [comparison, decomposition, benchmark]
+      purposes: [comparison, decomposition, performance]
   0.4.0:
     revision:
       version: 0.4.0
@@ -16,7 +16,7 @@ versions:
     adapter_profile: heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
-      purposes: [comparison, decomposition, benchmark]
+      purposes: [comparison, decomposition, performance]
   0.3.2:
     revision:
       version: 0.3.2
@@ -24,4 +24,4 @@ versions:
     adapter_profile: heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
-      purposes: [comparison, decomposition, benchmark]
+      purposes: [comparison, decomposition, performance]

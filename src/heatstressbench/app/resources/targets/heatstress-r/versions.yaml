@@ -9,4 +9,4 @@ versions:
     adapter_profile: heatstress-r-wbgt-legacy-common-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
-      purposes: [comparison, decomposition, benchmark]
+      purposes: [comparison, decomposition, performance]
