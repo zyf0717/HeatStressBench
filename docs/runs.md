@@ -24,7 +24,7 @@ than separating “benchmark” runs from other runs.
 
 ```mermaid
 flowchart TD
-    input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>immutable resolved authority"]
+    input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>write-once resolved authority"]
     resolved["Dataset identity, target snapshots, images, schedule, and policy"] --> manifest
     manifest --> engine["Manifest-authoritative execution"]
     engine <--> state["state.json<br/>atomic mutable checkpoints"]
@@ -34,7 +34,7 @@ flowchart TD
     results --> analysis["analysis/<br/>derived reports"]
     state --> analysis
     manifest --> analysis
-    analysis --> inventory["bundle-manifest.json<br/>immutable terminal inventory"]
+    analysis --> inventory["bundle-manifest.json<br/>content-addressed terminal inventory"]
     results --> inventory
     manifest --> inventory
     input --> inventory
@@ -50,9 +50,11 @@ Contract version `5.0` makes purpose, projection profile, adapter invocation, an
 retained artifact schema separate identities. Audit concurrency remains
 invocation-scoped.
 
-Resume trusts content-bound unit evidence, materializes only shards containing
-incomplete units, and leaves terminal runs read-only. `hsb verify RUN` forces
-full workload and result validation.
+Resume trusts checkpointed content identities, checks safe regular-file paths and
+exact recorded sizes, and materializes only shards containing incomplete units.
+Run outputs retain their producer-assigned permissions. `hsb verify RUN` forces
+full workload and result rehashing and validation; use it before publication or
+archival.
 
 Comparison target directories contain one direct `results.csv` (or its Parquet
 conversion) plus a controller-owned manifest. Decomposition target directories
@@ -64,7 +66,7 @@ aggregate native-compute observations under `results/performance`.
 
 Incomplete resume, manifest rerun, and new analysis require the recorded
 HeatStressBench version, Git revision, source state, and dirty-patch digest to
-match the executing controller. Status, audit, terminal resume, and read-only
+match the executing controller. Status, audit, terminal resume, and non-mutating
 verification reports remain available from other revisions.
 
 The automatic lifecycle is:
@@ -75,17 +77,20 @@ stateDiagram-v2
     preparing --> running: manifest and state written
     running --> finalizing: every unit succeeds
     running --> failed: any unit fails
-    finalizing --> analyzing: verification coverage sealed
+    finalizing --> analyzing: verification coverage recorded
     finalizing --> failed: verification evidence differs
     analyzing --> succeeded: analysis written or skipped; bundle inventoried
     analyzing --> failed: requested analysis fails
     failed --> running: resume incomplete execution
     failed --> analyzing: resume after verified execution
-    succeeded --> succeeded: terminal hsb resume is read-only
+    succeeded --> succeeded: terminal hsb resume is non-mutating
 ```
 
-`finalizing` checks cached evidence for every planned unit and seals one aggregate
-coverage digest in O(number of units), without rereading result payloads.
+`finalizing` checks cached evidence for every planned unit and records one aggregate
+coverage digest in O(number of units), without rereading result payloads. Current
+artifact declarations require safe relative paths, roles, SHA-256 digests, and byte
+sizes, including the controller-owned result manifest. The fast cache check uses
+path and size; only `hsb verify` establishes current content identity after a run.
 
 `hsb verify RUN` is a separate audit branch:
 
@@ -107,7 +112,7 @@ the available CPU count and shard count; it is never manifest identity.
 Input YAML and run manifests share contract version `5.0`. Readers accept the
 same major through their own current minor; incompatible majors and newer unknown minors
 fail closed. Version 4.x runs, numeric legacy manifests, and schema-v1 YAML have
-no migration or read-only compatibility path and require their originating revision.
+no migration or non-mutating compatibility path and require their originating revision.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated
@@ -132,5 +137,5 @@ Development checkouts record Git revision and dirty state. Dirty runs retain a
 binary-capable source patch and its digest under `diagnostics/`.
 
 Pairwise analysis can be requested in YAML or added later with `hsb analyze`.
-Added analysis receives an immutable supplemental manifest referencing the
-original bundle; verified target results are never rewritten.
+Added analysis receives a content-addressed supplemental manifest referencing the
+original bundle; verified target results are never rewritten by HeatStressBench.

@@ -28,3 +28,8 @@ Large textual results must use deterministic bounded serialization without an
 optional high-performance dependency. Tests must cover chunk boundaries, multiple
 cycles, numeric precision, statuses, and row order. Solver invocation counts and
 result bytes must remain invariant across transport-only refactors.
+
+Run-output integrity must not depend on POSIX ownership or read-only mode bits.
+Every current result artifact records a safe relative path, role, SHA-256, and byte
+size. Resume remains a bounded metadata check; tests for integrity-sensitive changes
+must use the full `hsb verify` path.

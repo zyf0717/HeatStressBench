@@ -608,8 +608,20 @@ def convert_adapter_result(
             "target_id": target,
             "workload_sha256": workload_sha256,
         }
-        (destination / "result-manifest.json").write_bytes(canonical_json(manifest))
-        return manifest
+        manifest_path = destination / "result-manifest.json"
+        manifest_path.write_bytes(canonical_json(manifest))
+        return {
+            **manifest,
+            "artifacts": [
+                {
+                    "path": "result-manifest.json",
+                    "role": "manifest",
+                    "sha256": _timed_sha256(manifest_path, operational_timings_ns),
+                    "size_bytes": manifest_path.stat().st_size,
+                },
+                *artifacts,
+            ],
+        }
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
         raise

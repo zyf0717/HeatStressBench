@@ -51,7 +51,7 @@ dataset, all seven default target versions, WBGT, and pairwise analysis. Edit `d
 `targets`, and `run.output_root` as needed.
 
 Relative input and output paths are resolved from the YAML file. The generated
-default is `output_root: .hsb/runs`. Each execution creates a unique immutable
+default is `output_root: .hsb/runs`. Each execution creates a unique, non-overwritten
 child below that root using local time (`wbgt-comparison-YYYYMMDD-HHMMSS`) and
 prints its exact path. A same-second collision receives `-1`, then `-2`; existing
 runs are never reused or overwritten.
@@ -77,10 +77,12 @@ flowchart LR
     run --> inspect["Verify and inspect results"]
 ```
 
-The editable YAML records intent. `run-manifest.json` is the immutable resolved
-execution authority. `state.json` is the only mutable checkpoint record.
-`bundle-manifest.json` is the immutable terminal artifact inventory. The exact
-input YAML bytes are retained as `input.yaml`.
+The editable YAML records intent. `run-manifest.json` is the write-once resolved
+execution authority. `state.json` is the mutable checkpoint record.
+`bundle-manifest.json` is the content-addressed terminal artifact inventory. Run
+outputs retain their producer-assigned permissions; recorded hashes, not read-only
+mode bits, provide tamper evidence. The exact input YAML bytes are retained as
+`input.yaml`.
 
 The stable v1 public surface is the documented `hsb` CLI, schema-5.x YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
@@ -89,10 +91,11 @@ guarantees.
 
 Resume is manifest-authoritative and idempotent. It skips shards whose result
 verification is already checkpointed, retries only incomplete target units, and
-reports an already completed run without re-reading large results. `hsb verify`
-forces complete artifact validation when an independent integrity check is needed.
+reports an already completed run without re-reading large results. Fast resume
+checks safe regular-file paths and recorded byte sizes. `hsb verify` rehashes and
+validates complete artifacts when an independent integrity check is needed.
 Its optional `--workers N` limit is invocation-scoped and is not part of the
-immutable execution manifest.
+write-once execution manifest.
 
 ## Configuration
 

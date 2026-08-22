@@ -1,4 +1,4 @@
-"""Immutable run and final bundle artifact contracts."""
+"""Content-addressed run and final bundle artifact contracts."""
 
 from __future__ import annotations
 
@@ -216,5 +216,4 @@ def write_bundle_manifest(
         return existing
     destination.with_name(f".{destination.name}.tmp").unlink(missing_ok=True)
     atomic_write(destination, canonical_json(value))
-    destination.chmod(0o444)
     return value

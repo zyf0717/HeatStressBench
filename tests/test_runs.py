@@ -473,6 +473,31 @@ def test_execution_makes_projected_workloads_container_readable(
     assert modes == [0o444] * len(TARGETS)
 
 
+def test_run_finalization_does_not_chmod_retained_results(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    output = tmp_path / "run"
+    original_chmod = Path.chmod
+
+    def reject_result_chmod(path: Path, mode: int) -> None:
+        if path.is_relative_to(output / "results") or path in {
+            output / "bundle-manifest.json",
+            output / "run-manifest.json",
+            output / "state.json",
+        }:
+            pytest.fail(f"retained run output must not be chmodded: {path}")
+        original_chmod(path, mode)
+
+    monkeypatch.setattr(Path, "chmod", reject_result_chmod)
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+
+    result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    finalized = run_lifecycle.finalize(output, pairwise=False)
+
+    assert result["status"] == "succeeded"
+    assert finalized["state"]["phase"] == "succeeded"
+
+
 def test_run_success_resume_verify_and_closed_inventory(
     tmp_path: Path, monkeypatch, symlink_or_skip
 ) -> None:
@@ -1154,9 +1179,21 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         assert manifest["results_schema_id"] == COMPONENT_SCHEMA_ID
         assert unit["result"]["evidence_path"] == "evidence.csv"
         assert unit["result"]["evidence_sha256"] == manifest["results_sha256"]
+        artifacts = unit["result"]["artifacts"]
+        assert {artifact["path"] for artifact in artifacts} == {
+            "evidence.csv",
+            "result-manifest.json",
+        }
+        assert all(len(artifact["sha256"]) == 64 for artifact in artifacts)
+        assert all(
+            artifact["size_bytes"] == (directory / artifact["path"]).stat().st_size
+            for artifact in artifacts
+        )
 
 
-def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, monkeypatch) -> None:
+def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
+    tmp_path: Path, monkeypatch
+) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     calls: list[str] = []
@@ -1176,19 +1213,18 @@ def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, mon
     calls.clear()
 
     component = output / "results" / "all" / "0001" / "heatstress" / "evidence.csv"
-    component.chmod(0o644)
     component.write_bytes(component.read_bytes().replace(b",30.0,", b",31.0,", 1))
     with pytest.raises(RunError, match="result CSV"):
         runs.verify(output, persist=False)
 
     resumed = resume_run(output)
 
-    assert resumed["already_completed"] is False
+    assert resumed["already_completed"] is True
     assert resumed["state"]["phase"] == "succeeded"
-    assert calls == ["heatstress"]
+    assert calls == []
     state = read_object(output / "state.json")
-    assert len(state["units"]["decomposition-sweep-all::heatstress"]["attempts"]) == 2
-    assert (output / "diagnostics" / "recovery-bundle-001.json").is_file()
+    assert len(state["units"]["decomposition-sweep-all::heatstress"]["attempts"]) == 1
+    assert not (output / "diagnostics" / "recovery-bundle-001.json").exists()
 
 
 def test_decomposition_finalize_always_writes_run_owned_analysis(

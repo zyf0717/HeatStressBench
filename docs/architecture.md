@@ -16,8 +16,9 @@ flowchart LR
     framework -. "imported by app" .-> engine
 ```
 
-Finalization seals inline verification evidence. `hsb verify` instead rereads all
-artifacts, with invocation-scoped worker policy.
+Finalization records inline verification evidence and artifact hashes. Fast resume
+checks artifact paths and sizes without rereading large payloads. `hsb verify`
+instead rehashes all artifacts, with invocation-scoped worker policy.
 
 ## End-to-end run lifecycle
 
@@ -60,7 +61,7 @@ flowchart TD
     containers --> validate["Validate purpose artifact and write controller-owned manifest"]
     validate --> durable["Commit direct results, evidence, or bounded performance report"]
     validate --> checkpoint["Atomically checkpoint attempt and validation evidence in state.json"]
-    durable --> finalize["Finalize verification; seal row-artifact coverage"]
+    durable --> finalize["Finalize verification; record row-artifact coverage"]
     checkpoint --> finalize
 
     finalize --> analyses["Run or skip purpose-appropriate analysis"]
@@ -71,8 +72,8 @@ flowchart TD
 
 Any unit failure leaves its attempt history and logs in the run. `hsb resume`
 re-enters manifest-authoritative execution, rematerializes only shards containing
-incomplete units, and skips units whose committed artifacts still match cached
-verification evidence.
+incomplete units, and skips units whose committed artifact paths and byte sizes
+still match cached verification evidence. Explicit verification checks hashes.
 
 The packaged resource index exposes exactly `metrics`, `presets`, and `targets`.
 Provider implementations are explicit code registrations. Target configuration
@@ -93,5 +94,5 @@ purpose contract: scheduler, timing authority, adapter output, retained schema,
 and intrinsic analysis. Target configuration hashes do not vary by purpose.
 
 Workload projections are keyed by semantic profile, so targets with identical
-input semantics reuse one immutable CSV. The explicit profile selects the image
+input semantics reuse one content-addressed CSV. The explicit profile selects the image
 adapter; the dispatcher does not infer execution behavior from configuration JSON.

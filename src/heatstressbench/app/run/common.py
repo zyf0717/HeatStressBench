@@ -71,7 +71,6 @@ def valid_image(value: object) -> bool:
 
 def write_manifest(path: Path, value: dict[str, object]) -> None:
     atomic_write(path, canonical_json(value))
-    path.chmod(0o444)
 
 
 def audit_source(

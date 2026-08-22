@@ -136,7 +136,6 @@ def archive_recovery_state(root: Path) -> None:
     while (destination := diagnostics / f"recovery-state-{ordinal:03d}.json").exists():
         ordinal += 1
     atomic_write(destination, source.read_bytes())
-    destination.chmod(0o444)
 
 
 def archive_recovery_bundle(root: Path) -> None:

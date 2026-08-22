@@ -57,16 +57,6 @@ _PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
 _PROCESS_DATASET: object | None = None
 
 
-def _seal_artifacts(root: Path) -> None:
-    for artifact in root.rglob("*"):
-        if (
-            artifact.is_file()
-            and not artifact.is_symlink()
-            and artifact.stat().st_mode & 0o777 != 0o444
-        ):
-            artifact.chmod(0o444)
-
-
 def initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
     global _PROCESS_ADAPTER, _PROCESS_DATASET
     _PROCESS_ADAPTER = adapter
@@ -141,7 +131,6 @@ def execute_unit(
     )
     if adopted is not None:
         adopted["projection"] = projection_record(materialized, projected)
-        _seal_artifacts(destination)
         record_unit_verification(run, adopted)
         write_unit(root, key, adopted)
         return True
@@ -227,7 +216,6 @@ def execute_unit(
         if destination.exists():
             remove_tree(destination)
         converted.replace(destination)
-        _seal_artifacts(destination)
         state.update({"failure": None, "result": result, "status": "succeeded"})
         record_unit_verification(run, state)
         return True

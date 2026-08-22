@@ -8,7 +8,9 @@ is complete.
 1. Start from a clean checkout and run `uv lock --check`, both Ruff checks, the
    complete pytest suite, `uv build`, and `twine check`.
 2. Run the `Release candidate target qualification` workflow. Retain its Linux
-   AMD64 evidence artifact.
+   AMD64 evidence artifact. Its checked-in generator validates the comparison,
+   performance, and decomposition configurations against the current schema before
+   target execution.
 3. Repeat the generated comparison, performance, and decomposition configurations
    on Windows x86-64 with Docker Desktop Linux containers and on Apple Silicon with
    native Linux ARM64 containers.
@@ -24,7 +26,7 @@ The full 2001–2025 NASA POWER benchmark is not a release gate.
 ## Go-live prerequisites
 
 1. Replace `1.0.0.dev0` with `1.0.0` in the single package version source and in
-   `CITATION.cff`; date the changelog entry.
+   `CITATION.cff`.
 2. Build and install both distributions from a clean checkout. Recheck that the
    `heatstressbench` PyPI name is available.
 3. Enable GitHub private vulnerability reporting and branch/tag protection.
