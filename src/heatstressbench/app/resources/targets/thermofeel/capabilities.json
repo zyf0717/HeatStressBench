@@ -44,10 +44,13 @@
   "execution": {"projection": "base"},
   "format_version": 1,
   "implementation_observations": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "component_interface": "version-pinned thermofeel.liljegren solve_globe and solve_wetbulb",
     "direct_fraction": "target clamps to [0,0.9] and zero below its solar threshold",
     "minimum_wind_speed_m_s_at_10m": "0.62",
     "non_convergence": "NaN",
-    "output_unit": "kelvin converted to Celsius by adapter"
+    "output_unit": "target-compatible Celsius-to-Kelvin-to-Celsius round trip",
+    "wbgt_composition": "0.1 * air_temperature_c + 0.2 * Tg + 0.7 * Tnwb in target operation order"
   },
   "input": {
     "batching": "row-aligned NumPy vector batch per cycle",
@@ -64,7 +67,7 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "thermofeel-wbgt-liljegren-v1",
+  "mapping_revision": "thermofeel-wbgt-liljegren-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "5f3d05ec8f3520da39b8356ee3a032a4df944479",
   "target_id": "thermofeel"

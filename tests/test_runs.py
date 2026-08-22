@@ -743,7 +743,7 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     candidate = yaml.safe_load(replacement.read_bytes())
     assert candidate["versions"]["0.4-6"] == {
         "revision": {"version": "0.4-6"},
-        "adapter_profile": "meteor-wbgt-v2",
+        "adapter_profile": "meteor-wbgt-v3",
         "tested": {"datasets": ["generator-n"], "purposes": ["comparison"]},
         "acquisition": {
             "source_sha256": "b" * 64,

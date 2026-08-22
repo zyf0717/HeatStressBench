@@ -41,9 +41,11 @@
   "execution": {"projection": "base"},
   "format_version": 1,
   "implementation_observations": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "component_calls": "one public meteor::Tg call and one public meteor::Tnwb call per cycle",
     "ignored_transport_fields": ["longitude_deg_east", "pressure_hpa", "direct_fraction"],
     "timestamp_time_of_day": "ignored; package uses the UTC calendar date",
-    "wbgt_composition": "0.7*Tnwb + 0.2*Tg + 0.1*air_temperature_c"
+    "wbgt_composition": "0.7 * Tnwb + 0.2 * Tg + 0.1 * air_temperature_c in target operation order"
   },
   "input": {
     "batching": "public vector calls grouped by exact latitude",
@@ -57,7 +59,7 @@
     ],
     "timestamp_precision": "UTC instant reduced to calendar date"
   },
-  "mapping_revision": "meteor-wbgt-v1",
+  "mapping_revision": "meteor-wbgt-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_id": "meteor"
 }

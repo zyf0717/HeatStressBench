@@ -76,7 +76,6 @@ def _thermofeel(input_path: Path, component_evidence: bool):
         esat,
         solve_globe,
         solve_wetbulb,
-        wind_speed_2m,
     )
 
     adapter = _adapter()
@@ -103,7 +102,7 @@ def _thermofeel(input_path: Path, component_evidence: bool):
                 arrays["latitude_deg_north"][selected],
                 arrays["longitude_deg_east"][selected],
             )
-    speed = wind_speed_2m(
+    speed = thermofeel.calculate_wind_speed_2m_liljegren(
         np.maximum(arrays["wind_speed_m_s"], MIN_WIND_10M),
         cosines,
         arrays["solar_radiation_w_m2"],
@@ -129,7 +128,12 @@ def _thermofeel(input_path: Path, component_evidence: bool):
         cosines,
         1.0,
     )
-    wbgt = adapter.calculate(arrays, timestamps)
+    air_c = thermofeel.kelvin_to_celsius(air_k)
+    wbgt_c = 0.1 * air_c + 0.2 * globe + 0.7 * wet
+    wbgt = np.asarray(
+        thermofeel.kelvin_to_celsius(thermofeel.celsius_to_kelvin(wbgt_c)),
+        dtype=np.float64,
+    )
     precomponents: tuple[np.ndarray, ...] = ()
     if component_evidence:
         air_vapour_pressure = humidity / 100.0 * esat(air_k)

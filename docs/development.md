@@ -16,3 +16,15 @@ New providers are explicit registrations. New target behavior belongs in target
 capabilities and generated effective configuration. Do not add parallel
 orchestration, another checkpoint file, dataset-specific normal images, or a
 static dataset-by-target configuration matrix.
+
+Purpose adapters must not repeat a native solver pass when the target's returned
+components define WBGT exactly. Any component-derived WBGT requires equivalence
+tests against the target's direct API across representative, boundary, and failure
+inputs, including status propagation. Internal target APIs require an immutable
+version pin, the narrowest practical import surface, and explicit recipe and
+capability provenance.
+
+Large textual results must use deterministic bounded serialization without an
+optional high-performance dependency. Tests must cover chunk boundaries, multiple
+cycles, numeric precision, statuses, and row order. Solver invocation counts and
+result bytes must remain invariant across transport-only refactors.

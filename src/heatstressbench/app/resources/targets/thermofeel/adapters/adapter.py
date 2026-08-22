@@ -223,7 +223,7 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "thermofeel-wbgt-liljegren-v2",
+        "adapter_revision": "thermofeel-wbgt-liljegren-v3",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "earthkit_meteo_version": earthkit_meteo_version,

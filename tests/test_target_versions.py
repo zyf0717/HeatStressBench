@@ -35,7 +35,7 @@ def test_meteor_catalogues_two_exact_cran_sources() -> None:
         resolved = resolve_version("meteor", version)
         assert resolved.recipe["revision"] == {"version": version}
         assert resolved.recipe["acquisition"]["source_sha256"] == digest
-        assert resolved.adapter_profile == "meteor-wbgt-v2"
+        assert resolved.adapter_profile == "meteor-wbgt-v3"
 
 
 def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
@@ -64,7 +64,7 @@ def test_unlisted_package_version_is_optimistically_resolved() -> None:
     assert resolved.entry_sha256 is None
     assert resolved.recipe["revision"] == {"version": "0.4-6"}
     assert "source_sha256" not in resolved.recipe["acquisition"]
-    assert resolved.adapter_profile == "meteor-wbgt-v2"
+    assert resolved.adapter_profile == "meteor-wbgt-v3"
 
 
 @pytest.mark.parametrize(

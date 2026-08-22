@@ -37,43 +37,60 @@ timestamps <- as.POSIXct(
 )
 if (anyNA(timestamps)) fail("timestamp is malformed")
 
-status_of <- function(value, error = FALSE) {
-  if (error) return("target-error")
-  if (is.na(value)) return("non-convergent")
-  if (!is.finite(value)) return("non-finite")
-  "ok"
+SERIALIZATION_CHUNK_ROWS <- 50000L
+
+statuses_of <- function(values, errors = FALSE) {
+  statuses <- rep("ok", length(values))
+  statuses[!is.finite(values)] <- "non-finite"
+  statuses[is.na(values)] <- "non-convergent"
+  statuses[rep_len(errors, length(values))] <- "target-error"
+  statuses
 }
 
-field <- function(value, status) {
-  if (status == "ok") sprintf("%.17g", value) else ""
+fields_of <- function(values, statuses) {
+  fields <- rep("", length(values))
+  ok <- statuses == "ok"
+  fields[ok] <- sprintf("%.17g", values[ok])
+  fields
 }
 
-write_row <- function(stream, cycle, ordinal, globe, wet, wbgt, error = FALSE) {
-  statuses <- c(
-    status_of(globe, error),
-    status_of(wet, error),
-    status_of(wbgt, error)
+write_rows <- function(stream, cycle, ordinals, globe, wet, wbgt, errors = FALSE) {
+  globe_status <- statuses_of(globe, errors)
+  wet_status <- statuses_of(wet, errors)
+  wbgt_status <- statuses_of(wbgt, errors)
+  columns <- list(
+    rep(cycle, length(ordinals)), input$row_id[ordinals], ordinals,
+    wbgt_status, fields_of(wbgt, wbgt_status),
+    globe_status, fields_of(globe, globe_status),
+    wet_status, fields_of(wet, wet_status)
   )
-  values <- c(
-    field(globe, statuses[[1L]]),
-    field(wet, statuses[[2L]]),
-    field(wbgt, statuses[[3L]])
-  )
-  pre <- if (component_evidence) preprocess(ordinal, wet) else numeric(0L)
-  writeLines(
-    paste(
-      c(
-        cycle, input$row_id[[ordinal]], ordinal,
-        statuses[[3L]], values[[3L]], statuses[[1L]], values[[1L]],
-        statuses[[2L]], values[[2L]],
-        vapply(pre, function(value) {
-          if (is.na(value)) "" else sprintf("%.17g", value)
-        }, character(1L))
-      ),
-      collapse = ","
-    ),
-    stream
-  )
+  if (component_evidence) {
+    precomponents <- t(vapply(
+      seq_along(ordinals),
+      function(index) preprocess(ordinals[[index]], wet[[index]]),
+      numeric(9L)
+    ))
+    columns <- c(columns, lapply(seq_len(ncol(precomponents)), function(index) {
+      values <- precomponents[, index]
+      fields <- rep("", length(values))
+      present <- !is.na(values)
+      fields[present] <- sprintf("%.17g", values[present])
+      fields
+    }))
+  }
+  writeLines(do.call(paste, c(columns, sep = ",")), stream)
+}
+
+write_cycle <- function(stream, cycle, globe, wet, wbgt, errors = FALSE) {
+  errors <- rep_len(errors, nrow(input))
+  starts <- seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)
+  for (start in starts) {
+    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
+    write_rows(
+      stream, cycle, ordinals,
+      globe[ordinals], wet[ordinals], wbgt[ordinals], errors[ordinals]
+    )
+  }
 }
 
 stream <- file(output_path, open = "wt", encoding = "UTF-8")
@@ -140,28 +157,38 @@ if (target == "heatstress") {
     }
   }
   for (cycle in seq_len(cycles)) {
-    for (ordinal in seq_len(nrow(input))) {
-      result <- tryCatch(
-        wbgt.Liljegren(
-          tas = input$air_temperature_c[[ordinal]],
-          dewp = input$dew_point_c[[ordinal]],
-          wind = input$wind_speed_m_s[[ordinal]],
-          radiation = input$solar_radiation_w_m2[[ordinal]],
-          dates = timestamps[ordinal],
-          lon = input$longitude_deg_east[[ordinal]],
-          lat = input$latitude_deg_north[[ordinal]],
-          tolerance = 1e-4,
-          noNAs = TRUE,
-          swap = FALSE,
-          hour = TRUE
-        ),
-        error = function(error) NULL
-      )
-      if (is.null(result)) {
-        write_row(stream, cycle, ordinal, NA_real_, NA_real_, NA_real_, TRUE)
-      } else {
-        write_row(stream, cycle, ordinal, result$Tg[[1L]], result$Tnwb[[1L]], result$data[[1L]])
+    starts <- seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)
+    for (start in starts) {
+      ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
+      globe <- wet <- wbgt <- rep(NA_real_, length(ordinals))
+      errors <- rep(FALSE, length(ordinals))
+      for (index in seq_along(ordinals)) {
+        ordinal <- ordinals[[index]]
+        result <- tryCatch(
+          wbgt.Liljegren(
+            tas = input$air_temperature_c[[ordinal]],
+            dewp = input$dew_point_c[[ordinal]],
+            wind = input$wind_speed_m_s[[ordinal]],
+            radiation = input$solar_radiation_w_m2[[ordinal]],
+            dates = timestamps[ordinal],
+            lon = input$longitude_deg_east[[ordinal]],
+            lat = input$latitude_deg_north[[ordinal]],
+            tolerance = 1e-4,
+            noNAs = TRUE,
+            swap = FALSE,
+            hour = TRUE
+          ),
+          error = function(error) NULL
+        )
+        if (is.null(result)) {
+          errors[[index]] <- TRUE
+        } else {
+          globe[[index]] <- result$Tg[[1L]]
+          wet[[index]] <- result$Tnwb[[1L]]
+          wbgt[[index]] <- result$data[[1L]]
+        }
       }
+      write_rows(stream, cycle, ordinals, globe, wet, wbgt, errors)
     }
   }
 } else if (target == "heatstress-r") {
@@ -229,12 +256,7 @@ if (target == "heatstress") {
       solar_time = "timestamp",
       direct_fraction = input$direct_fraction
     )
-    for (ordinal in seq_len(nrow(input))) {
-      write_row(
-        stream, cycle, ordinal,
-        result$Tg[[ordinal]], result$Tnwb[[ordinal]], result$data[[ordinal]]
-      )
-    }
+    write_cycle(stream, cycle, result$Tg, result$Tnwb, result$data)
   }
 } else {
   suppressPackageStartupMessages(library(meteor))
@@ -300,9 +322,7 @@ if (target == "heatstress") {
   for (cycle in seq_len(cycles)) {
     globe <- compute(meteor::Tg)
     wet <- compute(meteor::Tnwb)
-    wbgt <- compute(meteor::WBGT)
-    for (ordinal in seq_len(nrow(input))) {
-      write_row(stream, cycle, ordinal, globe[[ordinal]], wet[[ordinal]], wbgt[[ordinal]])
-    }
+    wbgt <- 0.7 * wet + 0.2 * globe + 0.1 * input$air_temperature_c
+    write_cycle(stream, cycle, globe, wet, wbgt)
   }
 }

@@ -6,7 +6,7 @@ versions:
       version: 2.2.1
     acquisition:
       source_sha256: a02f4cfe28f194a3a09dce45da43fd591661f0cd9719d42a4647a813003f34a5
-    adapter_profile: heatstress-r-wbgt-legacy-common-v2
+    adapter_profile: heatstress-r-wbgt-legacy-common-v3
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]

@@ -15,6 +15,14 @@
       "url": "https://pypi.org/project/thermofeel/2.3.0/"
     }
   ],
+  "comparison_interface": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "expression": "0.1 * air_temperature_c + 0.2 * Tg + 0.7 * Tnwb",
+    "module": "thermofeel.liljegren",
+    "stability": "internal-version-pinned",
+    "symbols": ["solve_globe", "solve_wetbulb"],
+    "version": "2.3.0"
+  },
   "display_name": "thermofeel 2.3.0",
   "format_version": 1,
   "id": "thermofeel",

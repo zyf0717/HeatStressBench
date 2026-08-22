@@ -116,6 +116,12 @@ rewrite. Decomposition runs retain the expanded `evidence.csv` instead and gener
 `RUN/analysis/decomposition`. Performance units produce bounded JSON reports that
 bind state records, and the run retains WBGT native-compute timing observations.
 
+Authoritative WBGT is either the target's direct public WBGT result or its exact
+target-defined composition of Tg, Tnwb, and air temperature. Meteor uses its public
+Tg and Tnwb APIs and Thermofeel 2.3.0 uses the smallest version-pinned internal
+component surface available; both preserve the target's expression and operation
+order. Target recipes and capability records identify which strategy applies.
+
 Input YAML and resolved run manifests share contract version `5.0`. A minor
 contract update remains backward-readable within major version 5; other majors
 and newer unknown minors are rejected. Version 4.x, earlier numeric manifest

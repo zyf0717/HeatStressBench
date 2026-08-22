@@ -12,6 +12,12 @@
       "url": "https://cran.r-project.org/package=meteor"
     }
   ],
+  "comparison_interface": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "expression": "0.7 * Tnwb + 0.2 * Tg + 0.1 * air_temperature_c",
+    "symbols": ["meteor::Tg", "meteor::Tnwb"],
+    "stability": "public"
+  },
   "display_name": "meteor",
   "format_version": 1,
   "id": "meteor",
