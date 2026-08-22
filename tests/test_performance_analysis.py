@@ -106,7 +106,9 @@ def test_performance_materializes_each_projection_profile_once(tmp_path: Path) -
 
     assert records["heatstress"]["profile"] == "canonical-2m"
     assert records["heatstress"]["path"] == records["heatstress-r"]["path"]
-    assert len(list((tmp_path / "workloads").glob("*.csv"))) == 1
+    workloads = list((tmp_path / "workloads").glob("*.csv"))
+    assert len(workloads) == 1
+    assert workloads[0].stat().st_mode & 0o777 == 0o444
 
 
 def test_performance_run_uses_standard_manifest_state_and_resume(

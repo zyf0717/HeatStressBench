@@ -118,6 +118,7 @@ def _materialize_workloads(
     for profile, record in profiles.items():
         path = record["path"]
         assert isinstance(path, Path)
+        path.chmod(0o444)
         digests[profile] = sha256_file(path)
     for target, record in records.items():
         path = record["path"]
