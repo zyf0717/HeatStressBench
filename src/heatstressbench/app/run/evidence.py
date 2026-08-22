@@ -70,20 +70,45 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
         return False
     result = state["result"]
     assert isinstance(result, dict)
+    artifacts = result.get("artifacts")
+    if isinstance(artifacts, list) and artifacts:
+        declared: dict[str, tuple[Path, str, str]] = {}
+        try:
+            for artifact in artifacts:
+                if not isinstance(artifact, dict):
+                    return False
+                relative = artifact.get("path")
+                digest = artifact.get("sha256")
+                role = artifact.get("role")
+                if not all(isinstance(value, str) and value for value in (relative, digest, role)):
+                    return False
+                assert isinstance(relative, str) and isinstance(digest, str) and isinstance(role, str)
+                if relative in declared:
+                    return False
+                declared[relative] = (destination / safe_relative(relative), digest, role)
+            if "result-manifest.json" not in declared:
+                path = destination / "result-manifest.json"
+                declared["result-manifest.json"] = (path, "", "manifest")
+            return all(path.is_file() and not path.is_symlink() for path, _, _ in declared.values()) and all(
+                role != "evidence" or sha256_file(path) == digest
+                for path, digest, role in declared.values()
+            )
+        except RecordError:
+            return False
     paths = {
         value
         for field, value in result.items()
         if field.endswith("_path") and isinstance(value, str)
     }
     if "parquet_sha256" in result:
-        paths.update({"adapter-result-manifest.json", "result-manifest.json", "results.parquet"})
+        paths.update({"result-manifest.json", "results.parquet"})
         diagnostics = result.get("diagnostics")
         if isinstance(diagnostics, dict) and isinstance(diagnostics.get("path"), str):
             paths.add(str(diagnostics["path"]))
     digests: dict[str, str] = {}
-    if "components_path" in result:
+    if "evidence_path" in result:
         for path_field, digest_field in (
-            ("components_path", "components_sha256"),
+            ("evidence_path", "evidence_sha256"),
             ("manifest_path", "manifest_sha256"),
             ("results_path", "results_sha256"),
         ):

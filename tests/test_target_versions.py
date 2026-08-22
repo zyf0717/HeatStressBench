@@ -59,7 +59,9 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
 
 
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
-    resolved = resolve_version("meteor", "0.4-6", provider="csv", mode="comparison", preset=None)
+    resolved = resolve_version(
+        "meteor", "0.4-6", provider="csv", purpose="comparison", preset=None
+    )
     assert resolved.support == "untested-version"
     assert resolved.entry_sha256 is None
     assert resolved.recipe["revision"] == {"version": "0.4-6"}
@@ -96,20 +98,20 @@ def test_invalid_ecosystem_package_version_is_rejected(target: str, version: str
 
 
 def test_listed_version_with_new_combination_warns_without_losing_identity() -> None:
-    resolved = resolve_version("meteor", "0.4-5", provider="netcdf", mode="comparison")
+    resolved = resolve_version("meteor", "0.4-5", provider="netcdf", purpose="comparison")
     assert resolved.support == "untested-combination"
     assert resolved.entry_sha256 is not None
     assert resolved.recipe["acquisition"]["source_sha256"]
 
 
-def test_tested_claims_are_exact_dataset_mode_pairs() -> None:
+def test_tested_dataset_and_purpose_claims_are_independent() -> None:
     assert (
         resolve_version(
             "meteor",
             "0.4-5",
             provider="csv",
             preset=None,
-            mode="comparison",
+            purpose="benchmark",
         ).support
         == "tested"
     )
@@ -119,7 +121,7 @@ def test_tested_claims_are_exact_dataset_mode_pairs() -> None:
             "0.4-5",
             provider="netcdf",
             preset=None,
-            mode="comparison",
+            purpose="comparison",
         ).support
         == "untested-combination"
     )
@@ -155,4 +157,4 @@ def test_catalogues_are_safe_plain_yaml() -> None:
         resolved = resolve_version(target)
         value = yaml.safe_load(resolved.catalogue_path.read_bytes())
         assert set(value) == {"schema_version", "default", "versions"}
-        assert value["schema_version"] == 2
+        assert value["schema_version"] == 3

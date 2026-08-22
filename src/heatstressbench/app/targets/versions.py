@@ -45,7 +45,7 @@ class TargetVersion:
     catalogue_sha256: str
     entry_sha256: str | None
     adapter_profile: str
-    tested: tuple[dict[str, str], ...]
+    tested: dict[str, tuple[str, ...]]
     source: dict[str, str] | None
 
 
@@ -154,7 +154,7 @@ def _catalogue(target: str) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
         raise TargetError(f"target version catalogue is unreadable: {target}") from error
     if (
         not isinstance(value, dict)
-        or value.get("schema_version") != 2
+        or value.get("schema_version") != 3
         or not isinstance(value.get("default"), str)
         or not isinstance(value.get("versions"), dict)
         or value["default"] not in value["versions"]
@@ -175,32 +175,30 @@ def listed_versions(target: str) -> tuple[str, ...]:
     return tuple(str(item) for item in value["versions"])
 
 
-def _tested(entry: dict[str, Any]) -> tuple[dict[str, str], ...]:
-    value = entry.get("tested", [])
-    if not isinstance(value, list):
+def _tested(entry: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    value = entry.get("tested", {})
+    if not isinstance(value, dict) or set(value) != {"datasets", "purposes"}:
         raise TargetError("target version tested coverage is invalid")
-    result: list[dict[str, str]] = []
-    identities: set[tuple[str, str]] = set()
-    for item in value:
-        if (
-            not isinstance(item, dict)
-            or set(item) != {"dataset", "mode"}
-            or not isinstance(item.get("dataset"), str)
-            or not item["dataset"]
-            or item.get("mode") not in {"comparison", "performance"}
-        ):
-            raise TargetError("target version tested coverage is invalid")
-        identity = (str(item["dataset"]), str(item["mode"]))
-        if identity[0] != "csv":
+    datasets = value["datasets"]
+    purposes = value["purposes"]
+    if (
+        not isinstance(datasets, list)
+        or not datasets
+        or not all(isinstance(item, str) and item for item in datasets)
+        or len(set(datasets)) != len(datasets)
+        or not isinstance(purposes, list)
+        or not purposes
+        or not all(item in {"comparison", "decomposition", "benchmark"} for item in purposes)
+        or len(set(purposes)) != len(purposes)
+    ):
+        raise TargetError("target version tested coverage is invalid")
+    for dataset in datasets:
+        if dataset != "csv":
             try:
-                load("presets", identity[0])
+                load("presets", dataset)
             except RecordError as error:
                 raise TargetError("target version tested coverage is invalid") from error
-        if identity in identities:
-            raise TargetError("target version tested coverage is invalid")
-        identities.add(identity)
-        result.append({"dataset": identity[0], "mode": identity[1]})
-    return tuple(result)
+    return {"datasets": tuple(datasets), "purposes": tuple(purposes)}
 
 
 def _valid_package_version(acquisition_mode: object, value: str) -> bool:
@@ -224,7 +222,7 @@ def resolve_version(
     requested: str | None = None,
     *,
     provider: str | None = None,
-    mode: str | None = None,
+    purpose: str | None = None,
     preset: str | None = None,
 ) -> TargetVersion:
     """Resolve a tested entry or one optimistic package-manager version."""
@@ -242,7 +240,7 @@ def resolve_version(
         ):
             raise TargetError(f"target version is not resolvable: {target}/{selector}")
         revision = {"version": selector}
-        tested = ()
+        tested = {"datasets": (), "purposes": ()}
         support = "untested-version"
         entry_digest = None
         overrides: dict[str, Any] = {}
@@ -258,10 +256,10 @@ def resolve_version(
         support = "tested"
         if (
             provider is not None
-            and mode is not None
-            and not any(
-                claim["dataset"] == (preset or provider) and claim["mode"] == mode
-                for claim in tested
+            and purpose is not None
+            and (
+                (preset or provider) not in tested["datasets"]
+                or purpose not in tested["purposes"]
             )
         ):
             support = "untested-combination"

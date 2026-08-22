@@ -9,7 +9,7 @@ from pathlib import Path
 from heatstressbench.app import provenance
 from heatstressbench.app.config import load_yaml, resolve_config
 from heatstressbench.app.run import engine, lifecycle, resolution
-from heatstressbench.app.run import performance as performance_run
+from heatstressbench.app.run import performance as benchmark_run
 from heatstressbench.app.run.common import now, require_audit_workers, valid_image
 from heatstressbench.app.run.engine.recovery import restore_dataset
 from heatstressbench.app.run.evidence import run_artifacts_cached
@@ -34,20 +34,20 @@ def execute_config(path: Path) -> dict[str, object]:
         target_order = tuple(target.id for target in config.enabled_targets)
         wind_heights = {target.id: target.wind_height_m for target in config.enabled_targets}
         try:
-            if config.mode == "performance":
-                performance = config.performance
-                if performance is None:
-                    raise RunError("performance configuration is unavailable")
-                manifest = performance_run.prepare(
+            if config.purpose == "benchmark":
+                benchmark = config.benchmark
+                if benchmark is None:
+                    raise RunError("benchmark configuration is unavailable")
+                manifest = benchmark_run.prepare(
                     dataset.prepared,
                     output,
                     images,
                     target_order=target_order,
                     wind_heights=wind_heights,
-                    rounds=performance.rounds,
-                    warmup_rounds=performance.warmup_rounds,
-                    cycles=performance.cycles,
-                    cpu=performance.cpu,
+                    rounds=benchmark.rounds,
+                    warmup_cycles=benchmark.warmup_cycles,
+                    cycles=benchmark.cycles,
+                    cpu=benchmark.cpu,
                     timeout=config.timeout,
                     maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
                     input_bytes=loaded.raw,
@@ -56,7 +56,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
                 )
-                performance_run.execute(output, manifest, dataset.prepared)
+                benchmark_run.execute(output, manifest, dataset.prepared)
             else:
                 engine.start(
                     dataset.prepared,
@@ -72,6 +72,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     pairwise=config.pairwise,
                     dataset_availability=dataset.availability,
                     dataset_metadata=dataset.metadata,
+                    purpose=config.purpose,
                 )
         except Exception:
             lifecycle.write_failure_bundle(output)
@@ -144,27 +145,27 @@ def execute_manifest(
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
     external_source = resolution.external_dataset_source(source_root, manifest, dataset_source)
     prepared_dataset = restore_dataset(source_root, manifest, None, external_source)
-    if manifest.get("mode") == "performance":
-        performance = execution.get("performance")
+    if manifest.get("purpose") == "benchmark":
+        benchmark = execution.get("benchmark")
         workloads = execution.get("workloads")
-        if not isinstance(performance, dict) or not isinstance(workloads, dict):
-            raise RunError("resolved performance rerun manifest is incomplete")
-        policy = performance.get("timeout_policy")
+        if not isinstance(benchmark, dict) or not isinstance(workloads, dict):
+            raise RunError("resolved benchmark rerun manifest is incomplete")
+        policy = benchmark.get("timeout_policy")
         timeout = (
             int(policy["seconds"])
             if isinstance(policy, dict) and policy.get("kind") == "explicit"
             else None
         )
-        rerun_manifest = performance_run.prepare(
+        rerun_manifest = benchmark_run.prepare(
             prepared_dataset,
             output,
             images,
             target_order=tuple(target_order),
             wind_heights=wind_heights,
-            rounds=int(performance["rounds"]),
-            warmup_rounds=int(performance["warmup_rounds"]),
+            rounds=int(benchmark["rounds"]),
+            warmup_cycles=int(benchmark["warmup_cycles"]),
             cycles=int(execution["cycles"]),
-            cpu=performance.get("cpu") if isinstance(performance.get("cpu"), int) else None,
+            cpu=benchmark.get("cpu") if isinstance(benchmark.get("cpu"), int) else None,
             timeout=timeout,
             maximum_rows_per_shard=engine.DEFAULT_MAXIMUM_ROWS_PER_SHARD,
             input_bytes=input_bytes,
@@ -179,7 +180,7 @@ def execute_manifest(
             maximum_workers=int(scheduler.get("maximum_workers", 1)),
             maximum_materializers=int(scheduler.get("maximum_materializers", 1)),
         )
-        performance_run.execute(output, rerun_manifest, prepared_dataset)
+        benchmark_run.execute(output, rerun_manifest, prepared_dataset)
         return lifecycle.finalize(output, pairwise=False)
     engine.start(
         prepared_dataset,
@@ -201,6 +202,7 @@ def execute_manifest(
             for key in ("preset", "preset_sha256", "provider")
             if key in dataset_record
         },
+        purpose=str(manifest["purpose"]),
     )
     return lifecycle.finalize(output, pairwise=pairwise)
 
@@ -230,7 +232,7 @@ def resume_run(
         "phase"
     ) == "succeeded"
     if completed and (
-        manifest.get("mode") == "performance"
+        manifest.get("purpose") == "benchmark"
         or run_artifacts_cached(root, manifest, existing_state)
     ):
         return {
@@ -251,8 +253,8 @@ def resume_run(
     external_source = resolution.external_dataset_source(root.resolve(), manifest, dataset_source)
     resumed: dict[str, object] = {}
     try:
-        if manifest.get("mode") == "performance":
-            performance_run.execute(
+        if manifest.get("purpose") == "benchmark":
+            benchmark_run.execute(
                 root,
                 manifest,
                 restore_dataset(root, manifest, None, external_source),
@@ -324,11 +326,20 @@ def verify_run(
     else:
         persist = True
     external_source = resolution.external_dataset_source(root, manifest, dataset_source)
-    result = engine.verify(
-        root,
-        external_source=external_source,
-        workers=workers,
-        persist=persist,
+    result = (
+        benchmark_run.verify(
+            root,
+            manifest,
+            restore_dataset(root, manifest, None, external_source),
+            persist=persist,
+        )
+        if manifest.get("purpose") == "benchmark"
+        else engine.verify(
+            root,
+            external_source=external_source,
+            workers=workers,
+            persist=persist,
+        )
     )
     return {
         "manifest": result,
@@ -349,8 +360,8 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
         root=root,
         resolver=provenance.resolve_source_identity,
     )
-    if manifest.get("mode") != "comparison":
-        raise RunError("pairwise analysis requires a comparison run")
+    if manifest.get("purpose") not in {"comparison", "decomposition"}:
+        raise RunError("pairwise analysis requires a comparison or decomposition run")
     extension_path = root / "analysis" / "manifest.json"
     if extension_path.exists() and not overwrite:
         raise RunError(f"analysis manifest already exists: {extension_path}")

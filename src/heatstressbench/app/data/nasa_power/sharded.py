@@ -257,9 +257,17 @@ class NasaPowerShardedAdapter:
         maps = output / "maps"
         target_shards: dict[str, TargetShard] = {}
         map_paths: dict[str, Path] = {}
+        from heatstressbench.app.wbgt.realistic import projection_profile
+
+        materialized_profiles: dict[str, tuple[TargetShard, Path]] = {}
         for target in selected_targets:
-            workload = output / f"{target}.csv"
-            row_map = maps / f"{target}.csv"
+            profile = projection_profile("nasa-power", target, effective_heights[target])
+            existing = materialized_profiles.get(profile)
+            if existing is not None:
+                target_shards[target], map_paths[target] = existing
+                continue
+            workload = output / f"{profile}.csv"
+            row_map = maps / f"{profile}.csv"
             projected = project_realistic_workload(
                 source,
                 workload,
@@ -268,9 +276,10 @@ class NasaPowerShardedAdapter:
                 wind_height_m=effective_heights[target],
             )
             target_shards[target] = TargetShard(
-                workload, projected.row_count, projected.input_sha256
+                workload, projected.row_count, projected.input_sha256, profile
             )
             map_paths[target] = row_map
+            materialized_profiles[profile] = (target_shards[target], row_map)
         validate_projection_maps(map_paths)
         if any(item.row_count != partition.row_count for item in target_shards.values()):
             raise RunError("NASA POWER target projection row count differs")

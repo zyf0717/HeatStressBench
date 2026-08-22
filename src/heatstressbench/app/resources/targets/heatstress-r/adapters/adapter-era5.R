@@ -23,9 +23,12 @@ if (anyNA(times)) fail("timestamp differs")
 suppressPackageStartupMessages(library(HeatStressR))
 results_path <- file.path(args[[2L]], "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
-writeLines("cycle_ordinal,row_id,row_ordinal,status,value_c", stream)
+writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
+compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
+  compute_started <- proc.time()[["elapsed"]]
   result <- wbgt.Liljegren(tas = input$air_temperature_c, dewp = input$dew_point_c, wind = input$wind_speed_m_s, radiation = input$solar_radiation_w_m2, dates = times, lon = input$longitude_deg_east, lat = input$latitude_deg_north, engine = "batch", diagnostics = FALSE, root_tolerance = 1e-6, residual_tolerance = 1e-4, dewpoint_tolerance = 1e-4, pressure = input$pressure_hpa, surface_albedo = 0.45, globe_diameter = 0.0508, min_wind_speed = 0.13, workers = 1L, solar_time = "timestamp", direct_fraction = input$direct_fraction)$data
+  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
   for (ordinal in seq_along(result)) {
     if (is.na(result[[ordinal]])) { status <- "non-convergent"; value <- "" } else if (!is.finite(result[[ordinal]])) { status <- "non-finite"; value <- "" } else { status <- "ok"; value <- sprintf("%.17g", result[[ordinal]]) }
     writeLines(paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","), stream)
@@ -33,5 +36,5 @@ for (cycle in seq_len(cycles)) {
 }
 close(stream)
 digest <- strsplit(system2("sha256sum", results_path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
-manifest <- sprintf('{"adapter_revision":"heatstress-r-era5-global-native-v2","cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_id":"heatstress-r","target_version":"%s"}\n', cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStressR")))
-writeChar(manifest, file.path(args[[2L]], "result-manifest.json"), eos = NULL, useBytes = TRUE)
+manifest <- sprintf('{"adapter_revision":"heatstress-r-era5-global-native-v2","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_id":"heatstress-r","target_version":"%s"}\n', compute_duration_ns, cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStressR")))
+writeChar(manifest, file.path(args[[2L]], "adapter-report.json"), eos = NULL, useBytes = TRUE)

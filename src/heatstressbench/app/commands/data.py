@@ -99,7 +99,7 @@ def public_catalog(args: argparse.Namespace) -> int:
             for target_id in ids("targets"):
                 for version in listed_versions(target_id):
                     resolved = resolve_version(target_id, version)
-                    if any(claim["dataset"] == reference for claim in resolved.tested):
+                    if reference in resolved.tested["datasets"]:
                         compatible.append({"target": target_id, "version": version})
             record["tested_targets"] = compatible
         elif kind == "targets":

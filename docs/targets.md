@@ -6,8 +6,8 @@ HeatStress.jl, Liljegren C, thermofeel, pywbgt, and the CRAN package meteor.
 follow catalogue updates.
 
 Each target owns a `versions.yaml` replacement catalogue. An entry identifies an
-exact upstream version or revision, its adapter contract, and exact dataset/mode
-pairs tested in this repository. Exact package versions absent
+exact upstream version or revision, its adapter contract, and independent sets of
+datasets and purposes tested in this repository. Exact package versions absent
 from the catalogue are warning-only and run optimistically. Source-revision
 targets still require a listed immutable revision because a short user selector
 cannot safely identify arbitrary source bytes.
@@ -20,9 +20,9 @@ binaries, and image digests are deliberately excluded from the catalogue.
 `hsb targets --json` emits the resolved catalogue/entry digests, adapter profile,
 tested coverage, and portable source identity used to generate a release BOM.
 
-A tested pair means that the listed upstream identity and adapter profile
-completed HeatStressBench execution and result-contract verification for that
-dataset route and mode. It does not claim numerical agreement with other
+A tested combination means that the listed upstream identity and adapter profile
+has completed HeatStressBench execution and result-contract verification for both
+the declared dataset route and purpose. It does not claim numerical agreement with other
 targets, scientific correctness, coverage of every input/date range, portability
 to every platform, or support for any unlisted pair. A dataset is either a
 packaged preset ID or `csv`; its provider is derived rather than duplicated.
@@ -56,7 +56,7 @@ flowchart TD
     recipe --> image["One normal target image"]
 
     capabilities["Target capabilities"] --> resolution["Resolve target-effective behavior"]
-    semantics["Dataset semantics and run mode"] --> resolution
+    semantics["Dataset semantics"] --> resolution
     wind["Effective wind height"] --> resolution
     resolution --> config["Immutable target configuration snapshot"]
 
@@ -78,7 +78,7 @@ earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
 Liljegren C, thermofeel, and pywbgt keep their built-in height treatment and
 always receive 10 m wind.
 
-Decomposition comparison adapters emit authoritative WBGT and component evidence
+Decomposition-purpose adapters emit authoritative WBGT and component evidence
 in the same container invocation; no probe image or host source mount is used.
 
 Normal runs build or reuse matching images automatically. `hsb target ...` is a

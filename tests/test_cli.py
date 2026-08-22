@@ -197,8 +197,15 @@ def test_target_execution_check_always_cleans_workspace(
         lambda image: "sha256:" + "a" * 64,
     )
     monkeypatch.setattr(
-        "heatstressbench.app.commands.targets.run_process",
-        lambda command, timeout, name: Measurement(1, returncode, False),
+        "heatstressbench.app.commands.targets.execute_unit",
+        lambda unit: type(
+            "Execution",
+            (),
+            {
+                "artifact": object() if returncode == 0 else None,
+                "measurement": Measurement(1, returncode, False),
+            },
+        )(),
     )
     monkeypatch.setattr(
         "heatstressbench.app.commands.targets.validate_wbgt_performance_output",

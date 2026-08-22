@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FIELD_COUNT 10
 
@@ -274,18 +275,25 @@ static long parse_cycles(const char *text)
     return cycles;
 }
 
-static void write_results(
+static unsigned long long elapsed_ns(struct timespec started, struct timespec finished)
+{
+    return (unsigned long long) (finished.tv_sec - started.tv_sec) * 1000000000ULL +
+        (unsigned long long) (finished.tv_nsec - started.tv_nsec);
+}
+
+static unsigned long long write_results(
     const char *path,
     const InputRow *rows,
     size_t row_count,
     long cycles
 )
 {
+    unsigned long long compute_duration_ns = 0;
     FILE *stream = fopen(path, "w");
     if (stream == NULL) {
         fail("cannot open results CSV");
     }
-    if (fprintf(stream, "cycle_ordinal,row_id,row_ordinal,status,value_c\n") < 0) {
+    if (fprintf(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n") < 0) {
         fail("cannot write results header");
     }
 
@@ -301,6 +309,9 @@ static void write_results(
             float psychrometric_wet_bulb = 0.0f;
             float wbgt = 0.0f;
 
+            struct timespec compute_started;
+            struct timespec compute_finished;
+            clock_gettime(CLOCK_MONOTONIC, &compute_started);
             int status = calc_wbgt(
                 row->year,
                 row->month,
@@ -325,6 +336,8 @@ static void write_results(
                 &psychrometric_wet_bulb,
                 &wbgt
             );
+            clock_gettime(CLOCK_MONOTONIC, &compute_finished);
+            compute_duration_ns += elapsed_ns(compute_started, compute_finished);
 
             const char *normalized = "ok";
             if (!isfinite(relative_humidity) || relative_humidity < 0.0f ||
@@ -367,6 +380,7 @@ static void write_results(
     if (fclose(stream) != 0) {
         fail("cannot close results CSV");
     }
+    return compute_duration_ns;
 }
 
 int main(int argc, char **argv)
@@ -385,9 +399,9 @@ int main(int argc, char **argv)
         fail("input mode differs");
     }
     InputRow *rows = read_input(argv[1], &row_count, decomposition, 0);
-    write_results(argv[2], rows, row_count, cycles);
+    unsigned long long compute_duration_ns = write_results(argv[2], rows, row_count, cycles);
     free_input(rows, row_count);
 
-    printf("%zu\n", row_count * (size_t) cycles);
+    printf("%zu,%llu\n", row_count * (size_t) cycles, compute_duration_ns);
     return 0;
 }

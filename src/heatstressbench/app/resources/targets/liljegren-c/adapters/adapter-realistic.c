@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FIELDS 10
 
@@ -121,6 +122,12 @@ static long cycle_count(const char *text)
     return value;
 }
 
+static unsigned long long elapsed_ns(struct timespec started, struct timespec finished)
+{
+    return (unsigned long long) (finished.tv_sec - started.tv_sec) * 1000000000ULL +
+        (unsigned long long) (finished.tv_nsec - started.tv_nsec);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4) fail("expected INPUT RESULTS CYCLES");
@@ -130,15 +137,20 @@ int main(int argc, char **argv)
     Row *rows = read_rows(argv[1], &count);
     FILE *stream = fopen(argv[2], "w");
     if (!stream) fail("cannot open results");
-    fprintf(stream, "cycle_ordinal,row_id,row_ordinal,status,value_c\n");
+    fprintf(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n");
+    unsigned long long compute_duration_ns = 0;
     for (long cycle = 1; cycle <= cycles; ++cycle) for (size_t index = 0; index < count; ++index) {
         Row *row = &rows[index];
         float rh = 100.0f * esat(row->dew + 273.15, 0) / esat(row->air + 273.15, 0);
         float speed = 0, globe = 0, wet = 0, psych = 0, wbgt = 0;
+        struct timespec compute_started, compute_finished;
+        clock_gettime(CLOCK_MONOTONIC, &compute_started);
         int status = calc_wbgt(row->year, row->month, row->day, row->hour, row->minute,
             0, 0, row->lat, row->lon, row->solar, row->pressure, row->air, rh,
             row->wind, 10.0, VERTICAL_TEMPERATURE_DIFFERENCE_C, 0,
             &speed, &globe, &wet, &psych, &wbgt);
+        clock_gettime(CLOCK_MONOTONIC, &compute_finished);
+        compute_duration_ns += elapsed_ns(compute_started, compute_finished);
         if (status == 0 && isfinite(wbgt))
             fprintf(stream, "%ld,%s,%zu,ok,%.9g\n", cycle, row->id, index + 1, (double) wbgt);
         else
@@ -148,6 +160,6 @@ int main(int argc, char **argv)
     fclose(stream);
     for (size_t index = 0; index < count; ++index) free(rows[index].id);
     free(rows);
-    printf("%zu\n", count * (size_t) cycles);
+    printf("%zu,%llu\n", count * (size_t) cycles, compute_duration_ns);
     return 0;
 }

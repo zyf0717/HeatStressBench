@@ -85,7 +85,7 @@ def validate(args: argparse.Namespace) -> int:
             for target in resolved.targets
         ],
         "run": {
-            "mode": resolved.mode,
+            "purpose": resolved.purpose,
             "output_root": resolved.output_root,
             "cycles": resolved.cycles,
             "timeout": resolved.timeout,
@@ -93,7 +93,7 @@ def validate(args: argparse.Namespace) -> int:
             "materializers": resolved.scheduler.materializers,
         },
         "analysis": {"pairwise": resolved.pairwise},
-        "performance": resolved.performance,
+        "benchmark": resolved.benchmark,
         "diagnostics": [diagnostic.as_dict() for diagnostic in resolved.warnings],
     }
     if args.json_output:
@@ -105,7 +105,7 @@ def validate(args: argparse.Namespace) -> int:
             f"Configuration valid: {loaded.path}\n"
             f"Metric: {resolved.metric}\n"
             f"Dataset: {resolved.dataset.preset or resolved.dataset.provider}\n"
-            f"Mode: {resolved.mode}\n"
+            f"Purpose: {resolved.purpose}\n"
             f"Targets: {len(resolved.enabled_targets)}/{len(resolved.targets)} enabled\n"
             f"Output root: {resolved.output_root}"
         )

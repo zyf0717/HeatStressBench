@@ -17,6 +17,9 @@ native_use <- grepl('"mode":"native-use"', config_text, fixed = TRUE)
 component_evidence_setting <- Sys.getenv("HSB_COMPONENT_EVIDENCE", "1")
 if (!component_evidence_setting %in% c("0", "1")) fail("component evidence setting is invalid")
 component_evidence <- component_evidence_setting == "1"
+result_layout <- Sys.getenv("HSB_RESULT_LAYOUT", "")
+if (!result_layout %in% c("comparison", "evidence") ||
+    (result_layout == "evidence") != component_evidence) fail("result layout and evidence setting differ")
 if (is.na(cycles) || cycles <= 0L) fail("cycles must be a positive integer")
 if (!target %in% c("heatstress", "heatstress-r", "meteor")) fail("unsupported target")
 
@@ -61,8 +64,8 @@ write_row <- function(stream, cycle, ordinal, globe, wet, wbgt, error = FALSE) {
     paste(
       c(
         cycle, input$row_id[[ordinal]], ordinal,
-        statuses[[1L]], values[[1L]], statuses[[2L]], values[[2L]],
-        statuses[[3L]], values[[3L]],
+        statuses[[3L]], values[[3L]], statuses[[1L]], values[[1L]],
+        statuses[[2L]], values[[2L]],
         vapply(pre, function(value) {
           if (is.na(value)) "" else sprintf("%.17g", value)
         }, character(1L))
@@ -79,9 +82,9 @@ writeLines(
   paste(
     c(
       "cycle_ordinal", "row_id", "row_ordinal",
+      "wbgt_status", "wbgt_c",
       "tg_status", "tg_c",
       "tnwb_status", "tnwb_c",
-      "wbgt_status", "wbgt_c",
       if (component_evidence) c(
         "relative_humidity_percent", "air_vapour_pressure_hpa",
         "cosine_solar_zenith", "effective_solar_radiation_w_m2",

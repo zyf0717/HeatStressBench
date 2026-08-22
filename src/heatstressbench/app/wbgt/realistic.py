@@ -33,6 +33,27 @@ PYWBGT_HEADER = (*BASE_HEADER, "source_interval_start_utc")
 TARGETS = target_ids()
 
 
+def projection_profile(variant: str, target_id: str, wind_height_m: int) -> str:
+    """Return the semantic workload projection identity for one target."""
+
+    if target_id not in TARGETS or wind_height_m not in {2, 10}:
+        raise RunError("target projection profile differs")
+    if variant == "decomposition":
+        return f"decomposition-{target_id}-{wind_height_m}m"
+    if variant == "generated":
+        return f"canonical-{wind_height_m}m"
+    cohort = (
+        "legacy-heatstress"
+        if target_id == "heatstress"
+        else "julia-diffuse"
+        if target_id == "heatstress-jl"
+        else "pywbgt-interval"
+        if target_id == "pywbgt"
+        else "native-base"
+    )
+    return f"{variant}-{cohort}-{wind_height_m}m"
+
+
 @dataclass(frozen=True, slots=True)
 class RealisticProjection:
     target_id: str

@@ -11,6 +11,7 @@ import math
 import os
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -124,12 +125,14 @@ def main(arguments: list[str]) -> None:
         fail("timestamp control differs")
     row_ids, values, times, _geometry_times = load(input_path)
     results = output_dir / "results.csv"
+    compute_duration_ns = 0
     with results.open("w", encoding="ascii", newline="\n") as stream:
-        stream.write("cycle_ordinal,row_id,row_ordinal,status,value_c\n")
+        stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
         for cycle in range(1, cycles + 1):
-            for ordinal, (row_id, value) in enumerate(
-                zip(row_ids, calculate(values, times), strict=True), 1
-            ):
+            started_ns = time.perf_counter_ns()
+            calculated = calculate(values, times)
+            compute_duration_ns += time.perf_counter_ns() - started_ns
+            for ordinal, (row_id, value) in enumerate(zip(row_ids, calculated, strict=True), 1):
                 status = "ok" if math.isfinite(float(value)) else "non-convergent"
                 rendered = repr(float(value)) if status == "ok" else ""
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
@@ -137,6 +140,7 @@ def main(arguments: list[str]) -> None:
     manifest = {
         "adapter_revision": "pywbgt-era5-global-native-v2",
         "cycles": cycles,
+        "compute_duration_ns": compute_duration_ns,
         "format_version": 1,
         "image_id": image_id,
         "operation_id": "liljegren-outdoor-wbgt-v1",
@@ -153,7 +157,7 @@ def main(arguments: list[str]) -> None:
             "supplied_target_timestamp": "interval-end",
         },
     }
-    (output_dir / "result-manifest.json").write_text(
+    (output_dir / "adapter-report.json").write_text(
         json.dumps(manifest, separators=(",", ":"), sort_keys=True) + "\n", encoding="ascii"
     )
 

@@ -40,6 +40,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
         workload=workload,
         output=output,
         run_config=configuration,
+        target="heatstress",
         cycles=2,
         name="hsb-test",
         cpu=3,

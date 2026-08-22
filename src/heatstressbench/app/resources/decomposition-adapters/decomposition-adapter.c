@@ -51,9 +51,8 @@ static void write_components(
     }
     fprintf(
         stream,
-        "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,"
-        "tnwb_status,tnwb_c,"
-        "wbgt_status,wbgt_c"
+        "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,"
+        "tg_status,tg_c,tnwb_status,tnwb_c"
     );
     if (component_evidence) {
         fprintf(
@@ -106,11 +105,11 @@ static void write_components(
             }
 
             fprintf(stream, "%ld,%s,%zu,", cycle, row->row_id, index + 1);
+            print_component(stream, wbgt_status, wbgt);
+            fputc(',', stream);
             print_component(stream, globe_status, globe);
             fputc(',', stream);
             print_component(stream, wet_status, wet);
-            fputc(',', stream);
-            print_component(stream, wbgt_status, wbgt);
             if (component_evidence) {
                 double effective_solar = row->radiation_w_m2;
                 double cza = 0.0;
@@ -165,10 +164,16 @@ int main(int argc, char **argv)
     const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
     int component_evidence = component_evidence_setting == NULL ||
         strcmp(component_evidence_setting, "1") == 0;
+    const char *result_layout = getenv("HSB_RESULT_LAYOUT");
     if (component_evidence_setting != NULL &&
         strcmp(component_evidence_setting, "0") != 0 &&
         strcmp(component_evidence_setting, "1") != 0) {
         fail("component evidence setting is invalid");
+    }
+    if (result_layout == NULL ||
+        (strcmp(result_layout, "comparison") != 0 && strcmp(result_layout, "evidence") != 0) ||
+        ((strcmp(result_layout, "evidence") == 0) != component_evidence)) {
+        fail("result layout and evidence setting differ");
     }
     size_t row_count = 0;
     InputRow *rows = read_input(argv[1], &row_count, 1, native_use);

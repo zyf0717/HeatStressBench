@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import math
-import shutil
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -12,59 +12,216 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import Protocol
 
+from heatstressbench.app.contracts import (
+    BENCHMARK_TRANSPORT_HEADER,
+    DECOMPOSITION_EVIDENCE_HEADER,
+    DECOMPOSITION_EVIDENCE_SCHEMA_ID,
+    purpose_contract,
+)
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
 
-COMPONENT_SCHEMA_ID = "hsb-wbgt-decomposition-components-csv-v2"
-COMPONENT_HEADER = (
-    "cycle_ordinal",
-    "row_id",
-    "row_ordinal",
-    "tg_status",
-    "tg_c",
-    "tnwb_status",
-    "tnwb_c",
-    "wbgt_status",
-    "wbgt_c",
-    "relative_humidity_percent",
-    "air_vapour_pressure_hpa",
-    "cosine_solar_zenith",
-    "effective_solar_radiation_w_m2",
-    "effective_direct_fraction",
-    "effective_wind_speed_m_s",
-    "effective_pressure_hpa",
-    "atmospheric_emissivity",
-    "wet_bulb_saturation_vapour_pressure_hpa",
-)
+COMPONENT_SCHEMA_ID = DECOMPOSITION_EVIDENCE_SCHEMA_ID
+COMPONENT_HEADER = DECOMPOSITION_EVIDENCE_HEADER
 _COMPONENT_TOLERANCE_C = 1e-3
 
 
-def bind_component_manifest(output: Path) -> None:
-    """Bind one target-emitted component CSV into its adapter result manifest."""
+@dataclass(frozen=True, slots=True)
+class ArtifactRecord:
+    role: str
+    path: str
+    schema_id: str
+    sha256: str
+    size_bytes: int
+    row_count: int | None = None
 
-    path = output / "components.csv"
+    def manifest_record(self) -> dict[str, object]:
+        value: dict[str, object] = {
+            "path": self.path,
+            "role": self.role,
+            "schema_id": self.schema_id,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+        }
+        if self.row_count is not None:
+            value["row_count"] = self.row_count
+        return value
+
+
+def _csv_transport(path: Path) -> tuple[int, str, int]:
+    digest = hashlib.sha256()
+    newline_count = 0
+    size = 0
+    final_byte = b""
     try:
-        with path.open(encoding="ascii", newline="") as stream:
-            reader = csv.reader(stream)
-            header = next(reader)
-            rows = sum(1 for _ in reader)
-    except (OSError, StopIteration, UnicodeDecodeError, csv.Error) as error:
-        raise RunError("adapter component bundle is incomplete") from error
-    if tuple(header) != COMPONENT_HEADER or rows < 1:
-        raise RunError("adapter component CSV structure differs")
-    manifest_path = output / "result-manifest.json"
-    manifest = read_object(manifest_path)
-    expected = {
-        "component_rows": rows,
-        "components_schema_id": COMPONENT_SCHEMA_ID,
-        "components_sha256": sha256_file(path),
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                if b"\r" in chunk:
+                    raise RunError("adapter result CSV must use LF line endings")
+                digest.update(chunk)
+                newline_count += chunk.count(b"\n")
+                size += len(chunk)
+                final_byte = chunk[-1:]
+    except OSError as error:
+        raise RunError("adapter result artifact is unavailable") from error
+    if final_byte != b"\n":
+        raise RunError("adapter result CSV must be LF terminated")
+    rows = newline_count - 1
+    if rows < 1:
+        raise RunError("adapter result CSV is empty")
+    return rows, digest.hexdigest(), size
+
+
+def bind_adapter_output(
+    output: Path,
+    *,
+    target: str,
+    cycles: int,
+    configuration_sha256: str,
+    image_id: str,
+    purpose: str,
+    workload: Path,
+) -> ArtifactRecord:
+    """Validate bounded adapter identity and bind the sole purpose artifact."""
+
+    try:
+        contract = purpose_contract(purpose)
+    except ValueError as error:
+        raise RunError(f"adapter output purpose is invalid: {purpose}") from error
+    artifact_name = contract.adapter_output
+    schema_id = contract.adapter_schema_id
+    role = contract.artifact_role
+    report_path = output / "adapter-report.json"
+    legacy_report = False
+    if not report_path.is_file() and (output / "result-manifest.json").is_file():
+        report_path = output / "result-manifest.json"
+        legacy_report = True
+    try:
+        report = read_object(report_path)
+    except (OSError, ValueError) as error:
+        raise RunError("adapter report is unavailable") from error
+    if (
+        report.get("target_id") != target
+        or report.get("cycles") != cycles
+        or report.get("run_configuration_sha256") != configuration_sha256
+        or report.get("image_id") not in {None, image_id}
+    ):
+        raise RunError("adapter report identity differs")
+    artifact_path = output / artifact_name
+    row_count, transport_sha256, transport_size = _csv_transport(artifact_path)
+    if purpose == "benchmark":
+        from heatstressbench.app.analysis.results import STATUSES
+
+        compute_duration_ns = report.get("compute_duration_ns")
+        if (
+            not isinstance(compute_duration_ns, int)
+            or isinstance(compute_duration_ns, bool)
+            or compute_duration_ns < 0
+            or report.get("result_rows") != row_count
+            or report.get("results_sha256") != transport_sha256
+        ):
+            raise RunError("adapter benchmark measurement differs")
+        statuses: Counter[str] = Counter()
+        try:
+            with workload.open(encoding="ascii", newline="") as stream:
+                workload_ids = [row["row_id"] for row in csv.DictReader(stream)]
+            expected = [
+                (str(cycle), row_id, str(ordinal))
+                for cycle in range(1, cycles + 1)
+                for ordinal, row_id in enumerate(workload_ids, 1)
+            ]
+            with artifact_path.open(encoding="ascii", newline="") as stream:
+                reader = csv.DictReader(stream)
+                if tuple(reader.fieldnames or ()) != BENCHMARK_TRANSPORT_HEADER:
+                    raise RunError("adapter benchmark transport header differs")
+                for identity, row in zip(expected, reader, strict=True):
+                    if None in row or any(value is None for value in row.values()):
+                        raise RunError("adapter benchmark transport row width differs")
+                    if tuple(row[field] for field in reader.fieldnames[:3]) != identity:
+                        raise RunError("adapter benchmark transport identities differ")
+                    status = row["wbgt_status"]
+                    value = row["wbgt_c"]
+                    if status not in STATUSES or (status == "ok") != bool(value):
+                        raise RunError("adapter benchmark transport status/value differs")
+                    if value:
+                        _finite(value, label="benchmark WBGT")
+                    statuses[status] += 1
+        except (OSError, UnicodeDecodeError, csv.Error, KeyError, ValueError) as error:
+            raise RunError("adapter benchmark transport is invalid") from error
+        benchmark_report = {
+            "compute_duration_ns": compute_duration_ns,
+            "cycles": cycles,
+            "format_version": 1,
+            "logical_evaluations": row_count,
+            "result_digest": transport_sha256,
+            "schema_id": contract.artifact_schema_id,
+            "statuses": dict(sorted(statuses.items())),
+            "target_id": target,
+        }
+        artifact_path = output / "benchmark-report.json"
+        atomic_write(artifact_path, canonical_json(benchmark_report))
+        (output / "results.csv").unlink()
+        artifact_name = contract.artifact_output
+        schema_id = contract.artifact_schema_id
+        retained_size = artifact_path.stat().st_size
+        artifact = ArtifactRecord(
+            role,
+            artifact_name,
+            schema_id,
+            sha256_file(artifact_path),
+            retained_size,
+        )
+    else:
+        artifact = ArtifactRecord(
+            role,
+            artifact_name,
+            schema_id,
+            transport_sha256,
+            transport_size,
+            row_count,
+        )
+    adapter_identity = {
+        key: value
+        for key, value in report.items()
+        if key
+        not in {
+            "cycles",
+            "format_version",
+            "image_id",
+            "result_rows",
+            "results_sha256",
+            "run_configuration_sha256",
+            "target_id",
+        }
     }
-    for field, value in expected.items():
-        recorded = manifest.get(field)
-        if recorded is not None and recorded != value:
-            raise RunError("adapter component manifest identity differs")
-        manifest[field] = value
-    atomic_write(manifest_path, canonical_json(manifest))
+    manifest: dict[str, object] = {
+        "adapter": adapter_identity,
+        "artifact": artifact.manifest_record(),
+        "artifact_path": artifact_name,
+        "cycles": cycles,
+        "format_version": 3,
+        "image_id": image_id,
+        "operation_id": report.get("operation_id"),
+        "result_rows": row_count,
+        "results_schema_id": schema_id,
+        "results_sha256": artifact.sha256,
+        "transport_sha256": transport_sha256 if purpose == "benchmark" else None,
+        "run_configuration_sha256": configuration_sha256,
+        "target_id": target,
+    }
+    diagnostics = output / "diagnostics.csv"
+    if diagnostics.is_file():
+        diagnostics_rows, diagnostics_sha256, _ = _csv_transport(diagnostics)
+        manifest.update(
+            {
+                "diagnostics_rows": diagnostics_rows,
+                "diagnostics_sha256": diagnostics_sha256,
+            }
+        )
+    atomic_write(output / "result-manifest.json", canonical_json(manifest))
+    if not legacy_report:
+        report_path.unlink()
+    return artifact
 
 
 def _finite(value: str, *, label: str) -> float:
@@ -87,7 +244,7 @@ def _component_identity(
 ) -> tuple[int, str]:
     from heatstressbench.app.analysis.results import STATUSES
 
-    path = output / "components.csv"
+    path = output / "evidence.csv"
     try:
         with path.open(encoding="ascii", newline="") as stream:
             reader = csv.DictReader(stream)
@@ -169,20 +326,11 @@ def _csv_identity(
 
     entries = list(output.iterdir())
     filenames = {entry.name for entry in entries}
+    row_artifact = "evidence.csv" if components_required else "results.csv"
     if (
         any(entry.is_symlink() or not entry.is_file() for entry in entries)
-        or not {
-            "result-manifest.json",
-            "results.csv",
-        }
-        <= filenames
-        or not filenames
-        <= {
-            "components.csv",
-            "diagnostics.csv",
-            "result-manifest.json",
-            "results.csv",
-        }
+        or not {"result-manifest.json", row_artifact} <= filenames
+        or not filenames <= {row_artifact, "diagnostics.csv", "result-manifest.json"}
     ):
         raise RunError(f"run result artifact set differs: {target}")
     try:
@@ -194,7 +342,7 @@ def _csv_identity(
     if not source_ids or len(set(source_ids)) != len(source_ids):
         raise RunError(f"run workload identities differ: {target}")
     try:
-        rows = read_results(output)
+        rows = read_results(output, evidence=components_required)
     except RunError as error:
         raise RunError(f"run result CSV is invalid: {target}") from error
     expected = [
@@ -223,22 +371,33 @@ def _csv_identity(
             )
         return value
 
+    manifest_digest = digest(output / "result-manifest.json")
+    row_digest = digest(output / row_artifact)
     result: dict[str, object] = {
+        "artifacts": [
+            {
+                "path": "result-manifest.json",
+                "role": "manifest",
+                "sha256": manifest_digest,
+                "size_bytes": (output / "result-manifest.json").stat().st_size,
+            },
+            {
+                "path": row_artifact,
+                "role": "evidence" if components_required else "results",
+                "schema_id": manifest["results_schema_id"],
+                "sha256": row_digest,
+                "size_bytes": (output / row_artifact).stat().st_size,
+            },
+        ],
         "manifest_path": "result-manifest.json",
-        "manifest_sha256": digest(output / "result-manifest.json"),
-        "results_path": "results.csv",
+        "manifest_sha256": manifest_digest,
+        "results_path": row_artifact,
         "results_schema_id": manifest["results_schema_id"],
-        "results_sha256": digest(output / "results.csv"),
+        "results_sha256": row_digest,
         "statuses": {
             component: dict(sorted(Counter(row.component(component)[0] for row in rows).items()))
             for component in ("wbgt", "tg", "tnwb")
         },
-    }
-    components = output / "components.csv"
-    component_fields = {
-        "component_rows",
-        "components_schema_id",
-        "components_sha256",
     }
     if components_required:
         rows_count, components_digest = _component_identity(
@@ -249,21 +408,18 @@ def _csv_identity(
             cycles=cycles,
         )
         if (
-            manifest.get("component_rows") != rows_count
-            or manifest.get("components_schema_id") != COMPONENT_SCHEMA_ID
-            or manifest.get("components_sha256") != components_digest
+            manifest.get("result_rows") != rows_count
+            or manifest.get("results_schema_id") != COMPONENT_SCHEMA_ID
+            or manifest.get("results_sha256") != components_digest
         ):
             raise RunError(f"run component manifest identity differs: {target}")
         result.update(
             {
-                "component_rows": rows_count,
-                "components_path": "components.csv",
-                "components_schema_id": COMPONENT_SCHEMA_ID,
-                "components_sha256": components_digest,
+                "evidence_path": "evidence.csv",
+                "evidence_schema_id": COMPONENT_SCHEMA_ID,
+                "evidence_sha256": components_digest,
             }
         )
-    elif components.exists() or component_fields.intersection(manifest):
-        raise RunError(f"unexpected run component artifact: {target}")
     diagnostics = output / "diagnostics.csv"
     if diagnostics.is_file():
         diagnostics_digest = digest(diagnostics)
@@ -277,6 +433,16 @@ def _csv_identity(
                 "diagnostics": {"path": "diagnostics.csv"},
                 "diagnostics_path": "diagnostics.csv",
                 "diagnostics_sha256": diagnostics_digest,
+            }
+        )
+        artifacts = result["artifacts"]
+        assert isinstance(artifacts, list)
+        artifacts.append(
+            {
+                "path": "diagnostics.csv",
+                "role": "diagnostics",
+                "sha256": diagnostics_digest,
+                "size_bytes": diagnostics.stat().st_size,
             }
         )
     elif "diagnostics_rows" in manifest or "diagnostics_sha256" in manifest:
@@ -394,7 +560,7 @@ def _csv_finalize(
         }
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(adapter_output, destination)
+    adapter_output.replace(destination)
     return result
 
 

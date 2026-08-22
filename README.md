@@ -82,7 +82,7 @@ execution authority. `state.json` is the only mutable checkpoint record.
 `bundle-manifest.json` is the immutable terminal artifact inventory. The exact
 input YAML bytes are retained as `input.yaml`.
 
-The stable v1 public surface is the documented `hsb` CLI, schema-3.x YAML, and
+The stable v1 public surface is the documented `hsb` CLI, schema-5.x YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
 `heatstressbench.framework` are internal and may change without compatibility
 guarantees.
@@ -96,26 +96,27 @@ immutable execution manifest.
 
 ## Configuration
 
-The generated schema `4.0` file selects:
+The generated schema `5.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
-- `comparison` or `performance` mode;
+- one explicit run purpose: `comparison`, `decomposition`, or `benchmark`;
 - resolved resource limits and optional timeout;
-- optional pairwise analysis for comparison mode.
+- optional pairwise analysis for comparison and decomposition purposes.
 
 Comparison results carry independently status-bound `wbgt_c`, `tg_c`, and `tnwb_c`
-values. `decomposition-sweep` runs additionally retain in-target `components.csv`
-evidence and generate `RUN/analysis/decomposition`; pairwise analysis reports all
-three components. Performance runs retain the WBGT-only timing contract.
+values directly in `results.csv`; there is no component precursor or controller
+rewrite. Decomposition runs retain the expanded `evidence.csv` instead and generate
+`RUN/analysis/decomposition`. Benchmark units produce bounded JSON reports that
+bind state records, and the run retains WBGT native-compute timing observations.
 
-Input YAML and resolved run manifests share contract version `4.0`. A minor
-contract update remains backward-readable within major version 4; other majors
-and newer unknown minors are rejected. Version 3.x, earlier numeric manifest
+Input YAML and resolved run manifests share contract version `5.0`. A minor
+contract update remains backward-readable within major version 5; other majors
+and newer unknown minors are rejected. Version 4.x, earlier numeric manifest
 versions, and schema-v1 YAML require the HeatStressBench revision that created them.
 
-Unknown fields, invalid source revisions, incompatible mode fields, invalid CSV
+Unknown fields, invalid source revisions, incompatible purpose fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are
 reported before expensive work where possible. Valid ecosystem package versions
 that are absent from the tested catalogue produce a warning and are attempted.
@@ -129,7 +130,8 @@ uv run hsb metrics
 ```
 
 Each target has a small `versions.yaml` catalogue. Listed entries record exact
-dataset/mode pairs that completed execution and result-contract verification.
+independent dataset and purpose coverage that completed execution and
+result-contract verification.
 Dataset providers are derived from preset IDs rather than duplicated. The YAML may
 select any exact, syntactically valid package
 version. After an unlisted version runs and verifies successfully, the run bundle
@@ -181,7 +183,7 @@ dataset:
 
 NASA POWER comparison runs require `uv sync --extra parquet` and write one
 Parquet result per target per year below
-`results/YYYY/0001/TARGET/results.parquet`. Performance mode retains one
+`results/YYYY/0001/TARGET/results.parquet`. Benchmark purpose retains one
 combined CSV workload per target.
 
 Canonical generated, CSV, decomposition, and ERA5 wind is 10 m. HeatStress,
@@ -204,22 +206,24 @@ hsb resume RUN --dataset-source /data/era5-range
 Locations are supplied at execution time; the recorded content ID remains the
 authority.
 
-## Performance mode
+## Benchmark purpose
 
-Set `run.mode: performance`, set `analysis.pairwise: false`, and add:
+Set `run.purpose: benchmark`, set `analysis.pairwise: false`, remove `run.cycles`,
+and add:
 
 ```yaml
-performance:
+benchmark:
   rounds: 5
-  warmup_rounds: 1
+  warmup_cycles: 1
   cycles: 1
   cpu: null
 ```
 
 Calibration, warmups, measured cyclic ordering, retries, output validation, and
-summaries use the same run manifest, target images, dataset resolver, and
-`state.json` as comparison mode. Results are written below
-`results/performance/`.
+summaries use the same execution-unit boundary, run manifest, target images,
+dataset resolver, and `state.json` as other purposes. The primary metric is time
+inside the target-native calculation; container wall time is retained separately.
+Results are written below `results/benchmark/`.
 
 ## Advanced commands
 

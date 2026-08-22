@@ -588,7 +588,7 @@ def materialize_target_shards(
         timings["coverage_validation_ns"] = perf_counter_ns() - phase_started
         phase_started = perf_counter_ns()
         projections = {
-            name: TargetShard(path, accepted, runtime.sha256_file(path))
+            name: TargetShard(path, accepted, runtime.sha256_file(path), f"era5-{name}")
             for name, path in paths.items()
         }
         for path in paths.values():

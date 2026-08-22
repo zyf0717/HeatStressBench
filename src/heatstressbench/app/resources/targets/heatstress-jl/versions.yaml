@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 default: 0.5.0
 versions:
   0.5.0:
@@ -7,45 +7,21 @@ versions:
       git_tree_sha1: 236117208d7d393ab4aff4a2b3bf6a6f553d0ecc
     adapter_profile: heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]
   0.4.0:
     revision:
       version: 0.4.0
       git_tree_sha1: d8673dbaf86b8034bbc24481137551149415ee60
     adapter_profile: heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]
   0.3.2:
     revision:
       version: 0.3.2
       git_tree_sha1: f51acba6de48ea930865b21a0af5e3f8846ca344
     adapter_profile: heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]

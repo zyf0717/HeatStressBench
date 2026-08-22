@@ -21,11 +21,7 @@ from heatstressbench.app.data.sharded import (
     ShardedDatasetAdapter,
     effective_wind_heights,
 )
-from heatstressbench.app.results import (
-    COMPONENT_SCHEMA_ID,
-    bind_component_manifest,
-    result_store,
-)
+from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.engine.attempts import adopt_orphan, attempt_state
 from heatstressbench.app.run.engine.planning import (
@@ -44,8 +40,10 @@ from heatstressbench.app.run.evidence import (
 )
 from heatstressbench.app.run.state import set_phase, unit, write_unit
 from heatstressbench.app.run.timings import record_many
+from heatstressbench.app.run.units import ExecutionUnit
+from heatstressbench.app.run.units import execute_unit as execute_container_unit
 from heatstressbench.errors import RunError
-from heatstressbench.framework.execution import container_command, remove_tree, run_process
+from heatstressbench.framework.execution import remove_tree, run_process
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,11 +91,15 @@ def execute_unit(
     image = target_record["image"]
     configuration = target_record["configuration"]
     assert isinstance(image, dict) and isinstance(configuration, dict)
+    invocation = target_record.get("invocation")
+    diagnostics_supported = (
+        isinstance(invocation, dict) and invocation.get("diagnostics_supported") is True
+    )
     key = state_key(adapter, shard, target)
     destination = result_path(root, adapter, shard, target)
     previous = unit(root, key)
     store = result_store(execution.get("result_format", "parquet"))
-    components_required = execution.get("component_schema_id") == COMPONENT_SCHEMA_ID
+    components_required = execution.get("evidence_schema_id") == COMPONENT_SCHEMA_ID
     if components_required and store.id != "csv":
         raise RunError("component decomposition requires CSV results")
     projected = materialized.targets.get(target)
@@ -159,26 +161,31 @@ def execute_unit(
     finalization_timings: dict[str, int] = {}
     try:
         workload.chmod(0o444)
-        measurement = run_process(
-            container_command(
-                image=str(image["resolved_id"]),
+        executed = execute_container_unit(
+            ExecutionUnit(
+                target=target,
+                purpose=str(run["purpose"]),  # type: ignore[arg-type]
                 image_id=str(image["resolved_id"]),
                 workload=workload,
                 output=adapter_output,
-                run_config=owned_configuration(root, target_record),
+                configuration=owned_configuration(root, target_record),
+                configuration_sha256=str(configuration["sha256"]),
                 cycles=int(execution["cycles"]),
-                name=name,
-                cpu=None,
-                environment=(
-                    {"HSB_DIAGNOSTICS": "1"}
-                    if target == "heatstress-jl" and execution["diagnostics"] is True
-                    else None
-                ),
-            ),
-            int(execution["timeout_seconds"]),
-            name,
-            log_path=log_path,
+                timeout_seconds=int(execution["timeout_seconds"]),
+                container_name=name,
+                log_path=log_path,
+                environment={
+                    "HSB_WORKLOAD_PROFILE": projected.projection_profile,
+                    **(
+                        {"HSB_DIAGNOSTICS": "1"}
+                        if diagnostics_supported and execution["diagnostics"] is True
+                        else {}
+                    ),
+                },
+                runner=run_process,
+            )
         )
+        measurement = executed.measurement
         attempt["measurement"] = asdict(measurement)
         if measurement.returncode or measurement.cleanup_returncode not in {None, 0}:
             reason = (
@@ -190,8 +197,8 @@ def execute_unit(
                 f"{target}/{adapter.shard_id(shard)} {reason}; "
                 f"log: {log_path}; resume: hsb resume {root}"
             )
-        if components_required:
-            bind_component_manifest(adapter_output)
+        if executed.artifact is None:
+            raise RunError(f"{target}: adapter artifact was not bound")
         result = store.finalize(
             adapter_output,
             converted,
@@ -204,7 +211,7 @@ def execute_unit(
             operational_timings_ns=finalization_timings,
             components_required=components_required,
         )
-        if target == "heatstress-jl" and (
+        if diagnostics_supported and (
             (result.get("diagnostics") is not None) is not execution["diagnostics"]
         ):
             raise RunError("HeatStress.jl diagnostics execution differs")

@@ -138,23 +138,17 @@ def _fake_process(
         cycles = int(command[-2])
         with workload.open(encoding="ascii", newline="") as stream:
             workload_rows = list(csv.DictReader(stream))
-        row_count = len(workload_rows)
-        resolved_configuration = read_object(configuration)
-        decomposition = (
-            resolved_configuration.get("source", {}).get("schema_id")
-            == "hsb-wbgt-decomposition-sweep-v2"
-            and resolved_configuration.get("execution_mode") == "comparison"
-        )
+        purpose = command[-3]
+        decomposition = purpose == "decomposition"
         lines = [",".join(RESULT_HEADER) + "\n"]
         for cycle in range(1, cycles + 1):
             for ordinal, row in enumerate(workload_rows, 1):
                 tg = float(row["air_temperature_c"]) if decomposition else 30.0
                 tnwb = (30.0 - 0.3 * tg) / 0.7 if decomposition else 30.0
                 lines.append(
-                    f"{cycle},wbgt-row-{ordinal:08d},{ordinal},ok,30,ok,{tg!r},ok,{tnwb!r}\n"
+                    f"{cycle},{row['row_id']},{ordinal},ok,30,ok,{tg!r},ok,{tnwb!r}\n"
                 )
         results = "".join(lines).encode("ascii")
-        (output / "results.csv").write_bytes(results)
         if decomposition:
             component_lines = [",".join(COMPONENT_HEADER) + "\n"]
             for cycle in range(1, cycles + 1):
@@ -169,11 +163,11 @@ def _fake_process(
                                 row["row_id"],
                                 str(ordinal),
                                 "ok",
+                                "30.0",
+                                "ok",
                                 repr(globe),
                                 "ok",
                                 repr(wet),
-                                "ok",
-                                "30.0",
                                 "50.0",
                                 "10.0",
                                 "0.5",
@@ -187,27 +181,25 @@ def _fake_process(
                         )
                         + "\n"
                     )
-            (output / "components.csv").write_text(
+            (output / "evidence.csv").write_text(
                 "".join(component_lines), encoding="ascii", newline="\n"
             )
+        else:
+            (output / "results.csv").write_bytes(results)
         image_id = next(
             item.removeprefix("HSB_IMAGE_ID=")
             for item in command
             if item.startswith("HSB_IMAGE_ID=")
         )
-        manifest = {
+        report = {
             "cycles": cycles,
-            "format_version": 2,
             "image_id": image_id,
-            "result_rows": row_count * cycles,
-            "results_sha256": hashlib.sha256(results).hexdigest(),
-            "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
             "run_configuration_sha256": sha256_file(configuration),
             "target_id": target,
         }
         if target in omitted_image_ids:
-            del manifest["image_id"]
-        (output / "result-manifest.json").write_bytes(canonical_json(manifest))
+            del report["image_id"]
+        (output / "adapter-report.json").write_bytes(canonical_json(report))
         return Measurement(1, 0, False, 0)
 
     return execute
@@ -664,7 +656,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "4.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "5.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -754,7 +746,7 @@ def test_verified_unlisted_version_writes_replacement_catalogue_candidate(
     assert candidate["versions"]["0.4-6"] == {
         "revision": {"version": "0.4-6"},
         "adapter_profile": "meteor-wbgt-v2",
-        "tested": [{"dataset": "generator-n", "mode": "comparison"}],
+        "tested": {"datasets": ["generator-n"], "purposes": ["comparison"]},
         "acquisition": {
             "source_sha256": "b" * 64,
             "source_url": "https://cloud.r-project.org/src/contrib/meteor_0.4-6.tar.gz",
@@ -1142,9 +1134,11 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         _images(),
         cycles=1,
         timeout=5,
+        purpose="decomposition",
     )
 
-    assert result["manifest_version"] == "4.0"
+    assert result["manifest_version"] == "5.0"
+    assert result["purpose"] == "decomposition"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
     assert result["dataset"]["preset"] == "decomposition-sweep"  # type: ignore[index]
@@ -1157,11 +1151,11 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         directory = tmp_path / "run" / "results" / "all" / "0001" / target
         manifest = read_object(directory / "result-manifest.json")
         unit = state["units"][f"decomposition-sweep-all::{target}"]
-        assert (directory / "results.csv").is_file()
-        assert (directory / "components.csv").is_file()
-        assert manifest["components_schema_id"] == COMPONENT_SCHEMA_ID
-        assert unit["result"]["components_path"] == "components.csv"
-        assert unit["result"]["components_sha256"] == manifest["components_sha256"]
+        assert not (directory / "results.csv").exists()
+        assert (directory / "evidence.csv").is_file()
+        assert manifest["results_schema_id"] == COMPONENT_SCHEMA_ID
+        assert unit["result"]["evidence_path"] == "evidence.csv"
+        assert unit["result"]["evidence_sha256"] == manifest["results_sha256"]
 
 
 def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, monkeypatch) -> None:
@@ -1178,14 +1172,15 @@ def test_decomposition_resume_reruns_only_tampered_component(tmp_path: Path, mon
         cycles=1,
         timeout=5,
         target_order=TARGETS[:2],
+        purpose="decomposition",
     )
     run_lifecycle.finalize(output, pairwise=False)
     calls.clear()
 
-    component = output / "results" / "all" / "0001" / "heatstress" / "components.csv"
+    component = output / "results" / "all" / "0001" / "heatstress" / "evidence.csv"
     component.chmod(0o644)
     component.write_bytes(component.read_bytes().replace(b",30.0,", b",31.0,", 1))
-    with pytest.raises(RunError, match="component"):
+    with pytest.raises(RunError, match="result CSV"):
         runs.verify(output, persist=False)
 
     resumed = resume_run(output)
@@ -1214,6 +1209,7 @@ def test_decomposition_finalize_always_writes_run_owned_analysis(
         timeout=5,
         target_order=TARGETS[:2],
         pairwise=False,
+        purpose="decomposition",
     )
 
     finalized = run_lifecycle.finalize(output, pairwise=False)
@@ -1240,6 +1236,7 @@ def test_decomposition_analysis_failure_resumes_without_rerunning_targets(
         timeout=5,
         target_order=TARGETS[:2],
         pairwise=False,
+        purpose="decomposition",
     )
     analyze = run_lifecycle.analyze_decomposition
     monkeypatch.setattr(
@@ -1428,7 +1425,7 @@ def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> Non
     configuration_digest = "b" * 64
     manifest = {
         "cycles": 1,
-        "format_version": 2,
+        "format_version": 3,
         "result_rows": 1,
         "results_sha256": hashlib.sha256(results).hexdigest(),
         "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,

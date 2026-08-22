@@ -11,8 +11,8 @@ from typing import Any
 
 from heatstressbench.app.catalog import ids, load
 from heatstressbench.app.config.model import (
+    BenchmarkConfig,
     DatasetConfig,
-    PerformanceConfig,
     ResolvedConfig,
     SchedulerConfig,
     TargetConfig,
@@ -36,11 +36,11 @@ from heatstressbench.app.targets.versions import default_version, resolve_versio
 from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
 from heatstressbench.errors import TargetError
 
-_TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
+_TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "benchmark"}
 _DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
 _TARGET_FIELDS = {"id", "version", "supports", "enabled", "wind_height_m"}
 _RUN_FIELDS = {
-    "mode",
+    "purpose",
     "output_root",
     "cycles",
     "workers",
@@ -48,7 +48,7 @@ _RUN_FIELDS = {
     "timeout",
 }
 _ANALYSIS_FIELDS = {"pairwise"}
-_PERFORMANCE_FIELDS = {"rounds", "warmup_rounds", "cycles", "cpu"}
+_BENCHMARK_FIELDS = {"rounds", "warmup_cycles", "cycles", "cpu"}
 _PROVIDERS = set(provider_ids())
 
 
@@ -302,9 +302,10 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
 
     catalog = _target_catalog()
     run_value = root.get("run")
-    requested_mode = (
-        str(run_value.get("mode"))
-        if isinstance(run_value, Mapping) and run_value.get("mode") in {"comparison", "performance"}
+    requested_purpose = (
+        str(run_value.get("purpose"))
+        if isinstance(run_value, Mapping)
+        and run_value.get("purpose") in {"comparison", "decomposition", "benchmark"}
         else "comparison"
     )
     targets_raw = _required(loaded, root, "targets", "", diagnostics)
@@ -413,7 +414,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         target_id,
                         version,
                         provider=provider,
-                        mode=requested_mode,
+                        purpose=requested_purpose,
                         preset=preset,
                     )
                 except TargetError:
@@ -435,7 +436,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                     target_id,
                     resolved_selector,
                     provider=provider,
-                    mode=requested_mode,
+                    purpose=requested_purpose,
                     preset=preset,
                 )
             elif resolved_version.support != "tested":
@@ -456,7 +457,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         summary,
                         field=f"{prefix}.version",
                         detail=(
-                            f"Dataset: {preset or provider}; mode: {requested_mode}. "
+                            f"Dataset: {preset or provider}; purpose: {requested_purpose}. "
                             "The run will attempt this exact version."
                         ),
                         hint="If the verified run succeeds, HeatStressBench will generate a catalogue contribution candidate.",
@@ -513,7 +514,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     run_raw = _mapping(
         loaded, _required(loaded, root, "run", "", diagnostics), "run", _RUN_FIELDS, diagnostics
     )
-    mode = "comparison"
+    purpose = "comparison"
     output_root = (loaded.path.parent / ".hsb/runs").resolve()
     timeout: int | None = None
     cpu_count = max(1, os.cpu_count() or 1)
@@ -524,19 +525,19 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     materializers = min(2, automatic_workers)
     run_cycles = 1
     if run_raw is not None:
-        mode_value = _required(loaded, run_raw, "mode", "run", diagnostics)
-        if mode_value not in {"comparison", "performance"}:
+        purpose_value = _required(loaded, run_raw, "purpose", "run", diagnostics)
+        if purpose_value not in {"comparison", "decomposition", "benchmark"}:
             diagnostics.append(
                 _diagnostic(
                     loaded,
                     "CONFIG_SCHEMA",
-                    f"Unsupported run.mode: {mode_value!r}",
-                    field="run.mode",
-                    hint="Supported modes: comparison, performance.",
+                    f"Unsupported run.purpose: {purpose_value!r}",
+                    field="run.purpose",
+                    hint="Supported purposes: comparison, decomposition, benchmark.",
                 )
             )
         else:
-            mode = mode_value
+            purpose = purpose_value
         output_value = _required(loaded, run_raw, "output_root", "run", diagnostics)
         if not isinstance(output_value, str) or not output_value.strip():
             diagnostics.append(
@@ -570,12 +571,12 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             parsed_cycles = _positive_integer(loaded, run_raw["cycles"], "run.cycles", diagnostics)
             if parsed_cycles is not None:
                 run_cycles = parsed_cycles
-            if mode == "performance":
+            if purpose == "benchmark":
                 diagnostics.append(
                     _diagnostic(
                         loaded,
                         "CONFIG_INCOMPATIBLE_FIELDS",
-                        "run.cycles is incompatible with performance mode; use performance.cycles",
+                        "run.cycles is incompatible with benchmark purpose; use benchmark.cycles",
                         field="run.cycles",
                     )
                 )
@@ -597,66 +598,83 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             )
         else:
             pairwise = pairwise_value
-        if mode == "performance" and pairwise:
+        if purpose == "benchmark" and pairwise:
             diagnostics.append(
                 _diagnostic(
                     loaded,
                     "CONFIG_INCOMPATIBLE_FIELDS",
-                    "Pairwise analysis is incompatible with performance mode",
+                    "Pairwise analysis is incompatible with benchmark purpose",
                     field="analysis.pairwise",
                     hint="Set `analysis.pairwise: false`.",
                 )
             )
 
-    performance: PerformanceConfig | None = None
-    performance_raw_value = root.get("performance")
-    if mode == "comparison" and performance_raw_value is not None:
+    benchmark: BenchmarkConfig | None = None
+    benchmark_raw_value = root.get("benchmark")
+    if purpose != "benchmark" and benchmark_raw_value is not None:
         diagnostics.append(
             _diagnostic(
                 loaded,
                 "CONFIG_INCOMPATIBLE_FIELDS",
-                "performance fields require run.mode: performance",
-                field="performance",
+                "benchmark fields require run.purpose: benchmark",
+                field="benchmark",
             )
         )
-    elif mode == "performance":
-        performance_raw = _mapping(
-            loaded, performance_raw_value, "performance", _PERFORMANCE_FIELDS, diagnostics
+    elif purpose == "benchmark":
+        benchmark_raw = _mapping(
+            loaded, benchmark_raw_value, "benchmark", _BENCHMARK_FIELDS, diagnostics
         )
-        if performance_raw is not None:
+        if benchmark_raw is not None:
             rounds = (
                 _positive_integer(
-                    loaded, performance_raw.get("rounds", 5), "performance.rounds", diagnostics
+                    loaded, benchmark_raw.get("rounds", 5), "benchmark.rounds", diagnostics
                 )
                 or 5
             )
             warmups = _positive_integer(
                 loaded,
-                performance_raw.get("warmup_rounds", 1),
-                "performance.warmup_rounds",
+                benchmark_raw.get("warmup_cycles", 1),
+                "benchmark.warmup_cycles",
                 diagnostics,
                 allow_zero=True,
             )
-            performance_cycles = (
+            benchmark_cycles = (
                 _positive_integer(
-                    loaded, performance_raw.get("cycles", 1), "performance.cycles", diagnostics
+                    loaded, benchmark_raw.get("cycles", 1), "benchmark.cycles", diagnostics
                 )
                 or 1
             )
-            cpu_value = performance_raw.get("cpu")
+            cpu_value = benchmark_raw.get("cpu")
             cpu = (
                 None
                 if cpu_value is None
                 else _positive_integer(
-                    loaded, cpu_value, "performance.cpu", diagnostics, allow_zero=True
+                    loaded, cpu_value, "benchmark.cpu", diagnostics, allow_zero=True
                 )
             )
-            performance = PerformanceConfig(
-                rounds, warmups if warmups is not None else 1, performance_cycles, cpu
+            benchmark = BenchmarkConfig(
+                rounds, warmups if warmups is not None else 1, benchmark_cycles, cpu
             )
 
-    component_decomposition = mode == "comparison" and preset == "decomposition-sweep"
-    if component_decomposition and sum(target.enabled for target in resolved_targets) < 2:
+    if purpose == "decomposition" and preset != "decomposition-sweep":
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "CONFIG_INCOMPATIBLE_FIELDS",
+                "Decomposition purpose requires dataset.preset: decomposition-sweep",
+                field="dataset.preset",
+            )
+        )
+    if purpose != "decomposition" and preset == "decomposition-sweep":
+        diagnostics.append(
+            _diagnostic(
+                loaded,
+                "CONFIG_INCOMPATIBLE_FIELDS",
+                "The decomposition-sweep dataset requires run.purpose: decomposition",
+                field="run.purpose",
+            )
+        )
+    if purpose == "decomposition" and sum(target.enabled for target in resolved_targets) < 2:
         diagnostics.append(
             _diagnostic(
                 loaded,
@@ -671,7 +689,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         _validate_environment(
             loaded,
             provider,
-            pairwise or component_decomposition,
+            pairwise or purpose == "decomposition",
             source_path,
             diagnostics,
         )
@@ -694,13 +712,13 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             csv_validation.ignored_headers if csv_validation else (),
         ),
         tuple(resolved_targets),
-        mode,  # type: ignore[arg-type]
+        purpose,  # type: ignore[arg-type]
         output_root,
-        run_cycles if performance is None else performance.cycles,
+        run_cycles if benchmark is None else benchmark.cycles,
         timeout,
         SchedulerConfig(workers, materializers),
         pairwise,
-        performance,
+        benchmark,
         tuple(item for item in diagnostics if item.severity == "warning"),
     )
 
@@ -733,7 +751,7 @@ def template_yaml() -> str:
             *target_lines,
             "",
             "run:",
-            "  mode: comparison",
+            "  purpose: comparison",
             "  output_root: .hsb/runs",
             "  cycles: 1",
             "  workers: auto",

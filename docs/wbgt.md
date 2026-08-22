@@ -1,6 +1,6 @@
 # WBGT analysis
 
-WBGT is the only executable metric in run-contract version 4.0. The architecture records
+WBGT is the only executable metric in run-contract version 5.0. The architecture records
 metric and operation identity explicitly but does not add a premature generic
 metric execution layer.
 
@@ -9,21 +9,20 @@ analysis products:
 
 ```mermaid
 flowchart TD
-    verified["Verified execution outputs"] --> mode{"Run mode"}
+    verified["Verified execution outputs"] --> purpose{"Run purpose"}
 
-    mode -- "comparison" --> comparison["Status-bound WBGT, Tg, and Tnwb rows per target"]
+    purpose -- "comparison" --> comparison["Direct status-bound WBGT, Tg, and Tnwb rows per target"]
     comparison --> pairwiseGate{"analysis.pairwise"}
     pairwiseGate -- "true" --> pairwise["Stream every target pair and component"]
     pairwise --> pairwiseOutput["analysis/pairwise/<br/>report, summaries, status counts, and bounded outliers"]
 
-    comparison --> decompositionGate{"decomposition-sweep"}
-    decompositionGate -- "yes, mandatory" --> components["Validate target-native results.csv and components.csv"]
+    purpose -- "decomposition" --> components["Validate one expanded target-native evidence.csv"]
     components --> contributions["Attribute delta WBGT to delta Tg and delta Tnwb"]
     contributions --> mechanisms["Analyze preprocessing, forcing, kernel, solver, and pathology mechanisms"]
     mechanisms --> decompositionOutput["analysis/decomposition/<br/>hierarchical CSVs, report, and analysis manifest"]
 
-    mode -- "performance" --> observations["Calibrated, warmup, and measured cyclic invocations"]
-    observations --> performanceOutput["results/performance/<br/>observations.csv and bootstrap summary.json"]
+    purpose -- "benchmark" --> observations["Calibrated, warmup, and measured cyclic invocations"]
+    observations --> performanceOutput["results/benchmark/<br/>native and wall observations plus bootstrap summary.json"]
 ```
 
 Pairwise analysis streams CSV or Parquet and preserves non-OK status combinations
@@ -33,4 +32,5 @@ is retryable with `hsb analyze RUN`.
 Comparison adapters emit the strict header
 `cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,tnwb_status,tnwb_c`.
 Each `ok` status requires a finite value and every non-`ok` status requires an empty
-value. Performance adapters instead emit the WBGT-only `wbgt_status,wbgt_c` suffix.
+value. Benchmark adapters use a WBGT-only transport inside the unit and retain a
+bounded report containing native duration, coverage, statuses, and result digest.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from heatstressbench.app.contracts import RunPurpose
 from heatstressbench.app.data.sharded import PreparedDataset
 from heatstressbench.app.run.common import require_audit_workers
 from heatstressbench.app.run.engine.execution import execute
@@ -46,6 +47,7 @@ def start(
     dataset_availability: str | None = None,
     expected_targets: dict[str, object] | None = None,
     dataset_metadata: dict[str, object] | None = None,
+    purpose: RunPurpose = "comparison",
 ) -> dict[str, object]:
     if not isinstance(dataset, PreparedDataset):
         raise RunError("run execution requires a prepared dataset")
@@ -66,6 +68,7 @@ def start(
         dataset_availability=dataset_availability,
         expected_targets=expected_targets,
         dataset_metadata=dataset_metadata,
+        purpose=purpose,
     )
     return execute(output.absolute(), run, prepared, shards)
 

@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 default: 0.4-5
 versions:
   0.4-5:
@@ -8,16 +8,8 @@ versions:
       source_sha256: 91a38df68443d6b76adbc5b994c52926c0a5e61aea820589b1a0bd9149748fcd
     adapter_profile: meteor-wbgt-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]
   0.4-4:
     revision:
       version: 0.4-4
@@ -25,13 +17,5 @@ versions:
       source_sha256: 07edcf7030abf148fd71c54871319a711564ff8266955302891cbd19f649a13f
     adapter_profile: meteor-wbgt-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]

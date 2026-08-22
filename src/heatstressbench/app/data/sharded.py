@@ -40,6 +40,8 @@ class TargetShard:
     path: Path
     row_count: int
     sha256: str
+    projection_profile: str = ""
+    schema_id: str = "hsb-wbgt-target-workload-csv-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +241,7 @@ class SingleShardAdapter:
             project_gridded_realistic_workload,
             project_realistic_workload,
             projected_wind_values,
+            projection_profile,
             validate_canonical_projection_maps,
             validate_gridded_projection_maps,
             validate_projection_maps,
@@ -275,10 +278,16 @@ class SingleShardAdapter:
             if 2 in effective_heights.values()
             else None
         )
+        materialized_profiles: dict[str, tuple[TargetShard, Path]] = {}
         for target in selected_targets:
-            workload = output / f"{target}.csv"
-            row_map = maps / f"{target}.csv"
             height = effective_heights[target]
+            profile = projection_profile(value.variant, target, height)
+            existing = materialized_profiles.get(profile)
+            if existing is not None:
+                target_shards[target], map_paths[target] = existing
+                continue
+            workload = output / f"{profile}.csv"
+            row_map = maps / f"{profile}.csv"
             projected = (
                 projector(source, workload, row_map, target)
                 if height == 10
@@ -292,9 +301,10 @@ class SingleShardAdapter:
                 )
             )
             target_shards[target] = TargetShard(
-                workload, projected.row_count, projected.input_sha256
+                workload, projected.row_count, projected.input_sha256, profile
             )
             map_paths[target] = row_map
+            materialized_profiles[profile] = (target_shards[target], row_map)
         if value.variant in {"generated", "decomposition"}:
             validate_canonical_projection_maps(map_paths)
         elif value.variant == "nasa-power":

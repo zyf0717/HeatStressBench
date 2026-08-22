@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import csv
+import json
 import subprocess
 from hashlib import sha256
 from pathlib import Path
@@ -17,13 +19,11 @@ from heatstressbench.framework.execution import Measurement
 
 
 @pytest.mark.parametrize("variant", ["generated", "decomposition", "nasa-power", "era5"])
-def test_execution_mode_is_explicit_in_every_target_configuration(variant: str) -> None:
-    comparison = resolve_target_configuration("heatstress", variant, execution_mode="comparison")
-    performance = resolve_target_configuration("heatstress", variant, execution_mode="performance")
+def test_target_configuration_is_independent_of_run_purpose(variant: str) -> None:
+    configuration = resolve_target_configuration("heatstress", variant)
 
-    assert comparison.value["execution_mode"] == "comparison"
-    assert performance.value["execution_mode"] == "performance"
-    assert comparison.sha256 != performance.sha256
+    assert "purpose" not in configuration.value
+    assert "execution_mode" not in configuration.value
 
 
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
@@ -299,13 +299,15 @@ def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> 
         Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
     ).read_text()
 
-    comparison = dispatch.split('if grep -q \'"execution_mode":"comparison"\'', 1)[1].split(
-        "else\n  grep -q", 1
-    )[0]
+    comparison = dispatch.split('if [ "$4" = comparison ] || [ "$4" = decomposition ]', 1)[1]
+    comparison = comparison.split("else\n  [ \"$4\" = benchmark ]", 1)[0]
     assert 'run_adapter "$@"' not in comparison
     assert "native_components" not in dispatch
-    assert 'write_comparison_manifest "$target_id" "$2" "$3" "$4"' in comparison
-    assert r"\"component_strategy\":\"single-adapter-execution\"" in dispatch
+    assert 'write_adapter_report "$target_id" "$2" "$5" "$6"' in comparison
+    assert 'component_path="$2/results.csv"' in comparison
+    assert 'component_path="$2/evidence.csv"' in comparison
+    assert ".components.csv.tmp" not in dispatch
+    assert "awk" not in dispatch
 
 
 def test_split_component_targets_do_not_repeat_wbgt_in_comparison() -> None:
@@ -324,12 +326,14 @@ def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition()
     dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
 
     assert "component_evidence=0" in dispatch
-    decomposition_case = dispatch.split("component_evidence=0", 1)[1].split(
+    purpose_case = dispatch.split("component_evidence=0", 1)[1].split(
         'case "${HSB_ADAPTER_RUNTIME}"', 1
     )[0]
-    assert '"schema_id":"hsb-wbgt-decomposition-sweep-v2"' in decomposition_case
-    assert "component_evidence=1" in decomposition_case
+    assert 'if [ "$4" = decomposition ]' in purpose_case
+    assert "component_evidence=1" in purpose_case
+    assert "result_layout=evidence" in purpose_case
     assert dispatch.count('HSB_COMPONENT_EVIDENCE="$component_evidence"') == 4
+    assert dispatch.count('HSB_RESULT_LAYOUT="$result_layout"') == 4
 
     r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
     python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
@@ -387,6 +391,32 @@ def test_low_level_target_run_stages_config_for_non_root_container(
         mount = next(item for item in command if ",dst=/input/run-config.json" in item)
         source = Path(mount.split(",src=", 1)[1].split(",dst=", 1)[0])
         observed.append(source.stat().st_mode & 0o777)
+        output_mount = next(item for item in command if ",dst=/output" in item)
+        output = Path(output_mount.split(",src=", 1)[1].split(",dst=", 1)[0])
+        workload_mount = next(item for item in command if ",dst=/input/workload.csv" in item)
+        workload = Path(workload_mount.split(",src=", 1)[1].split(",dst=", 1)[0])
+        with workload.open(encoding="ascii") as stream:
+            row_id = next(csv.DictReader(stream))["row_id"]
+        results = (
+            b"cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n"
+            + f"1,{row_id},1,ok,30\n".encode("ascii")
+        )
+        (output / "results.csv").write_bytes(results)
+        (output / "adapter-report.json").write_text(
+            json.dumps(
+                {
+                    "compute_duration_ns": 1,
+                    "cycles": 1,
+                    "image_id": "sha256:" + "a" * 64,
+                    "result_rows": 1,
+                    "results_sha256": sha256(results).hexdigest(),
+                    "run_configuration_sha256": sha256(source.read_bytes()).hexdigest(),
+                    "target_id": "meteor",
+                }
+            )
+            + "\n",
+            encoding="ascii",
+        )
         return Measurement(1, 0, False, None)
 
     monkeypatch.setattr(

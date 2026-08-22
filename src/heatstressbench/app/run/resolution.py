@@ -88,7 +88,7 @@ def run_timestamp() -> str:
 
 def reserve_output(config: ResolvedConfig) -> tuple[Path, Path]:
     config.output_root.mkdir(parents=True, exist_ok=True)
-    base = f"{config.metric}-{config.mode}-{run_timestamp()}"
+    base = f"{config.metric}-{config.purpose}-{run_timestamp()}"
     for ordinal in count():
         name = base if ordinal == 0 else f"{base}-{ordinal}"
         candidate = config.output_root / name

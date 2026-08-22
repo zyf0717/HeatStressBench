@@ -134,12 +134,18 @@ def container_command(
     workload: Path,
     output: Path,
     run_config: Path,
+    target: str,
     cycles: int,
     name: str,
     cpu: int | None,
     user: str | None = None,
     environment: dict[str, str] | None = None,
+    purpose: str = "comparison",
 ) -> list[str]:
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target):
+        raise ExecutionError(f"container target identity is invalid: {target}")
+    if purpose not in {"comparison", "decomposition", "benchmark"}:
+        raise ExecutionError(f"container run purpose is invalid: {purpose}")
     command = [
         "docker",
         "run",
@@ -177,6 +183,8 @@ def container_command(
         image,
         "/input/workload.csv",
         "/output",
+        target,
+        purpose,
         str(cycles),
         "/input/run-config.json",
     ]

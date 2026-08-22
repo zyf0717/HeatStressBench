@@ -15,12 +15,12 @@ COMPONENT_HEADER = (
     "cycle_ordinal",
     "row_id",
     "row_ordinal",
+    "wbgt_status",
+    "wbgt_c",
     "tg_status",
     "tg_c",
     "tnwb_status",
     "tnwb_c",
-    "wbgt_status",
-    "wbgt_c",
 )
 EVIDENCE_HEADER = (
     "relative_humidity_percent",
@@ -235,6 +235,9 @@ def main() -> None:
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
     component_evidence = _component_evidence()
+    layout = os.environ.get("HSB_RESULT_LAYOUT")
+    if layout not in {"comparison", "evidence"} or (layout == "evidence") != component_evidence:
+        raise RuntimeError("result layout and evidence setting differ")
     calculate = _thermofeel if arguments.target == "thermofeel" else _pywbgt
     row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input, component_evidence)
     with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
@@ -249,12 +252,12 @@ def main() -> None:
                     cycle,
                     row_id,
                     ordinal,
+                    statuses[2],
+                    _field(wbgt_value, statuses[2]),
                     statuses[0],
                     _field(globe_value, statuses[0]),
                     statuses[1],
                     _field(wet_value, statuses[1]),
-                    statuses[2],
-                    _field(wbgt_value, statuses[2]),
                 )
                 if component_evidence:
                     row += tuple(

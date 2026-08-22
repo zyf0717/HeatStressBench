@@ -9,8 +9,10 @@ import pytest
 from heatstressbench.app import provenance
 from heatstressbench.app.analysis.performance import summarize_performance
 from heatstressbench.app.config import template_yaml
+from heatstressbench.app.data.generator_n import generate_bundle
+from heatstressbench.app.data.sharded import prepare_dataset
 from heatstressbench.app.run import performance as performance_run
-from heatstressbench.app.run.service import execute_config, resume_run
+from heatstressbench.app.run.service import execute_config, resume_run, verify_run
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object
@@ -28,24 +30,28 @@ def _performance_process(calls: list[str]):
         calls.append(name)
         workload = _mount(command, "/input/workload.csv")
         output = _mount(command, "/output")
+        configuration = _mount(command, "/input/run-config.json")
         cycles = int(command[-2])
         with workload.open(encoding="ascii", newline="") as stream:
             source_rows = list(csv.DictReader(stream))
         result = output / "results.csv"
         with result.open("w", encoding="ascii", newline="") as stream:
-            writer = csv.writer(stream)
+            writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(("cycle_ordinal", "row_id", "row_ordinal", "wbgt_status", "wbgt_c"))
             for cycle in range(1, cycles + 1):
                 for ordinal, row in enumerate(source_rows, 1):
                     writer.writerow((cycle, row["row_id"], ordinal, "ok", "30"))
-        (output / "result-manifest.json").write_bytes(
+        (output / "adapter-report.json").write_bytes(
             canonical_json(
                 {
+                    "compute_duration_ns": 10,
                     "cycles": cycles,
-                    "format_version": 2,
+                    "image_id": "sha256:" + "1" * 64,
                     "result_rows": len(source_rows) * cycles,
                     "results_sha256": hashlib.sha256(result.read_bytes()).hexdigest(),
-                    "results_schema_id": "hsb-wbgt-performance-results-csv-v2",
+                    "run_configuration_sha256": hashlib.sha256(
+                        configuration.read_bytes()
+                    ).hexdigest(),
                     "target_id": target,
                 }
             )
@@ -57,7 +63,7 @@ def _performance_process(calls: list[str]):
 
 def test_performance_summary_uses_balanced_cyclic_schedule() -> None:
     observations = [
-        {"target": target, "duration_ns": index + 1}
+        {"target": target, "native_duration_ns": index + 1}
         for index, target in enumerate(("a", "b", "c", "b", "c", "a", "c", "a", "b"))
     ]
     result = summarize_performance(
@@ -79,23 +85,42 @@ def test_performance_summary_rejects_noncyclic_observations() -> None:
         summarize_performance(
             targets=("a", "b"),
             rounds=1,
-            observations=[{"target": "b", "duration_ns": 1}],
+            observations=[{"target": "b", "native_duration_ns": 1}],
             logical_evaluations=1,
         )
+
+
+def test_benchmark_materializes_each_projection_profile_once(tmp_path: Path) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset, row_count=2)
+    prepared = prepare_dataset(dataset)
+
+    records, _ = performance_run._materialize_workloads(
+        prepared.adapter,
+        prepared.value,
+        100,
+        ("heatstress", "heatstress-r"),
+        {"heatstress": 2, "heatstress-r": 2},
+        tmp_path / "workloads",
+    )
+
+    assert records["heatstress"]["profile"] == "canonical-2m"
+    assert records["heatstress"]["path"] == records["heatstress-r"]["path"]
+    assert len(list((tmp_path / "workloads").glob("*.csv"))) == 1
 
 
 def test_performance_run_uses_standard_manifest_state_and_resume(
     tmp_path: Path, monkeypatch
 ) -> None:
-    config = tmp_path / "performance.yaml"
+    config = tmp_path / "benchmark.yaml"
     generated = template_yaml().replace("enabled: true", "enabled: false")
     generated = generated.replace("enabled: false", "enabled: true", 1)
     config.write_text(
-        generated.replace("mode: comparison", "mode: performance")
-        .replace("output_root: .hsb/runs", "output_root: performance-run")
+        generated.replace("purpose: comparison", "purpose: benchmark")
+        .replace("output_root: .hsb/runs", "output_root: benchmark-run")
         .replace("  cycles: 1\n", "")
         .replace("pairwise: true", "pairwise: false")
-        + "\nperformance:\n  rounds: 2\n  warmup_rounds: 1\n  cycles: 1\n  cpu: null\n",
+        + "\nbenchmark:\n  rounds: 2\n  warmup_cycles: 1\n  cycles: 1\n  cpu: null\n",
         encoding="utf-8",
     )
     image = {
@@ -136,18 +161,21 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     root = Path(result["run"])
     manifest = read_object(root / "run-manifest.json")
     state = read_object(root / "state.json")
-    assert manifest["mode"] == "performance"
-    assert manifest["manifest_version"] == "4.0"
+    assert manifest["purpose"] == "benchmark"
+    assert manifest["manifest_version"] == "5.0"
     assert "verification_workers" not in manifest["scheduler"]
     assert "finalizing" in phases
     assert "verifying" not in phases
     assert state["phase"] == "succeeded"
     assert len(state["units"]) == 4
     assert len(calls) == 4
-    assert (root / "results/performance/observations.csv").is_file()
-    assert (root / "results/performance/summary.json").is_file()
+    assert (root / "results/benchmark/observations.csv").is_file()
+    assert (root / "results/benchmark/summary.json").is_file()
     assert (root / "bundle-manifest.json").is_file()
     assert not (root / "performance-progress.json").exists()
+    assert verify_run(root)["status"] == "succeeded"
+    assert "verifying" in phases
+    state = read_object(root / "state.json")
     state_bytes = (root / "state.json").read_bytes()
     bundle_bytes = (root / "bundle-manifest.json").read_bytes()
     resumed = resume_run(root)

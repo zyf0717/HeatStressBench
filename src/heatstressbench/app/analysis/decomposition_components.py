@@ -199,7 +199,11 @@ def load_decomposition_run(run_path: Path) -> tuple[dict[str, Any], list[str], i
     )
     run = loaded.manifest
     dataset = run.get("dataset")
-    if not isinstance(dataset, dict) or dataset.get("preset") != "decomposition-sweep":
+    if (
+        run.get("purpose") != "decomposition"
+        or not isinstance(dataset, dict)
+        or dataset.get("preset") != "decomposition-sweep"
+    ):
         raise RunError("run is not a decomposition sweep")
     execution = run.get("execution", {})
     targets = execution.get("target_order")
@@ -272,7 +276,7 @@ def _result_root(run_path: Path, run: dict[str, Any], target: str) -> Path:
 
 
 def _recorded_frame(run_path: Path, run: dict[str, Any], target: str, pd: Any) -> Any:
-    rows = list(read_results(_result_root(run_path, run, target)))
+    rows = list(read_results(_result_root(run_path, run, target), evidence=True))
     return pd.DataFrame(
         {
             "cycle_ordinal": [row.cycle_ordinal for row in rows],
@@ -296,7 +300,7 @@ def validate_components(
     reference_air = None
     for target in targets:
         result_root = _result_root(run_path, run, target)
-        component = read_component_frame(result_root / "components.csv")
+        component = read_component_frame(result_root / "evidence.csv")
         recorded = _recorded_frame(run_path, run, target, pd)
         identities = ["cycle_ordinal", "row_id", "row_ordinal"]
         if not component[identities].equals(recorded[identities]):

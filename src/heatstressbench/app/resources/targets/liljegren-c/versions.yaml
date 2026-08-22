@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 default: cd672a8
 versions:
   cd672a8:
@@ -11,13 +11,5 @@ versions:
       file_sha256: 1bd6bd3a8365225dc9f872e8674c5f76b6fcd62a6edda08df087010e44617d90
     adapter_profile: liljegren-c-wbgt-native-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, benchmark]

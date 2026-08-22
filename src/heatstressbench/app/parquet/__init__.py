@@ -522,13 +522,12 @@ def convert_adapter_result(
         or adapter_manifest.get("run_configuration_sha256") != configuration_sha256
         or adapter_manifest.get("image_id") not in {None, image_id}
         or adapter_manifest.get("results_sha256") != csv_sha256
-        or adapter_manifest.get("format_version") != 2
+        or adapter_manifest.get("format_version") != 3
         or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
     ):
         raise RunError("adapter result manifest identity differs")
     destination.mkdir(parents=True)
     try:
-        shutil.copyfile(adapter_manifest_path, destination / "adapter-result-manifest.json")
         rows, statuses = _convert_results(
             csv_path,
             destination / "results.parquet",
@@ -558,7 +557,7 @@ def convert_adapter_result(
                 operational_timings_ns,
             )
             diagnostics_record = {
-                "adapter_csv_sha256": diagnostics_sha256,
+                "transport_sha256": diagnostics_sha256,
                 "path": "diagnostics.parquet",
                 "sha256": _timed_sha256(
                     destination / "diagnostics.parquet", operational_timings_ns
@@ -566,21 +565,39 @@ def convert_adapter_result(
             }
         elif "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest:
             raise RunError("adapter diagnostics artifact is unavailable")
+        parquet_sha256 = _timed_sha256(
+            destination / "results.parquet", operational_timings_ns
+        )
+        artifacts: list[dict[str, object]] = [
+            {
+                "path": "results.parquet",
+                "role": "results",
+                "schema_id": COMPARISON_RESULT_SCHEMA_ID,
+                "sha256": parquet_sha256,
+                "size_bytes": (destination / "results.parquet").stat().st_size,
+            }
+        ]
+        if diagnostics_record is not None:
+            artifacts.append(
+                {
+                    "path": "diagnostics.parquet",
+                    "role": "diagnostics",
+                    "sha256": diagnostics_record["sha256"],
+                    "size_bytes": (destination / "diagnostics.parquet").stat().st_size,
+                }
+            )
         manifest: dict[str, object] = {
-            "adapter_manifest_sha256": _timed_sha256(
-                destination / "adapter-result-manifest.json", operational_timings_ns
-            ),
-            "adapter_results_sha256": csv_sha256,
+            "adapter": adapter_manifest.get("adapter", {}),
+            "artifacts": artifacts,
+            "transport_sha256": csv_sha256,
             "compression": {"codec": "zstd", "level": 3},
             "configuration_sha256": configuration_sha256,
             "converter_id": CONVERTER_ID,
             "cycles": cycles,
             "diagnostics": diagnostics_record,
-            "format_version": 3,
+            "format_version": 4,
             "image_id": image_id,
-            "parquet_sha256": _timed_sha256(
-                destination / "results.parquet", operational_timings_ns
-            ),
+            "parquet_sha256": parquet_sha256,
             "pyarrow_version": PYARROW_VERSION,
             "result_rows": rows,
             "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
