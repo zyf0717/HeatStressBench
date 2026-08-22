@@ -18,6 +18,9 @@ diagnostics_enabled = diagnostics_setting == "1"
 component_evidence_setting = get(ENV, "HSB_COMPONENT_EVIDENCE", "1")
 component_evidence_setting in ("0", "1") || fail("component evidence setting is invalid")
 component_evidence = component_evidence_setting == "1"
+result_layout = get(ENV, "HSB_RESULT_LAYOUT", "")
+result_layout in ("comparison", "evidence") || fail("result layout is invalid")
+(result_layout == "evidence") == component_evidence || fail("result layout and evidence setting differ")
 
 expected = [
     "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -114,8 +117,8 @@ try
     open(output_path, "w") do stream
         println(
             stream,
-            "cycle_ordinal,row_id,row_ordinal,tg_status,tg_c,",
-            "tnwb_status,tnwb_c,wbgt_status,wbgt_c",
+            "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,",
+            "tg_status,tg_c,tnwb_status,tnwb_c",
             component_evidence ?
                 ",relative_humidity_percent,air_vapour_pressure_hpa,cosine_solar_zenith," *
                 "effective_solar_radiation_w_m2,effective_direct_fraction," *
@@ -144,9 +147,9 @@ try
                 wbgt_status = status(wbgt)
                 component_values = Any[
                     cycle, row_ids[ordinal], ordinal,
+                    wbgt_status, field(wbgt, wbgt_status),
                     globe_status, field(globe, globe_status),
                     wet_status, field(wet, wet_status),
-                    wbgt_status, field(wbgt, wbgt_status),
                 ]
                 if component_evidence
                     append!(

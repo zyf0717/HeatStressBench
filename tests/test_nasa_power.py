@@ -579,7 +579,7 @@ def test_two_year_run_writes_annual_parquet_and_performance_combines_csv(
         _images(),
         target_order=TARGETS,
         rounds=1,
-        warmup_rounds=0,
+        warmup_cycles=0,
         cycles=1,
         cpu=None,
         timeout=5,

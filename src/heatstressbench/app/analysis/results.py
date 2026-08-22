@@ -12,29 +12,16 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
+from heatstressbench.app.contracts import (
+    COMPARISON_RESULT_HEADER,
+    COMPARISON_RESULT_SCHEMA_ID,
+    DECOMPOSITION_EVIDENCE_HEADER,
+    DECOMPOSITION_EVIDENCE_SCHEMA_ID,
+)
 from heatstressbench.errors import RunError
 
-RESULT_HEADER = (
-    "cycle_ordinal",
-    "row_id",
-    "row_ordinal",
-    "wbgt_status",
-    "wbgt_c",
-    "tg_status",
-    "tg_c",
-    "tnwb_status",
-    "tnwb_c",
-)
-PERFORMANCE_RESULT_HEADER = (
-    "cycle_ordinal",
-    "row_id",
-    "row_ordinal",
-    "wbgt_status",
-    "wbgt_c",
-)
+RESULT_HEADER = COMPARISON_RESULT_HEADER
 COMPONENTS = ("wbgt", "tg", "tnwb")
-COMPARISON_RESULT_SCHEMA_ID = "hsb-wbgt-comparison-results-csv-v2"
-PERFORMANCE_RESULT_SCHEMA_ID = "hsb-wbgt-performance-results-csv-v2"
 STATUSES = frozenset(
     {
         "ok",
@@ -86,10 +73,10 @@ class ComparisonRow:
     symmetric_relative_difference: Decimal | None
 
 
-def read_results(bundle: Path) -> list[ResultRow]:
+def read_results(bundle: Path, *, evidence: bool = False) -> list[ResultRow]:
     """Read and verify one adapter result bundle without normalizing defects."""
 
-    results_path = bundle / "results.csv"
+    results_path = bundle / ("evidence.csv" if evidence else "results.csv")
     manifest_path = bundle / "result-manifest.json"
     try:
         content = results_path.read_bytes()
@@ -104,9 +91,8 @@ def read_results(bundle: Path) -> list[ResultRow]:
         raise RunError("result manifest is malformed") from error
     if manifest.get("results_sha256") != hashlib.sha256(content).hexdigest():
         raise RunError("result digest differs")
-    if (
-        manifest.get("format_version") != 2
-        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
+    if manifest.get("format_version") != 3 or manifest.get("results_schema_id") != (
+        DECOMPOSITION_EVIDENCE_SCHEMA_ID if evidence else COMPARISON_RESULT_SCHEMA_ID
     ):
         raise RunError("result schema identity differs")
     try:
@@ -114,14 +100,16 @@ def read_results(bundle: Path) -> list[ResultRow]:
         header = next(reader)
     except (UnicodeDecodeError, StopIteration, csv.Error) as error:
         raise RunError("result CSV is malformed") from error
-    if tuple(header) != RESULT_HEADER:
+    expected_header = DECOMPOSITION_EVIDENCE_HEADER if evidence else RESULT_HEADER
+    if tuple(header) != expected_header:
         raise RunError("result header differs")
     rows: list[ResultRow] = []
     identities: set[tuple[int, str]] = set()
     try:
         for fields in reader:
-            if len(fields) != len(RESULT_HEADER):
+            if len(fields) != len(expected_header):
                 raise RunError("result row width differs")
+            fields = fields[: len(RESULT_HEADER)]
             cycle = int(fields[0])
             ordinal = int(fields[2])
             if cycle < 1 or ordinal < 1:

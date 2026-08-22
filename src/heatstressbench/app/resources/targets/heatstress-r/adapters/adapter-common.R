@@ -60,8 +60,10 @@ if (!decomposition && any(input$direct_fraction != 0.8)) {
 suppressPackageStartupMessages(library(HeatStressR))
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
-writeLines("cycle_ordinal,row_id,row_ordinal,status,value_c", stream)
+writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
+compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
+  compute_started <- proc.time()[["elapsed"]]
   result <- wbgt.Liljegren(
     tas = input$air_temperature_c,
     dewp = input$dew_point_c,
@@ -84,6 +86,7 @@ for (cycle in seq_len(cycles)) {
     solar_time = "timestamp",
     direct_fraction = input$direct_fraction
   )
+  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
   values <- result$data
   for (ordinal in seq_along(values)) {
     if (is.na(values[[ordinal]])) {
@@ -110,7 +113,7 @@ digest <- strsplit(
 manifest <- sprintf(
   paste0(
     "{\"adapter_revision\":\"heatstress-r-wbgt-legacy-common-v2\",",
-    "\"cycles\":%d,\"format_version\":1,",
+    "\"cycles\":%d,\"compute_duration_ns\":%.0f,\"format_version\":1,",
     "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",
     "\"result_rows\":%d,\"results_sha256\":\"%s\",",
@@ -119,6 +122,7 @@ manifest <- sprintf(
     "\"target_id\":\"heatstress-r\",\"target_version\":\"%s\"}\n"
   ),
   cycles,
+  compute_duration_ns,
   image_id,
   nrow(input) * cycles,
   digest,
@@ -128,7 +132,7 @@ manifest <- sprintf(
 )
 writeChar(
   manifest,
-  file.path(output_dir, "result-manifest.json"),
+  file.path(output_dir, "adapter-report.json"),
   eos = NULL,
   useBytes = TRUE
 )

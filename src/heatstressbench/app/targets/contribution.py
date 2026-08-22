@@ -62,23 +62,28 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
             else {
                 "revision": {"version": requested},
                 "adapter_profile": resolved.adapter_profile,
-                "tested": [],
+                "tested": {"datasets": [], "purposes": []},
             }
         )
         tested = entry.get("tested")
-        if not isinstance(tested, list):
+        if (
+            not isinstance(tested, dict)
+            or not isinstance(tested.get("datasets"), list)
+            or not isinstance(tested.get("purposes"), list)
+        ):
             raise RunError(f"target catalogue tested coverage differs: {target}")
-        claim = {
-            "dataset": dataset.get("preset") or dataset.get("provider"),
-            "mode": manifest.get("mode"),
-        }
-        if not isinstance(claim["dataset"], str) or claim["mode"] not in {
+        tested_dataset = dataset.get("preset") or dataset.get("provider")
+        purpose = manifest.get("purpose")
+        if not isinstance(tested_dataset, str) or purpose not in {
             "comparison",
+            "decomposition",
             "performance",
         }:
             raise RunError(f"run contribution tested claim differs: {target}")
-        if claim not in tested:
-            tested.append(claim)
+        if tested_dataset not in tested["datasets"]:
+            tested["datasets"].append(tested_dataset)
+        if purpose not in tested["purposes"]:
+            tested["purposes"].append(purpose)
         if isinstance(artifact, dict) and isinstance(artifact.get("sha256"), str):
             acquisition = {"source_sha256": artifact["sha256"]}
             if isinstance(artifact.get("url"), str):
@@ -97,7 +102,7 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
             },
             "heatstressbench": manifest.get("heatstressbench"),
             "image": record.get("image"),
-            "mode": manifest.get("mode"),
+            "purpose": purpose,
             "run_manifest_sha256": sha256_file(root / "run-manifest.json"),
             "source_artifact": artifact,
             "target": target,
@@ -108,7 +113,7 @@ def write_candidates(root: Path) -> list[dict[str, str]]:
         body = (
             f"HeatStressBench verified `{target}` `{requested}`.\n\n"
             f"- Dataset: `{dataset.get('preset') or dataset.get('provider')}`\n"
-            f"- Mode: `{manifest.get('mode')}`\n"
+            f"- Purpose: `{purpose}`\n"
             f"- Rows: `{dataset.get('accepted_rows')}`\n"
             f"- Run manifest SHA-256: `{evidence['run_manifest_sha256']}`\n"
             f"- Replacement catalogue SHA-256: `{sha256_bytes(replacement_content)}`\n"

@@ -32,9 +32,11 @@ if grep -F '"schema_id":"hsb-wbgt-decomposition-sweep-v2"' "$config_path" >/dev/
 fi
 
 results_path="$output_dir/results.csv"
-result_rows=$(/opt/liljegren-c-adapter "$input_path" "$results_path" "$cycles" "$mode")
+measurement=$(/opt/liljegren-c-adapter "$input_path" "$results_path" "$cycles" "$mode")
+result_rows=${measurement%%,*}
+compute_duration_ns=${measurement#*,}
 results_sha256=$(sha256sum "$results_path" | cut -d ' ' -f 1)
 
 printf '%s\n' \
-    "{\"adapter_revision\":\"liljegren-c-wbgt-native-v2\",\"cycles\":$cycles,\"format_version\":1,\"image_id\":\"$HSB_IMAGE_ID\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$results_sha256\",\"run_configuration_sha256\":\"$config_sha256\",\"runtime\":\"native C; GNU89 target ABI\",\"source_blob\":\"7bc6e6ddd76a538d6454b27e9b252667846e6c9b\",\"target_commit\":\"$TARGET_COMMIT\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" \
-    > "$output_dir/result-manifest.json"
+    "{\"adapter_revision\":\"liljegren-c-wbgt-native-v2\",\"compute_duration_ns\":$compute_duration_ns,\"cycles\":$cycles,\"format_version\":1,\"image_id\":\"$HSB_IMAGE_ID\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"result_rows\":$result_rows,\"results_sha256\":\"$results_sha256\",\"run_configuration_sha256\":\"$config_sha256\",\"runtime\":\"native C; GNU89 target ABI\",\"source_blob\":\"7bc6e6ddd76a538d6454b27e9b252667846e6c9b\",\"target_commit\":\"$TARGET_COMMIT\",\"target_id\":\"liljegren-c\",\"target_version\":\"1.1\"}" \
+    > "$output_dir/adapter-report.json"

@@ -5,11 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
 
+from heatstressbench.app.contracts import RunPurpose
 from heatstressbench.app.diagnostics import Diagnostic
-
-RunMode = Literal["comparison", "performance"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +46,7 @@ class SchedulerConfig:
 @dataclass(frozen=True, slots=True)
 class PerformanceConfig:
     rounds: int
-    warmup_rounds: int
+    warmup_cycles: int
     cycles: int
     cpu: int | None
 
@@ -60,7 +58,7 @@ class ResolvedConfig:
     operation: str
     dataset: DatasetConfig
     targets: tuple[TargetConfig, ...]
-    mode: RunMode
+    purpose: RunPurpose
     output_root: Path
     cycles: int
     timeout: int | None

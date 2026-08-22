@@ -39,7 +39,7 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
     assert resolved.metric == "wbgt"
     assert resolved.dataset.preset == "generator-n"
-    assert resolved.mode == "comparison"
+    assert resolved.purpose == "comparison"
     assert resolved.pairwise is True
     assert [target.id for target in resolved.enabled_targets] == [
         "heatstress",
@@ -69,8 +69,8 @@ def test_contract_minor_compatibility_is_backward_only(monkeypatch) -> None:
     assert not manifests.compatible_run_contract(3.0)
 
 
-def test_v3_config_is_rejected_after_result_contract_break(tmp_path: Path) -> None:
-    legacy = template_yaml().replace('schema_version: "4.0"', 'schema_version: "3.2"')
+def test_v4_config_is_rejected_after_purpose_contract_break(tmp_path: Path) -> None:
+    legacy = template_yaml().replace('schema_version: "5.0"', 'schema_version: "4.0"')
     diagnostics = _diagnostics(_write_config(tmp_path / "legacy.yaml", legacy))
     assert any(item.code == "CONFIG_SCHEMA" for item in diagnostics)
 
@@ -83,7 +83,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "4.0"
+    assert result["schema_version"] == "5.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -157,10 +157,10 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
     assert caught.value.diagnostics[0].line == 2
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", 3, True])
+@pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "4.0"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "5.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(
@@ -211,29 +211,38 @@ def test_validate_json_warns_and_accepts_unlisted_package_version(
     assert meteor["version_support"] == "untested-version"
 
 
-def test_mode_incompatible_fields_are_rejected(tmp_path: Path) -> None:
-    content = template_yaml().replace("mode: comparison", "mode: performance")
+def test_purpose_incompatible_fields_are_rejected(tmp_path: Path) -> None:
+    content = template_yaml().replace("purpose: comparison", "purpose: performance")
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     incompatible = [item for item in diagnostics if item.code == "CONFIG_INCOMPATIBLE_FIELDS"]
     assert {item.field for item in incompatible} >= {"run.cycles", "analysis.pairwise"}
     assert any(item.field == "performance" for item in diagnostics)
 
 
-def test_performance_mode_resolves_without_parallel_state_fields(tmp_path: Path) -> None:
+def test_performance_purpose_resolves_without_parallel_state_fields(tmp_path: Path) -> None:
     content = (
         template_yaml()
-        .replace("  mode: comparison", "  mode: performance")
+        .replace("  purpose: comparison", "  purpose: performance")
         .replace("  cycles: 1\n", "", 1)
         .replace("  pairwise: true", "  pairwise: false")
-        + "performance:\n  rounds: 5\n  warmup_rounds: 0\n  cycles: 2\n  cpu: null\n"
+        + "performance:\n  rounds: 5\n  warmup_cycles: 0\n  cycles: 2\n  cpu: null\n"
     )
     resolved = resolve_config(
         load_yaml(_write_config(tmp_path / "performance.yaml", content)), check_environment=False
     )
-    assert resolved.mode == "performance"
+    assert resolved.purpose == "performance"
     assert resolved.cycles == 2
     assert resolved.performance is not None
-    assert resolved.performance.warmup_rounds == 0
+    assert resolved.performance.warmup_cycles == 0
+
+
+def test_generic_benchmark_is_not_a_run_purpose(tmp_path: Path) -> None:
+    content = template_yaml().replace("purpose: comparison", "purpose: benchmark")
+    diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
+
+    purpose = next(item for item in diagnostics if item.field == "run.purpose")
+    assert purpose.code == "CONFIG_SCHEMA"
+    assert "comparison, decomposition, performance" in str(purpose.hint)
 
 
 def test_netcdf_has_explicit_unsupported_diagnostic(tmp_path: Path) -> None:

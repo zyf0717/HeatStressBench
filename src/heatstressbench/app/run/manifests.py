@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from heatstressbench.app.contracts import purpose_contract
 from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
 from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
@@ -31,7 +32,7 @@ _RUN_FIELDS = {
     "manifest_type",
     "manifest_version",
     "metric",
-    "mode",
+    "purpose",
     "reproduction",
     "scheduler",
     "targets",
@@ -47,7 +48,7 @@ class LoadedRun:
     state: dict[str, object]
 
 
-def _valid_scheduler(value: object, mode: object) -> bool:
+def _valid_scheduler(value: object, purpose: object) -> bool:
     if not isinstance(value, dict) or set(value) != {
         "maximum_materializers",
         "maximum_workers",
@@ -58,11 +59,14 @@ def _valid_scheduler(value: object, mode: object) -> bool:
     limits = (value.get("maximum_materializers"), value.get("maximum_workers"))
     if any(not isinstance(item, int) or isinstance(item, bool) or item < 1 for item in limits):
         return False
-    expected = {
-        "comparison": ("shard-affine", "operational-only"),
-        "performance": ("cyclic-target-order", "measured-container-runtime"),
-    }.get(mode)
-    return expected is not None and (value.get("mode"), value.get("timings")) == expected
+    try:
+        contract = purpose_contract(purpose)
+    except ValueError:
+        return False
+    return (value.get("mode"), value.get("timings")) == (
+        contract.scheduler,
+        contract.timing,
+    )
 
 
 def _load_run_manifest(root: Path) -> dict[str, object]:
@@ -81,7 +85,7 @@ def _load_run_manifest(root: Path) -> dict[str, object]:
         or not isinstance(value.get("id"), str)
         or not str(value["id"]).startswith("run-")
         or not isinstance(value.get("created_at_utc"), str)
-        or not _valid_scheduler(value.get("scheduler"), value.get("mode"))
+        or not _valid_scheduler(value.get("scheduler"), value.get("purpose"))
     ):
         raise RunError(f"run manifest is invalid: {path}")
     return value

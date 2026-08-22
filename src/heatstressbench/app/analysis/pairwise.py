@@ -209,7 +209,7 @@ def _parquet(run: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
     )
     if (
         not parquet.schema_arrow.equals(expected)
-        or manifest.get("format_version") != 3
+        or manifest.get("format_version") != 4
         or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
         or manifest.get("target_id") != target
         or manifest.get("result_rows") != parquet.metadata.num_rows
@@ -218,12 +218,12 @@ def _parquet(run: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
     return parquet
 
 
-def _csv_table(run: Path, result_root: Path, target: str, pa: Any) -> Any:
+def _csv_table(run: Path, result_root: Path, target: str, pa: Any, *, evidence: bool) -> Any:
     directory = result_root / target
     if not _safe_path(run, directory):
         raise RunError(f"run analysis result path is unsafe: {target}")
     try:
-        rows = read_results(directory)
+        rows = read_results(directory, evidence=evidence)
     except Exception as error:
         raise RunError(f"run analysis result is unavailable: {target}") from error
     return pa.Table.from_pydict(
@@ -350,7 +350,16 @@ def analyze_run(root: Path) -> RunAnalysis:
                 for target in targets
             }
         else:
-            tables = {target: _csv_table(root, result_root, target, pa) for target in targets}
+            tables = {
+                target: _csv_table(
+                    root,
+                    result_root,
+                    target,
+                    pa,
+                    evidence=run.get("purpose") == "decomposition",
+                )
+                for target in targets
+            }
             iterators = {
                 target: iter(tables[target].to_batches(max_chunksize=_BATCH_SIZE))
                 for target in targets

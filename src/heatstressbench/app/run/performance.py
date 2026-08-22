@@ -13,6 +13,11 @@ from heatstressbench.app.analysis.performance import (
     summarize_performance,
     validate_wbgt_performance_output,
 )
+from heatstressbench.app.contracts import (
+    PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
+    PERFORMANCE_REPORT_SCHEMA_ID,
+    purpose_contract,
+)
 from heatstressbench.app.data.sharded import (
     PreparedDataset,
     ShardedDatasetAdapter,
@@ -23,25 +28,32 @@ from heatstressbench.app.provenance import (
     capture_source_identity,
     require_execution_source,
 )
-from heatstressbench.app.run.common import now, write_manifest
+from heatstressbench.app.run.common import now, valid_image, write_manifest
 from heatstressbench.app.run.engine.planning import (
     DEFAULT_MAXIMUM_ROWS_PER_SHARD,
     MANIFEST_VERSION,
     configured_targets,
     date_range,
     execution_shards,
+    owned_configuration,
 )
 from heatstressbench.app.run.state import initialize, read, set_phase, unit, write_unit
+from heatstressbench.app.run.units import ExecutionUnit
+from heatstressbench.app.run.units import execute_unit as execute_container_unit
 from heatstressbench.app.targets.capabilities import ResolvedTargetConfiguration
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import (
     common_timeout,
-    container_command,
     cyclic_orders,
     remove_tree,
     run_process,
 )
-from heatstressbench.framework.records import atomic_write, canonical_json, sha256_file
+from heatstressbench.framework.records import (
+    atomic_write,
+    canonical_json,
+    read_object,
+    sha256_file,
+)
 
 CALIBRATION_TIMEOUT_SECONDS = 7_200
 
@@ -54,7 +66,8 @@ def _append_csv(source: Path, destination: Path, *, first: bool) -> None:
         if first:
             output_stream.write(header)
         else:
-            expected = destination.open("rb").readline()
+            with destination.open("rb") as destination_stream:
+                expected = destination_stream.readline()
             if header != expected:
                 raise RunError("projected performance workload headers differ")
         shutil.copyfileobj(input_stream, output_stream)
@@ -70,7 +83,8 @@ def _materialize_workloads(
 ) -> tuple[dict[str, dict[str, object]], list[dict[str, object]]]:
     shards = execution_shards(adapter, dataset, maximum_rows)
     output.mkdir(parents=True)
-    records = {target: {"path": output / f"{target}.csv", "rows": 0} for target in target_order}
+    records = {target: {"path": None, "profile": None, "rows": 0} for target in target_order}
+    profiles: dict[str, dict[str, object]] = {}
     shard_records: list[dict[str, object]] = []
     for index, shard in enumerate(shards):
         temporary = output / f"shard-{index + 1:04d}"
@@ -78,19 +92,41 @@ def _materialize_workloads(
             dataset, shard, temporary, target_order, wind_heights
         )
         shard_records.append(adapter.shard_record(shard))
+        appended_profiles: set[str] = set()
         for target in target_order:
             projected = materialized.targets.get(target)
             if projected is None:
                 raise RunError(f"projected performance workload is unavailable: {target}")
-            path = records[target]["path"]
+            profile = records[target]["profile"]
+            if profile is None:
+                records[target]["profile"] = projected.projection_profile
+            elif profile != projected.projection_profile:
+                raise RunError(f"projected performance workload profile differs: {target}")
+            profile_record = profiles.setdefault(
+                projected.projection_profile,
+                {"path": output / f"{projected.projection_profile}.csv", "rows": 0},
+            )
+            path = profile_record["path"]
             assert isinstance(path, Path)
-            _append_csv(projected.path, path, first=index == 0)
-            records[target]["rows"] = int(records[target]["rows"]) + projected.row_count
+            records[target]["path"] = path
+            if projected.projection_profile not in appended_profiles:
+                _append_csv(projected.path, path, first=index == 0)
+                profile_record["rows"] = int(profile_record["rows"]) + projected.row_count
+                appended_profiles.add(projected.projection_profile)
         remove_tree(temporary)
-    for target, record in records.items():
+    digests: dict[str, str] = {}
+    for profile, record in profiles.items():
         path = record["path"]
         assert isinstance(path, Path)
-        record["sha256"] = sha256_file(path)
+        path.chmod(0o444)
+        digests[profile] = sha256_file(path)
+    for target, record in records.items():
+        path = record["path"]
+        profile = record["profile"]
+        if not isinstance(path, Path) or not isinstance(profile, str):
+            raise RunError(f"projected performance workload identity differs: {target}")
+        record["rows"] = profiles[profile]["rows"]
+        record["sha256"] = digests[profile]
         record["target"] = target
     return records, shard_records
 
@@ -113,7 +149,7 @@ def prepare(
     target_order: tuple[str, ...],
     wind_heights: dict[str, int] | None = None,
     rounds: int,
-    warmup_rounds: int,
+    warmup_cycles: int,
     cycles: int,
     cpu: int | None,
     timeout: int | None,
@@ -132,7 +168,7 @@ def prepare(
         raise RunError("performance preparation requires a prepared dataset")
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
-    if rounds < 1 or warmup_rounds < 0 or cycles < 1:
+    if rounds < 1 or warmup_cycles < 0 or cycles < 1:
         raise RunError("performance rounds, warmups, and cycles are invalid")
     if cpu is not None and (isinstance(cpu, bool) or not isinstance(cpu, int) or cpu < 0):
         raise RunError("performance CPU affinity is invalid")
@@ -150,7 +186,6 @@ def prepare(
         adapter.configuration_variant,
         target_order,
         expected_targets,
-        execution_mode="performance",
         wind_heights=resolved_wind_heights,
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
@@ -164,7 +199,11 @@ def prepare(
             staging / "workloads",
         )
         workload_manifest = {
-            target: {"rows": record["rows"], "sha256": record["sha256"]}
+            target: {
+                "projection_profile": record["profile"],
+                "rows": record["rows"],
+                "sha256": record["sha256"],
+            }
             for target, record in workloads.items()
         }
         if expected_workloads is not None and workload_manifest != expected_workloads:
@@ -191,6 +230,7 @@ def prepare(
             dataset_record["source_path"] = "dataset"
             dataset_record["verification"] = dataset.verification
             run_id = f"run-{uuid.uuid4().hex}"
+            purpose = purpose_contract("performance")
             manifest: dict[str, object] = {
                 "analysis": {"pairwise": False},
                 "created_at_utc": now(),
@@ -207,14 +247,14 @@ def prepare(
                             if timeout is not None
                             else {"kind": "calibrated", "minimum_seconds": 300, "multiplier": 5}
                         ),
-                        "warmup_rounds": warmup_rounds,
+                        "warmup_cycles": warmup_cycles,
                     },
                     "shard_order": shard_order,
                     "target_order": list(target_order),
                     "wind_height_m": resolved_wind_heights,
                     "workloads": workload_manifest,
                     "result_format": "csv",
-                    "result_schema_id": "hsb-performance-observations-v1",
+                    "result_schema_id": PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
                 },
                 "heatstressbench": source_identity,
                 "id": run_id,
@@ -222,7 +262,7 @@ def prepare(
                 "manifest_type": "run",
                 "manifest_version": MANIFEST_VERSION,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
-                "mode": "performance",
+                "purpose": "performance",
                 "reproduction": {
                     "dataset": dataset_availability,
                     "format_version": 1,
@@ -232,8 +272,8 @@ def prepare(
                 "scheduler": {
                     "maximum_materializers": maximum_materializers,
                     "maximum_workers": maximum_workers,
-                    "mode": "cyclic-target-order",
-                    "timings": "measured-container-runtime",
+                    "mode": purpose.scheduler,
+                    "timings": purpose.timing,
                 },
                 "targets": target_records,
             }
@@ -316,24 +356,31 @@ def _invoke(
     attempt["log_path"] = log_path.relative_to(root).as_posix()  # type: ignore[index]
     write_unit(root, key, state)
     try:
-        measurement = run_process(
-            container_command(
-                image=str(image["resolved_id"]),
+        configuration = target_record["configuration"]
+        assert isinstance(configuration, dict)
+        executed = execute_container_unit(
+            ExecutionUnit(
+                target=target,
+                purpose="performance",
                 image_id=str(image["resolved_id"]),
                 workload=workload,
                 output=output,
-                run_config=root / "targets" / f"{target}.json",
+                configuration=root / "targets" / f"{target}.json",
+                configuration_sha256=str(configuration["sha256"]),
                 cycles=cycles,
-                name=name,
+                timeout_seconds=timeout,
+                container_name=name,
+                log_path=log_path,
                 cpu=cpu,
-            ),
-            timeout,
-            name,
-            log_path=log_path,
+                environment={"HSB_WORKLOAD_PROFILE": str(workloads[target]["profile"])},
+                runner=run_process,
+            )
         )
+        measurement = executed.measurement
         record: dict[str, object] = {
             "cleanup_returncode": measurement.cleanup_returncode,
             "duration_ns": measurement.duration_ns,
+            "wall_duration_ns": measurement.duration_ns,
             "returncode": measurement.returncode,
             "target": target,
             "timed_out": measurement.timed_out,
@@ -348,6 +395,8 @@ def _invoke(
                 f"{target}: performance {kind} {ordinal} failed: {reason}; "
                 f"log: {log_path}; resume: hsb resume {root}"
             )
+        if executed.artifact is None:
+            raise RunError(f"{target}: performance artifact was not bound")
         record.update(validate_wbgt_performance_output(output, target, row_count * cycles, cycles))
         attempt["completed_at_utc"] = now()  # type: ignore[index]
         state.update({"result": record, "status": "succeeded"})
@@ -390,7 +439,11 @@ def _resolved_workloads(
         workspace,
     )
     identities = {
-        target: {"rows": record["rows"], "sha256": record["sha256"]}
+        target: {
+            "projection_profile": record["profile"],
+            "rows": record["rows"],
+            "sha256": record["sha256"],
+        }
         for target, record in records.items()
     }
     if identities != expected or shard_order != execution.get("shard_order"):
@@ -422,7 +475,16 @@ def _write_results(
     summary.update({"calibration": calibration, "timeout_seconds": timeout})
     output = root / "results" / "performance"
     output.mkdir(parents=True, exist_ok=True)
-    fields = ("kind", "round", "order", "target", "duration_ns", "returncode", "timed_out")
+    fields = (
+        "kind",
+        "round",
+        "order",
+        "target",
+        "native_duration_ns",
+        "wall_duration_ns",
+        "returncode",
+        "timed_out",
+    )
     observations_path = output / "observations.csv"
     with observations_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -439,6 +501,196 @@ def _write_results(
     atomic_write(output / "summary.json", canonical_json(summary))
 
 
+def _verified_unit(
+    root: Path,
+    *,
+    kind: str,
+    ordinal: int,
+    target: str,
+    logical_evaluations: int,
+) -> dict[str, object]:
+    key = f"performance::{kind}::{ordinal:04d}::{target}"
+    state = unit(root, key)
+    if (
+        not isinstance(state, dict)
+        or state.get("kind") != kind
+        or state.get("ordinal") != ordinal
+        or state.get("target_id") != target
+        or state.get("status") != "succeeded"
+        or state.get("failure") is not None
+        or not isinstance(state.get("attempts"), list)
+        or not state["attempts"]
+        or not isinstance(state["attempts"][-1], dict)  # type: ignore[index]
+        or state["attempts"][-1].get("failure") is not None  # type: ignore[index]
+        or not isinstance(state["attempts"][-1].get("completed_at_utc"), str)  # type: ignore[index]
+        or not isinstance(state.get("result"), dict)
+    ):
+        raise RunError(f"performance unit state differs: {key}")
+    result = state["result"]
+    assert isinstance(result, dict)
+    sha_fields = ("manifest_sha256", "result_digest", "results_sha256")
+    if (
+        result.get("target") != target
+        or result.get("returncode") != 0
+        or result.get("cleanup_returncode") not in {None, 0}
+        or result.get("timed_out") is not False
+        or result.get("statuses") != {"ok": logical_evaluations}
+        or result.get("results_schema_id") != PERFORMANCE_REPORT_SCHEMA_ID
+        or any(
+            not isinstance(result.get(field), int)
+            or isinstance(result.get(field), bool)
+            or int(result[field]) <= 0
+            for field in ("duration_ns", "wall_duration_ns", "native_duration_ns")
+        )
+        or result.get("duration_ns") != result.get("wall_duration_ns")
+        or any(
+            not isinstance(result.get(field), str)
+            or len(str(result[field])) != 64
+            or any(character not in "0123456789abcdef" for character in str(result[field]))
+            for field in sha_fields
+        )
+    ):
+        raise RunError(f"performance unit result differs: {key}")
+    return result
+
+
+def verify(
+    root: Path,
+    manifest: dict[str, object],
+    prepared_dataset: PreparedDataset,
+    *,
+    persist: bool,
+) -> dict[str, object]:
+    """Audit performance identities, schedule state, and retained aggregate artifacts."""
+
+    execution = manifest.get("execution")
+    targets = manifest.get("targets")
+    if (
+        manifest.get("purpose") != "performance"
+        or not isinstance(execution, dict)
+        or not isinstance(targets, dict)
+        or not isinstance(prepared_dataset, PreparedDataset)
+    ):
+        raise RunError("run manifest is not a performance run")
+    performance = execution.get("performance")
+    target_order = tuple(execution.get("target_order", ()))
+    if not isinstance(performance, dict) or not target_order or set(target_order) != set(targets):
+        raise RunError("performance audit dimensions differ")
+    previous_phase = read(root).get("phase")
+    if persist:
+        set_phase(root, "verifying", section="verification", status="running")
+    workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-verify-", dir=root.parent))
+    try:
+        workloads = _resolved_workloads(root, manifest, workspace / "workloads", prepared_dataset)
+        cycles = int(execution["cycles"])
+        for target in target_order:
+            record = targets[target]
+            if (
+                not isinstance(record, dict)
+                or not isinstance(record.get("configuration"), dict)
+                or not valid_image(record.get("image"))
+            ):
+                raise RunError(f"performance target identity differs: {target}")
+            configuration = record["configuration"]
+            assert isinstance(configuration, dict)
+            if sha256_file(owned_configuration(root, record)) != configuration.get("sha256"):
+                raise RunError(f"performance target configuration differs: {target}")
+        logical_evaluations = int(workloads[target_order[0]]["rows"]) * cycles
+        calibration = [
+            _verified_unit(
+                root,
+                kind="calibration",
+                ordinal=index,
+                target=target,
+                logical_evaluations=logical_evaluations,
+            )
+            for index, target in enumerate(target_order, 1)
+        ]
+        result_digests = {str(record["target"]): record["result_digest"] for record in calibration}
+        for ordinal, order in (
+            enumerate(cyclic_orders(target_order, int(performance["warmup_cycles"])), 1)
+            if int(performance["warmup_cycles"])
+            else ()
+        ):
+            for target in order:
+                result = _verified_unit(
+                    root,
+                    kind="warmup",
+                    ordinal=ordinal,
+                    target=target,
+                    logical_evaluations=logical_evaluations,
+                )
+                if result["result_digest"] != result_digests[target]:
+                    raise RunError(f"performance result digest drifted: {target}")
+        observations: list[dict[str, object]] = []
+        for ordinal, order in enumerate(cyclic_orders(target_order, int(performance["rounds"])), 1):
+            for target in order:
+                result = _verified_unit(
+                    root,
+                    kind="measured",
+                    ordinal=ordinal,
+                    target=target,
+                    logical_evaluations=logical_evaluations,
+                )
+                if result["result_digest"] != result_digests[target]:
+                    raise RunError(f"performance result digest drifted: {target}")
+                observations.append(result)
+        policy = performance["timeout_policy"]
+        assert isinstance(policy, dict)
+        timeout = (
+            int(policy["seconds"])
+            if policy.get("kind") == "explicit"
+            else common_timeout([int(record["duration_ns"]) for record in calibration])
+        )
+        expected_summary = summarize_performance(
+            targets=target_order,
+            rounds=int(performance["rounds"]),
+            observations=observations,
+            logical_evaluations=logical_evaluations,
+        )
+        expected_summary.update({"calibration": calibration, "timeout_seconds": timeout})
+        result_root = root / "results" / "performance"
+        if (
+            set(result_root.iterdir())
+            != {result_root / "observations.csv", result_root / "summary.json"}
+            or read_object(result_root / "summary.json") != expected_summary
+        ):
+            raise RunError("performance retained summary differs")
+        with (result_root / "observations.csv").open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        expected_rows = [
+            {
+                "kind": "measured",
+                "round": str((order - 1) // len(target_order) + 1),
+                "order": str(order),
+                "target": str(record["target"]),
+                "native_duration_ns": str(record["native_duration_ns"]),
+                "wall_duration_ns": str(record["wall_duration_ns"]),
+                "returncode": "0",
+                "timed_out": "False",
+            }
+            for order, record in enumerate(observations, 1)
+        ]
+        if rows != expected_rows:
+            raise RunError("performance retained observations differ")
+        if persist:
+            set_phase(root, str(previous_phase), section="verification", status="succeeded")
+        return {**manifest, "status": "succeeded"}
+    except Exception as error:
+        if persist:
+            set_phase(
+                root,
+                "failed",
+                section="verification",
+                status="failed",
+                failure=str(error),
+                terminal=True,
+            )
+        raise
+    finally:
+        remove_tree(workspace)
+
+
 def execute(
     root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
 ) -> dict[str, object]:
@@ -447,7 +699,7 @@ def execute(
     if not isinstance(prepared_dataset, PreparedDataset):
         raise RunError("performance execution requires a prepared dataset")
     execution = manifest.get("execution")
-    if manifest.get("mode") != "performance" or not isinstance(execution, dict):
+    if manifest.get("purpose") != "performance" or not isinstance(execution, dict):
         raise RunError("run manifest is not a performance run")
     performance = execution.get("performance")
     if not isinstance(performance, dict):
@@ -472,6 +724,14 @@ def execute(
             )
             for index, target in enumerate(target_order, 1)
         ]
+        expected_digests = {
+            str(record["target"]): record["result_digest"] for record in calibration
+        }
+
+        def require_stable_digest(record: dict[str, object]) -> None:
+            if record.get("result_digest") != expected_digests.get(str(record.get("target"))):
+                raise RunError(f"performance result digest drifted: {record.get('target')}")
+
         policy = performance["timeout_policy"]
         assert isinstance(policy, dict)
         timeout = (
@@ -480,12 +740,12 @@ def execute(
             else common_timeout([int(record["duration_ns"]) for record in calibration])
         )
         for ordinal, order in (
-            enumerate(cyclic_orders(target_order, int(performance["warmup_rounds"])), 1)
-            if int(performance["warmup_rounds"])
+            enumerate(cyclic_orders(target_order, int(performance["warmup_cycles"])), 1)
+            if int(performance["warmup_cycles"])
             else ()
         ):
             for target in order:
-                _invoke(
+                warmup = _invoke(
                     root,
                     manifest,
                     workloads,
@@ -495,21 +755,22 @@ def execute(
                     timeout=timeout,
                     cpu=cpu if isinstance(cpu, int) else None,
                 )
+                require_stable_digest(warmup)
         observations = []
         for ordinal, order in enumerate(cyclic_orders(target_order, int(performance["rounds"])), 1):
             for target in order:
-                observations.append(
-                    _invoke(
-                        root,
-                        manifest,
-                        workloads,
-                        kind="measured",
-                        ordinal=ordinal,
-                        target=target,
-                        timeout=timeout,
-                        cpu=cpu if isinstance(cpu, int) else None,
-                    )
+                observation = _invoke(
+                    root,
+                    manifest,
+                    workloads,
+                    kind="measured",
+                    ordinal=ordinal,
+                    target=target,
+                    timeout=timeout,
+                    cpu=cpu if isinstance(cpu, int) else None,
                 )
+                require_stable_digest(observation)
+                observations.append(observation)
         _write_results(root, manifest, calibration, observations, timeout)
         set_phase(root, "finalizing", section="execution", status="succeeded")
         set_phase(root, "analyzing", section="verification", status="succeeded")

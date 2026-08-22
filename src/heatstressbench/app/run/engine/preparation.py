@@ -7,6 +7,11 @@ import uuid
 from pathlib import Path
 
 from heatstressbench.app import provenance
+from heatstressbench.app.contracts import (
+    DECOMPOSITION_EVIDENCE_SCHEMA_ID,
+    RunPurpose,
+    purpose_contract,
+)
 from heatstressbench.app.data.sharded import PreparedDataset, effective_wind_heights
 from heatstressbench.app.provenance import (
     capture_dirty_patch,
@@ -48,12 +53,18 @@ def prepare(
     dataset_availability: str | None,
     expected_targets: dict[str, object] | None,
     dataset_metadata: dict[str, object] | None,
+    purpose: RunPurpose = "comparison",
 ) -> tuple[dict[str, object], PreparedDataset, tuple[object, ...]]:
     source_identity = capture_source_identity(provenance.resolve_source_identity)
     if output.exists() or output.is_symlink():
         raise RunError(f"run output already exists: {output}")
     if not isinstance(diagnostics, bool):
         raise RunError("run diagnostics setting must be boolean")
+    if purpose not in {"comparison", "decomposition"}:
+        raise RunError("sharded execution purpose differs")
+    decomposition_dataset = prepared.adapter.schema_id == "hsb-wbgt-decomposition-sweep-v2"
+    if decomposition_dataset != (purpose == "decomposition"):
+        raise RunError("run purpose and dataset semantics differ")
     if (
         not target_order
         or len(target_order) != len(set(target_order))
@@ -162,26 +173,21 @@ def prepare(
                 )
             dataset_record["analysis_artifacts"] = records
         created = now()
+        contract = purpose_contract(purpose)
         run: dict[str, object] = {
             "analysis": {"pairwise": pairwise},
             "created_at_utc": created,
             "dataset": dataset_record,
             "execution": {
-                "component_schema_id": (
-                    "hsb-wbgt-decomposition-components-csv-v2"
-                    if adapter.schema_id == "hsb-wbgt-decomposition-sweep-v2"
-                    else None
+                "evidence_schema_id": (
+                    DECOMPOSITION_EVIDENCE_SCHEMA_ID if purpose == "decomposition" else None
                 ),
                 "cycles": cycles,
                 "date_range": selection,
                 "diagnostics": diagnostics,
                 "maximum_rows_per_shard": maximum_rows_per_shard,
                 "result_format": output_format,
-                "result_schema_id": (
-                    "hsb-wbgt-result-csv-v1"
-                    if output_format == "csv"
-                    else "hsb-wbgt-result-parquet-v2"
-                ),
+                "result_schema_id": contract.artifact_schema_id,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(target_order),
                 "wind_height_m": resolved_wind_heights,
@@ -196,7 +202,7 @@ def prepare(
                 "id": "wbgt",
                 "operation_id": "liljegren-outdoor-wbgt-v1",
             },
-            "mode": "comparison",
+            "purpose": purpose,
             "reproduction": {
                 "dataset": dataset_availability,
                 "format_version": 1,
@@ -206,8 +212,8 @@ def prepare(
             "scheduler": {
                 "maximum_materializers": maximum_materializers,
                 "maximum_workers": maximum_workers,
-                "mode": "shard-affine",
-                "timings": "operational-only",
+                "mode": contract.scheduler,
+                "timings": contract.timing,
             },
             "targets": target_records,
         }

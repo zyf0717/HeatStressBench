@@ -69,9 +69,11 @@ config = LiljegrenConfig(
 partition = LiljegrenClearnessFraction()
 
 results_path = joinpath(output_dir, "results.csv")
+compute_duration_ns = Ref{Int}(0)
 open(results_path, "w") do stream
-    write(stream, "cycle_ordinal,row_id,row_ordinal,status,value_c\n")
+    write(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
     for cycle in 1:cycles
+        compute_started_ns = time_ns()
         result = liljegren_wbgt_batch(
             air, dew, wind, times, longitude, latitude;
             ghi_w_m2=ghi,
@@ -82,6 +84,7 @@ open(results_path, "w") do stream
             config=config,
             threaded=false,
         )
+        compute_duration_ns[] += Int(time_ns() - compute_started_ns)
         for ordinal in eachindex(row_ids)
             value = result.wbgt_c[ordinal]
             if ismissing(value)
@@ -97,12 +100,13 @@ open(results_path, "w") do stream
 end
 
 digest = bytes2hex(sha256(read(results_path)))
-manifest_path = joinpath(output_dir, "result-manifest.json")
+manifest_path = joinpath(output_dir, "adapter-report.json")
 open(manifest_path, "w") do stream
     print(stream,
         "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
         "-wbgt-liljegren-clearness-v2\",",
         "\"cycles\":", cycles, ",",
+        "\"compute_duration_ns\":", compute_duration_ns[], ",",
         "\"format_version\":1,",
         "\"image_id\":\"", image_id, "\",",
         "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",

@@ -11,6 +11,7 @@ import math
 import os
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -200,11 +201,14 @@ def main(arguments: list[str]) -> None:
     decomposition = config.get("source", {}).get("schema_id") == "hsb-wbgt-decomposition-sweep-v2"
     row_ids, arrays, timestamps = read_input(input_path, decomposition=decomposition)
     results_path = output_dir / "results.csv"
+    compute_duration_ns = 0
     try:
         with results_path.open("w", encoding="ascii", newline="\n") as stream:
-            stream.write("cycle_ordinal,row_id,row_ordinal,status,value_c\n")
+            stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
             for cycle in range(1, cycles + 1):
+                started_ns = time.perf_counter_ns()
                 values = calculate(arrays, timestamps)
+                compute_duration_ns += time.perf_counter_ns() - started_ns
                 for ordinal, (row_id, value) in enumerate(
                     zip(row_ids, values, strict=True), start=1
                 ):
@@ -221,6 +225,7 @@ def main(arguments: list[str]) -> None:
     manifest = {
         "adapter_revision": "thermofeel-wbgt-liljegren-v2",
         "cycles": cycles,
+        "compute_duration_ns": compute_duration_ns,
         "earthkit_meteo_version": earthkit_meteo_version,
         "format_version": 1,
         "image_id": image_id,
@@ -236,7 +241,7 @@ def main(arguments: list[str]) -> None:
     manifest_content = (
         json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n"
     )
-    (output_dir / "result-manifest.json").write_text(
+    (output_dir / "adapter-report.json").write_text(
         manifest_content, encoding="ascii", newline="\n"
     )
 

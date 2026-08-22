@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 default: f77a263
 versions:
   f77a263:
@@ -7,13 +7,5 @@ versions:
       source_tree: 87522ff9e3af83678ee576b2ac33d9ec9fed983f
     adapter_profile: heatstress-wbgt-legacy-common-v2
     tested:
-      - {dataset: generator-n, mode: comparison}
-      - {dataset: generator-n, mode: performance}
-      - {dataset: decomposition-sweep, mode: comparison}
-      - {dataset: decomposition-sweep, mode: performance}
-      - {dataset: csv, mode: comparison}
-      - {dataset: csv, mode: performance}
-      - {dataset: nasa-power, mode: comparison}
-      - {dataset: nasa-power, mode: performance}
-      - {dataset: era5-global, mode: comparison}
-      - {dataset: era5-global, mode: performance}
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, performance]

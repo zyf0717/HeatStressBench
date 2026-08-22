@@ -18,13 +18,17 @@ RUN/
 
 Artifact authority and derivation are separate:
 
+All runs are benchmarks. `purpose: comparison`, `purpose: decomposition`, and
+`purpose: performance` distinguish the evidence and scheduling contract rather
+than separating “benchmark” runs from other runs.
+
 ```mermaid
 flowchart TD
     input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>immutable resolved authority"]
     resolved["Dataset identity, target snapshots, images, schedule, and policy"] --> manifest
     manifest --> engine["Manifest-authoritative execution"]
     engine <--> state["state.json<br/>atomic mutable checkpoints"]
-    engine --> results["results/<br/>committed target artifacts or performance observations"]
+    engine --> results["results/<br/>purpose-specific target artifacts or performance observations"]
     results --> verification["Inline verification evidence and aggregate coverage digest"]
     verification --> state
     results --> analysis["analysis/<br/>derived reports"]
@@ -42,21 +46,21 @@ execution. Comparison workload identities are checkpointed as shards are
 materialized; performance workload identities are resolved into the manifest
 before timing begins. The manifest contains no status. Resume reads it and retries
 incomplete units from `state.json`; it never reparses `input.yaml`.
-Contract version `4.0` records execution scheduling policy (`maximum_workers` and
-`maximum_materializers`) and each target's effective wind height; audit
-concurrency is deliberately invocation-scoped.
+Contract version `5.0` makes purpose, projection profile, adapter invocation, and
+retained artifact schema separate identities. Audit concurrency remains
+invocation-scoped.
 
 Resume trusts content-bound unit evidence, materializes only shards containing
 incomplete units, and leaves terminal runs read-only. `hsb verify RUN` forces
 full workload and result validation.
 
-For `decomposition-sweep` comparisons, each target directory contains `results.csv`,
-`components.csv`, and one manifest binding both. The result rows use canonical
-`wbgt_*`, `tg_*`, and `tnwb_*` status/value pairs. The controller always writes
-hierarchical analysis under `analysis/decomposition`; `analysis.pairwise` controls
-the three-component report under `analysis/pairwise`. Performance mode remains
-WBGT-only. Terminal resume hashes the two small decomposition CSVs and reruns only
-the affected target when either is missing or changed.
+Comparison target directories contain one direct `results.csv` (or its Parquet
+conversion) plus a controller-owned manifest. Decomposition target directories
+contain one expanded `evidence.csv` plus that manifest; they do not duplicate the
+comparison rows. The common prefix is the canonical `wbgt_*`, `tg_*`, and `tnwb_*`
+schema. The controller always writes hierarchical decomposition analysis and can
+also run pairwise analysis. Performance units bind bounded reports into state and
+aggregate native-compute observations under `results/performance`.
 
 Incomplete resume, manifest rerun, and new analysis require the recorded
 HeatStressBench version, Git revision, source state, and dirty-patch digest to
@@ -100,9 +104,9 @@ hsb verify RUN --workers 8
 Audit is parallel by shard. Without `--workers`, concurrency is the smaller of
 the available CPU count and shard count; it is never manifest identity.
 
-Input YAML and run manifests share contract version `4.0`. Readers accept the
+Input YAML and run manifests share contract version `5.0`. Readers accept the
 same major through their own current minor; incompatible majors and newer unknown minors
-fail closed. Version 3.x runs, numeric legacy manifests, and schema-v1 YAML have
+fail closed. Version 4.x runs, numeric legacy manifests, and schema-v1 YAML have
 no migration or read-only compatibility path and require their originating revision.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and

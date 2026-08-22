@@ -80,9 +80,12 @@ compute <- function(operation) {
 
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
-writeLines("cycle_ordinal,row_id,row_ordinal,status,value_c", stream)
+writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
+compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
+  compute_started <- proc.time()[["elapsed"]]
   values <- tryCatch(compute(meteor::WBGT), error = function(error) fail(conditionMessage(error)))
+  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
   for (ordinal in seq_along(values)) {
     if (is.na(values[[ordinal]])) {
       status <- "non-convergent"
@@ -107,13 +110,14 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    '{"adapter_revision":"meteor-wbgt-v2","cycles":%d,"format_version":1,',
+    '{"adapter_revision":"meteor-wbgt-v2","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,',
     '"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1",',
     '"result_rows":%d,"results_sha256":"%s",',
     '"run_configuration_sha256":"%s","runtime":"R %s",',
     '"runtime_package_version":"%s","target_id":"meteor",',
     '"target_version":"%s"}\n'
   ),
+  compute_duration_ns,
   cycles,
   image_id,
   nrow(input) * cycles,
@@ -123,4 +127,4 @@ manifest <- sprintf(
   actual_version,
   expected_version
 )
-writeChar(manifest, file.path(output_dir, "result-manifest.json"), eos = NULL, useBytes = TRUE)
+writeChar(manifest, file.path(output_dir, "adapter-report.json"), eos = NULL, useBytes = TRUE)

@@ -13,6 +13,11 @@ from heatstressbench.app.analysis.pairwise import (
     write_pairwise_analysis,
 )
 from heatstressbench.app.cli import main
+from heatstressbench.app.contracts import (
+    COMPARISON_RESULT_SCHEMA_ID,
+    DECOMPOSITION_EVIDENCE_HEADER,
+    DECOMPOSITION_EVIDENCE_SCHEMA_ID,
+)
 from heatstressbench.app.run import lifecycle
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
@@ -52,7 +57,7 @@ def test_decomposition_analysis_is_intrinsic_when_pairwise_is_disabled(
 ) -> None:
     run = {
         "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
-        "mode": "comparison",
+        "purpose": "decomposition",
     }
     monkeypatch.setattr(lifecycle, "analyze_decomposition", lambda root: root)
     monkeypatch.setattr(
@@ -121,9 +126,9 @@ def _write_result(
     (directory / "result-manifest.json").write_bytes(
         canonical_json(
             {
-                "format_version": 3,
+                "format_version": 4,
                 "result_rows": len(expanded),
-                "results_schema_id": "hsb-wbgt-comparison-results-csv-v2",
+                "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
                 "target_id": target,
             }
         )
@@ -179,10 +184,10 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "4.0",
+                "manifest_version": "5.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
-                "mode": "comparison",
+                "purpose": "comparison",
                 "reproduction": {
                     "dataset": "external-content-addressed",
                     "format_version": 1,
@@ -418,21 +423,22 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
         directory = root / "results" / "all" / "0001" / target
         directory.mkdir(parents=True, exist_ok=True)
         content = (
-            "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c,tg_status,tg_c,"
-            "tnwb_status,tnwb_c\n"
+            ",".join(DECOMPOSITION_EVIDENCE_HEADER)
+            + "\n"
             + "".join(
                 f"1,row-{index:03d},{index + 1},ok,{index + OFFSETS[target]},"
-                f"ok,{index + OFFSETS[target]},ok,{index + OFFSETS[target]}\n"
+                f"ok,{index + OFFSETS[target]},ok,{index + OFFSETS[target]},"
+                "50,10,0.5,500,0.8,2,1010,0.8,20\n"
                 for index in range(4)
             )
         )
-        (directory / "results.csv").write_text(content, encoding="ascii", newline="\n")
+        (directory / "evidence.csv").write_text(content, encoding="ascii", newline="\n")
         (directory / "result-manifest.json").write_bytes(
             canonical_json(
                 {
                     "result_rows": 4,
-                    "format_version": 2,
-                    "results_schema_id": "hsb-wbgt-comparison-results-csv-v2",
+                    "format_version": 3,
+                    "results_schema_id": DECOMPOSITION_EVIDENCE_SCHEMA_ID,
                     "results_sha256": hashlib.sha256(content.encode("ascii")).hexdigest(),
                     "target_id": target,
                 }
@@ -498,9 +504,9 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "4.0",
+                "manifest_version": "5.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
-                "mode": "comparison",
+                "purpose": "decomposition",
                 "reproduction": {
                     "dataset": "bundled",
                     "format_version": 1,

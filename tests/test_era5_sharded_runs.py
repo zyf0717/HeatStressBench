@@ -224,7 +224,7 @@ def _fake_process(
         )
         manifest = {
             "cycles": cycles,
-            "format_version": 2,
+            "format_version": 3,
             "image_id": image_id,
             "result_rows": len(row_ids) * cycles,
             "results_sha256": hashlib.sha256(results).hexdigest(),
@@ -621,7 +621,7 @@ def test_parquet_conversion_is_deterministic_and_rejects_bad_values(tmp_path: Pa
     (adapter / "results.csv").write_bytes(results)
     adapter_manifest = {
         "cycles": 1,
-        "format_version": 2,
+        "format_version": 3,
         "image_id": "sha256:" + "a" * 64,
         "result_rows": 1,
         "results_sha256": hashlib.sha256(results).hexdigest(),
@@ -713,7 +713,7 @@ def test_vectorized_parquet_conversion_spans_batches_cycles_and_row_groups(
         canonical_json(
             {
                 "cycles": 2,
-                "format_version": 2,
+                "format_version": 3,
                 "image_id": "sha256:" + "a" * 64,
                 "result_rows": 6,
                 "results_sha256": hashlib.sha256(results).hexdigest(),
@@ -774,7 +774,7 @@ def test_vectorized_parquet_conversion_rejects_invalid_batches(
         canonical_json(
             {
                 "cycles": 1,
-                "format_version": 2,
+                "format_version": 3,
                 "image_id": "sha256:" + "a" * 64,
                 "result_rows": body.count("\n"),
                 "results_sha256": hashlib.sha256(results).hexdigest(),
@@ -820,7 +820,7 @@ def test_diagnostics_are_converted_to_typed_parquet(tmp_path: Path) -> None:
     (adapter / "diagnostics.csv").write_bytes(diagnostics)
     manifest = {
         "cycles": 1,
-        "format_version": 2,
+        "format_version": 3,
         "diagnostics_rows": 1,
         "diagnostics_sha256": hashlib.sha256(diagnostics).hexdigest(),
         "image_id": "sha256:" + "a" * 64,

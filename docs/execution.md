@@ -32,8 +32,8 @@ sequenceDiagram
             S-->>E: Skip completed unit
         else Unit requires execution
             E->>S: Checkpoint running attempt
-            E->>C: Workload + effective configuration + image identity
-            C-->>E: Result artifacts or failure
+            E->>C: Purpose + workload profile + effective configuration + image identity
+            C-->>E: One purpose-specific artifact or failure
             alt Container and result contract succeed
                 E->>R: Validate, convert, and atomically commit
                 R-->>E: Content-bound result record
@@ -47,10 +47,18 @@ sequenceDiagram
     E->>S: Seal aggregate verification coverage
 ```
 
-Performance mode uses the same resolved identities and atomic unit history, but
+Performance purpose uses the same resolved identities and atomic unit history, but
 materializes one combined workload per target, calibrates a common timeout, runs
-warmups, and measures targets in deterministic cyclic order. It retains
-`observations.csv` and `summary.json` rather than comparison result shards.
+warmups, and measures targets in deterministic cyclic order. Native calculation
+time is primary; wall time remains an operational diagnostic. Bounded unit reports
+are validated into state, while `observations.csv` and `summary.json` are retained
+instead of comparison result shards.
+
+All purposes cross the same controller execution unit. The target dispatcher gets
+the purpose and semantic workload profile explicitly; target computation
+configuration is purpose-independent. Adapters emit the final comparison or
+decomposition row schema directly. The controller validates the adapter report,
+hashes the retained artifact, and is the sole writer of `result-manifest.json`.
 
 Atomic replacement means a crash leaves either the prior or next complete
 `state.json`. Resume skips verified units.

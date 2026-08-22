@@ -80,16 +80,19 @@ options = (;
     threaded=false,
 )
 try
+    compute_duration_ns = Ref{Int}(0)
     open(results_path, "w") do stream
-        write(stream, "cycle_ordinal,row_id,row_ordinal,status,value_c\n")
+        write(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
         diagnostics_enabled && write(
             diagnostic_stream,
             "cycle_ordinal,row_id,row_ordinal,input_status,irradiance_closure_mismatch,globe_reason,natural_wet_bulb_reason,globe_value_c,natural_wet_bulb_value_c,wbgt_value_c,supplied_wind_speed_m_s,measurement_height_m,reference_height_m,wind_speed_at_reference_height_m_s,effective_wind_speed_m_s,stability_class,power_law_exponent,stability_class_supplied,height_adjusted,minimum_wind_floor_applied\n",
         )
         for cycle in 1:cycles
+            compute_started_ns = time_ns()
             execution = diagnostics_enabled ?
                 diagnose_liljegren_batch(air, dew, wind, times, longitude, latitude; options...) :
                 liljegren_wbgt_batch(air, dew, wind, times, longitude, latitude; options...)
+            compute_duration_ns[] += Int(time_ns() - compute_started_ns)
             result = diagnostics_enabled ? execution.result : execution
             for ordinal in eachindex(row_ids)
                 value = result.wbgt_c[ordinal]
@@ -137,12 +140,13 @@ diagnostics_manifest = diagnostics_enabled ? string(
     "\"diagnostics_rows\":", length(row_ids) * cycles, ",",
     "\"diagnostics_sha256\":\"", bytes2hex(sha256(read(diagnostics_path))), "\",",
 ) : ""
-open(joinpath(output_dir, "result-manifest.json"), "w") do stream
+open(joinpath(output_dir, "adapter-report.json"), "w") do stream
     print(
         stream,
         "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
         "-era5-global-wind-height-v2\",",
         "\"cycles\":", cycles, ",",
+        "\"compute_duration_ns\":", compute_duration_ns[], ",",
         diagnostics_manifest,
         "\"format_version\":1,",
         "\"image_id\":\"", image_id, "\",",

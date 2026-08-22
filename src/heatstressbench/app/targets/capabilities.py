@@ -306,7 +306,7 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
     return record
 
 
-def _realistic(variant: str, target: str, version: str, execution_mode: str) -> dict[str, object]:
+def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
     source = (
         {"snapshot_id": "hsb-wbgt-nasa-power-hourly-v3"}
         if variant == "nasa-power"
@@ -322,7 +322,6 @@ def _realistic(variant: str, target: str, version: str, execution_mode: str) -> 
             for control in sorted(_REALISTIC_CONTROLS[target])
         },
         "format_version": 2,
-        "execution_mode": execution_mode,
         "mapping_revision": _MAPPING_REVISIONS[variant][target],
         "mode": "native-use",
         "native_controls": _NATIVE_CONTROLS[target],
@@ -371,7 +370,6 @@ def _generated(
     version: str,
     capability: dict[str, Any],
     capability_digest: str,
-    execution_mode: str,
 ) -> dict[str, object]:
     return {
         "capability": {
@@ -381,7 +379,6 @@ def _generated(
         "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v2",
         "controls": capability["controls"],
         "format_version": 1,
-        "execution_mode": execution_mode,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-input-v1"},
         "target_id": target,
@@ -389,7 +386,7 @@ def _generated(
     }
 
 
-def _decomposition(target: str, version: str, execution_mode: str) -> dict[str, object]:
+def _decomposition(target: str, version: str) -> dict[str, object]:
     return {
         "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v2",
         "controls": {
@@ -402,7 +399,6 @@ def _decomposition(target: str, version: str, execution_mode: str) -> dict[str, 
             "timestamp_policy": "utc-hour",
         },
         "format_version": 1,
-        "execution_mode": execution_mode,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "target_id": target,
@@ -415,7 +411,6 @@ def resolve_target_configuration(
     variant: str,
     version: str | None = None,
     *,
-    execution_mode: str = "comparison",
     wind_height_m: int = 10,
 ) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
@@ -433,8 +428,6 @@ def resolve_target_configuration(
         or not isinstance(capability.get("controls"), dict)
     ):
         raise TargetError(f"target capability is invalid: {target}")
-    if execution_mode not in {"comparison", "performance"}:
-        raise TargetError(f"target execution mode is unavailable: {execution_mode}")
     if (
         isinstance(wind_height_m, bool)
         or wind_height_m not in {2, 10}
@@ -442,11 +435,11 @@ def resolve_target_configuration(
     ):
         raise TargetError(f"target wind height is unavailable: {target}/{wind_height_m}")
     if variant == "generated":
-        value = _generated(target, resolved_version, capability, capability_digest, execution_mode)
+        value = _generated(target, resolved_version, capability, capability_digest)
     elif variant == "decomposition":
-        value = _decomposition(target, resolved_version, execution_mode)
+        value = _decomposition(target, resolved_version)
     elif variant in {"nasa-power", "era5"}:
-        value = _realistic(variant, target, resolved_version, execution_mode)
+        value = _realistic(variant, target, resolved_version)
     else:
         raise TargetError(f"target configuration is unavailable: {target}/{variant}")
     if target in CONFIGURABLE_WIND_TARGETS:

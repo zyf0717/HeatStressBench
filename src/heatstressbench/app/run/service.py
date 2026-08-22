@@ -34,7 +34,7 @@ def execute_config(path: Path) -> dict[str, object]:
         target_order = tuple(target.id for target in config.enabled_targets)
         wind_heights = {target.id: target.wind_height_m for target in config.enabled_targets}
         try:
-            if config.mode == "performance":
+            if config.purpose == "performance":
                 performance = config.performance
                 if performance is None:
                     raise RunError("performance configuration is unavailable")
@@ -45,7 +45,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     target_order=target_order,
                     wind_heights=wind_heights,
                     rounds=performance.rounds,
-                    warmup_rounds=performance.warmup_rounds,
+                    warmup_cycles=performance.warmup_cycles,
                     cycles=performance.cycles,
                     cpu=performance.cpu,
                     timeout=config.timeout,
@@ -72,6 +72,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     pairwise=config.pairwise,
                     dataset_availability=dataset.availability,
                     dataset_metadata=dataset.metadata,
+                    purpose=config.purpose,
                 )
         except Exception:
             lifecycle.write_failure_bundle(output)
@@ -144,7 +145,7 @@ def execute_manifest(
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True
     external_source = resolution.external_dataset_source(source_root, manifest, dataset_source)
     prepared_dataset = restore_dataset(source_root, manifest, None, external_source)
-    if manifest.get("mode") == "performance":
+    if manifest.get("purpose") == "performance":
         performance = execution.get("performance")
         workloads = execution.get("workloads")
         if not isinstance(performance, dict) or not isinstance(workloads, dict):
@@ -162,7 +163,7 @@ def execute_manifest(
             target_order=tuple(target_order),
             wind_heights=wind_heights,
             rounds=int(performance["rounds"]),
-            warmup_rounds=int(performance["warmup_rounds"]),
+            warmup_cycles=int(performance["warmup_cycles"]),
             cycles=int(execution["cycles"]),
             cpu=performance.get("cpu") if isinstance(performance.get("cpu"), int) else None,
             timeout=timeout,
@@ -201,6 +202,7 @@ def execute_manifest(
             for key in ("preset", "preset_sha256", "provider")
             if key in dataset_record
         },
+        purpose=str(manifest["purpose"]),
     )
     return lifecycle.finalize(output, pairwise=pairwise)
 
@@ -230,7 +232,7 @@ def resume_run(
         "phase"
     ) == "succeeded"
     if completed and (
-        manifest.get("mode") == "performance"
+        manifest.get("purpose") == "performance"
         or run_artifacts_cached(root, manifest, existing_state)
     ):
         return {
@@ -251,7 +253,7 @@ def resume_run(
     external_source = resolution.external_dataset_source(root.resolve(), manifest, dataset_source)
     resumed: dict[str, object] = {}
     try:
-        if manifest.get("mode") == "performance":
+        if manifest.get("purpose") == "performance":
             performance_run.execute(
                 root,
                 manifest,
@@ -324,11 +326,20 @@ def verify_run(
     else:
         persist = True
     external_source = resolution.external_dataset_source(root, manifest, dataset_source)
-    result = engine.verify(
-        root,
-        external_source=external_source,
-        workers=workers,
-        persist=persist,
+    result = (
+        performance_run.verify(
+            root,
+            manifest,
+            restore_dataset(root, manifest, None, external_source),
+            persist=persist,
+        )
+        if manifest.get("purpose") == "performance"
+        else engine.verify(
+            root,
+            external_source=external_source,
+            workers=workers,
+            persist=persist,
+        )
     )
     return {
         "manifest": result,
@@ -349,8 +360,8 @@ def analyze(root: Path, *, overwrite: bool = False) -> dict[str, object]:
         root=root,
         resolver=provenance.resolve_source_identity,
     )
-    if manifest.get("mode") != "comparison":
-        raise RunError("pairwise analysis requires a comparison run")
+    if manifest.get("purpose") not in {"comparison", "decomposition"}:
+        raise RunError("pairwise analysis requires a comparison or decomposition run")
     extension_path = root / "analysis" / "manifest.json"
     if extension_path.exists() and not overwrite:
         raise RunError(f"analysis manifest already exists: {extension_path}")

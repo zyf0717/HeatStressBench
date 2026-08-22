@@ -23,12 +23,7 @@ from heatstressbench.framework.records import atomic_write, read_object
 
 
 def _is_decomposition(run: dict[str, object]) -> bool:
-    dataset = run.get("dataset")
-    return (
-        run.get("mode") == "comparison"
-        and isinstance(dataset, dict)
-        and dataset.get("schema_id") == "hsb-wbgt-decomposition-sweep-v2"
-    )
+    return run.get("purpose") == "decomposition"
 
 
 def run_analyses(

@@ -173,7 +173,7 @@ def verify_shard(
                     workload=projected.path,
                     cycles=int(execution["cycles"]),
                     components_required=(
-                        execution.get("component_schema_id") == COMPONENT_SCHEMA_ID
+                        execution.get("evidence_schema_id") == COMPONENT_SCHEMA_ID
                     ),
                 )
                 if store.id == "csv" and result.get("image_id") is None:

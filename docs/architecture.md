@@ -22,7 +22,7 @@ artifacts, with invocation-scoped worker policy.
 ## End-to-end run lifecycle
 
 The run manifest separates mutable resolution from manifest-authoritative
-execution; workload identity timing differs by mode:
+execution; workload identity timing differs by purpose:
 
 ```mermaid
 flowchart TD
@@ -37,30 +37,33 @@ flowchart TD
     dataset --> images["Resolve or build target images"]
     images --> configs["Generate target-effective configurations"]
     dataset --> plan["Select dates and plan bounded shards"]
-    resolve --> mode{"Run mode"}
+    resolve --> purpose{"Run purpose"}
 
-    mode -- "comparison" --> comparisonPlan["Record shard plan"]
+    purpose -- "comparison" --> comparisonPlan["Record shard plan"]
+    purpose -- "decomposition" --> decompositionPlan["Record decomposition shard plan"]
     plan --> comparisonPlan
-    mode -- "performance" --> performancePlan["Materialize combined per-target workloads"]
+    plan --> decompositionPlan
+    purpose -- "performance" --> performancePlan["Materialize combined per-profile workloads"]
     plan --> performancePlan
 
     comparisonPlan --> identity["Write input.yaml, target snapshots, run-manifest.json, and initial state.json"]
+    decompositionPlan --> identity
     performancePlan --> identity
     configs --> identity
 
-    identity --> executeMode{"Execute mode"}
-    executeMode -- "comparison" --> materialize["Materialize one shard into target-specific workloads"]
+    identity --> executePurpose{"Execute purpose"}
+    executePurpose -- "comparison/decomposition" --> materialize["Materialize one shard into semantic projection profiles"]
     materialize --> containers["Run target containers"]
-    executeMode -- "performance" --> timing["Calibrate, warm up, then run measured cyclic rounds"]
+    executePurpose -- "performance" --> timing["Calibrate, warm up, then run measured cyclic rounds"]
     timing --> containers
 
-    containers --> validate["Validate output contract and bind content identity"]
-    validate --> durable["Commit results or observations"]
+    containers --> validate["Validate purpose artifact and write controller-owned manifest"]
+    validate --> durable["Commit direct results, evidence, or bounded performance report"]
     validate --> checkpoint["Atomically checkpoint attempt and validation evidence in state.json"]
-    durable --> finalize["Finalize verification; seal comparison coverage"]
+    durable --> finalize["Finalize verification; seal row-artifact coverage"]
     checkpoint --> finalize
 
-    finalize --> analyses["Run or skip mode-appropriate analysis"]
+    finalize --> analyses["Run or skip purpose-appropriate analysis"]
     analyses --> candidates["Write contribution candidates for verified unlisted versions"]
     candidates --> bundle["Write terminal bundle-manifest.json"]
     bundle --> succeeded["Mark state.json succeeded"]
@@ -80,7 +83,15 @@ Each target has one normal image. Host-side projection converts canonical data
 to each adapter workload. Image identity depends on the target recipe, pinned
 upstream, adapter, and build environment—not on the selected dataset.
 
-Comparison and performance modes share dataset resolution, target snapshots,
-image identities, `run-manifest.json`, `state.json`, verification, and bundle
-inventory. Decomposition component evidence is produced in-target during comparison;
-its cross-target analysis remains controller-side and uses the same checkpoints.
+The three benchmark purposes are named for their question: comparison measures
+numerical agreement, decomposition attributes implementation differences, and
+performance measures native calculation time. Comparison, decomposition, and
+performance share dataset resolution, target
+snapshots, image identities, one execution-unit boundary, `run-manifest.json`,
+`state.json`, and bundle inventory. Their differences are declared by a small
+purpose contract: scheduler, timing authority, adapter output, retained schema,
+and intrinsic analysis. Target configuration hashes do not vary by purpose.
+
+Workload projections are keyed by semantic profile, so targets with identical
+input semantics reuse one immutable CSV. The explicit profile selects the image
+adapter; the dispatcher does not infer execution behavior from configuration JSON.

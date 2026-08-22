@@ -38,7 +38,7 @@ def run(args: argparse.Namespace) -> int:
     dataset = manifest.get("dataset")
     rows = dataset.get("accepted_rows") if isinstance(dataset, dict) else None
     analysis_label = (
-        "Performance summary" if manifest.get("mode") == "performance" else "Pairwise analysis"
+        "Performance summary" if manifest.get("purpose") == "performance" else "Pairwise analysis"
     )
     print(
         f"Run succeeded: {root}\n"

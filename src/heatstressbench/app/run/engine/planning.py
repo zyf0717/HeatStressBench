@@ -116,7 +116,6 @@ def configured_targets(
     target_order: tuple[str, ...],
     expected: dict[str, object] | None = None,
     *,
-    execution_mode: str = "comparison",
     wind_heights: dict[str, int] | None = None,
 ) -> tuple[dict[str, dict[str, object]], dict[str, ResolvedTargetConfiguration]]:
     if set(images) != set(target_order) or any(not valid_image(image) for image in images.values()):
@@ -137,7 +136,6 @@ def configured_targets(
             target,
             configuration_variant,
             image_version,
-            execution_mode=execution_mode,
             wind_height_m=(wind_heights or {}).get(target, 10),
         )
         configurations[target] = configuration
@@ -149,6 +147,7 @@ def configured_targets(
                 "sha256": configuration.sha256,
             },
             "image": image_record,
+            "invocation": {"diagnostics_supported": target == "heatstress-jl"},
             "display_name": recipe.get("display_name", target),
             "adapter_build_sha256": sha256_bytes(canonical_json(checked["files"])),
             "redistribution": recipe.get("license"),
@@ -161,7 +160,14 @@ def configured_targets(
         recorded = expected.get(target)
         if not isinstance(recorded, dict):
             raise RunError(f"resolved rerun target is unavailable: {target}")
-        for field in ("adapter_build_sha256", "image", "recipe_sha256", "upstream", "version"):
+        for field in (
+            "adapter_build_sha256",
+            "image",
+            "invocation",
+            "recipe_sha256",
+            "upstream",
+            "version",
+        ):
             if records[target][field] != recorded.get(field):
                 raise RunError(f"resolved rerun target identity differs: {target}/{field}")
         recorded_configuration = recorded.get("configuration")
@@ -195,6 +201,8 @@ def projection_record(materialized: MaterializedShard, projected: TargetShard) -
         "rejected_rows": materialized.rejected_rows,
         "rejection_counts": materialized.rejection_counts,
         "row_ids_sha256": materialized.row_ids_sha256,
+        "projection_profile": projected.projection_profile,
+        "workload_schema_id": projected.schema_id,
         "workload_sha256": projected.sha256,
     }
 

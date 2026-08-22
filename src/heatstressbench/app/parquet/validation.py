@@ -105,7 +105,6 @@ def verify_parquet_result(
     if canonical_json(manifest) != (root / "result-manifest.json").read_bytes():
         raise RunError("run Parquet manifest is not canonical JSON")
     expected_files = {
-        root / "adapter-result-manifest.json",
         root / "result-manifest.json",
         root / "results.parquet",
     }
@@ -117,8 +116,7 @@ def verify_parquet_result(
         raise RunError("run Parquet result inventory differs")
     if (
         not {
-            "adapter_manifest_sha256",
-            "adapter_results_sha256",
+            "transport_sha256",
             "compression",
             "configuration_sha256",
             "converter_id",
@@ -140,41 +138,23 @@ def verify_parquet_result(
         or not isinstance(manifest.get("cycles"), int)
         or isinstance(manifest.get("cycles"), bool)
         or int(manifest["cycles"]) < 1
-        or SHA256.fullmatch(str(manifest.get("adapter_manifest_sha256"))) is None
-        or SHA256.fullmatch(str(manifest.get("adapter_results_sha256"))) is None
+        or SHA256.fullmatch(str(manifest.get("transport_sha256"))) is None
         or SHA256.fullmatch(str(manifest.get("configuration_sha256"))) is None
         or SHA256.fullmatch(str(manifest.get("parquet_sha256"))) is None
         or SHA256.fullmatch(str(manifest.get("workload_sha256"))) is None
         or IMAGE_ID.fullmatch(str(manifest.get("image_id"))) is None
         or not isinstance(manifest.get("target_id"), str)
         or not manifest.get("target_id")
-        or manifest.get("format_version") != 3
+        or manifest.get("format_version") != 4
         or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
         or manifest.get("converter_id") != CONVERTER_ID
         or not isinstance(manifest.get("pyarrow_version"), str)
         or not isinstance(manifest.get("row_group_size"), int)
         or not isinstance(manifest.get("compression"), dict)
         or not isinstance(manifest.get("schema"), list)
-        or manifest.get("adapter_manifest_sha256")
-        != sha256_file(root / "adapter-result-manifest.json")
         or manifest.get("parquet_sha256") != sha256_file(root / "results.parquet")
     ):
         raise RunError("run Parquet result identity differs")
-    try:
-        adapter_manifest = read_object(root / "adapter-result-manifest.json")
-    except RecordError as error:
-        raise RunError("run adapter result manifest is malformed") from error
-    if (
-        adapter_manifest.get("target_id") != manifest.get("target_id")
-        or adapter_manifest.get("cycles") != manifest.get("cycles")
-        or adapter_manifest.get("image_id") not in {None, manifest.get("image_id")}
-        or adapter_manifest.get("run_configuration_sha256") != manifest.get("configuration_sha256")
-        or adapter_manifest.get("result_rows") != manifest.get("result_rows")
-        or adapter_manifest.get("results_sha256") != manifest.get("adapter_results_sha256")
-        or adapter_manifest.get("format_version") != 2
-        or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
-    ):
-        raise RunError("run adapter result manifest identity differs")
     rows, statuses = _verify_parquet_rows(
         root / "results.parquet", workload=workload, cycles=cycles
     )
@@ -182,19 +162,13 @@ def verify_parquet_result(
         raise RunError("run Parquet result coverage differs")
     if diagnostics is not None and (
         not isinstance(diagnostics, dict)
-        or not {"adapter_csv_sha256", "path", "sha256"} <= set(diagnostics)
-        or SHA256.fullmatch(str(diagnostics.get("adapter_csv_sha256"))) is None
+        or not {"transport_sha256", "path", "sha256"} <= set(diagnostics)
+        or SHA256.fullmatch(str(diagnostics.get("transport_sha256"))) is None
         or SHA256.fullmatch(str(diagnostics.get("sha256"))) is None
         or diagnostics.get("path") != "diagnostics.parquet"
         or diagnostics.get("sha256") != sha256_file(root / "diagnostics.parquet")
-        or diagnostics.get("adapter_csv_sha256") != adapter_manifest.get("diagnostics_sha256")
-        or adapter_manifest.get("diagnostics_rows") != rows
     ):
         raise RunError("run Parquet diagnostics identity differs")
-    if diagnostics is None and (
-        "diagnostics_sha256" in adapter_manifest or "diagnostics_rows" in adapter_manifest
-    ):
-        raise RunError("run Parquet diagnostics are unavailable")
     if diagnostics is not None:
         _, pq = _arrow()
         try:

@@ -164,7 +164,7 @@ def test_result_reader_rejects_nan_and_manifest_drift(tmp_path: Path) -> None:
     (tmp_path / "results.csv").write_bytes(content)
     manifest = {
         "result_rows": 1,
-        "format_version": 2,
+        "format_version": 3,
         "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
         "results_sha256": hashlib.sha256(content).hexdigest(),
     }
