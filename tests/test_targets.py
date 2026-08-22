@@ -299,9 +299,9 @@ def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> 
         Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
     ).read_text()
 
-    comparison = dispatch.split(
-        "if grep -q '\"execution_mode\":\"comparison\"'", 1
-    )[1].split("else\n  grep -q", 1)[0]
+    comparison = dispatch.split('if grep -q \'"execution_mode":"comparison"\'', 1)[1].split(
+        "else\n  grep -q", 1
+    )[0]
     assert 'run_adapter "$@"' not in comparison
     assert "native_components" not in dispatch
     assert 'write_comparison_manifest "$target_id" "$2" "$3" "$4"' in comparison
@@ -314,9 +314,7 @@ def test_split_component_targets_do_not_repeat_wbgt_in_comparison() -> None:
     python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
 
     meteor = r_adapter.split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1]
-    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split(
-        "def _pywbgt", 1
-    )[0]
+    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split("def _pywbgt", 1)[0]
     assert meteor.count("compute(meteor::WBGT)") == 1
     assert thermofeel.count("adapter.calculate(arrays, timestamps)") == 1
 
