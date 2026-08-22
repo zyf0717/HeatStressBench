@@ -68,6 +68,9 @@ if [ "$4" = comparison ] || [ "$4" = decomposition ]; then
     *) echo "adapter-error: image runtime is invalid" >&2; exit 2 ;;
   esac
   write_adapter_report "$target_id" "$2" "$5" "$6"
+  for artifact in "$2"/*; do
+    [ ! -f "$artifact" ] || chmod 0444 "$artifact"
+  done
 else
   [ "$4" = performance ] || {
     echo "adapter-error: run purpose is unavailable" >&2
