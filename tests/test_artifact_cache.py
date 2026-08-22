@@ -58,6 +58,7 @@ def test_fast_cache_check_uses_identity_and_size_without_rehashing(
         "bad-digest",
         "missing-size",
         "missing-manifest",
+        "missing-inventory",
     ],
 )
 def test_fast_cache_check_rejects_invalid_current_artifact_inventory(
@@ -79,8 +80,10 @@ def test_fast_cache_check_rejects_invalid_current_artifact_inventory(
         artifacts[-1]["sha256"] = "not-a-sha256"
     elif case == "missing-size":
         artifacts[-1].pop("size_bytes")
-    else:
+    elif case == "missing-manifest":
         artifacts.pop(0)
+    else:
+        changed["result"].pop("artifacts")  # type: ignore[union-attr]
 
     assert not evidence.cached_artifacts_present(tmp_path, changed)
 

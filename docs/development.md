@@ -33,3 +33,6 @@ Run-output integrity must not depend on POSIX ownership or read-only mode bits.
 Every current result artifact records a safe relative path, role, SHA-256, and byte
 size. Resume remains a bounded metadata check; tests for integrity-sensitive changes
 must use the full `hsb verify` path.
+Current adapters must emit `adapter-report.json` with `target_id` and the exact image
+identity. Do not add manifest-name fallbacks, aggregate target-configuration fallbacks,
+or runtime defaults for fields resolved into the run manifest.

@@ -25,7 +25,6 @@ from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.engine.attempts import adopt_orphan, attempt_state
 from heatstressbench.app.run.engine.planning import (
-    TARGETS,
     owned_configuration,
     projection_record,
     result_path,
@@ -98,7 +97,10 @@ def execute_unit(
     key = state_key(adapter, shard, target)
     destination = result_path(root, adapter, shard, target)
     previous = unit(root, key)
-    store = result_store(execution.get("result_format", "parquet"))
+    result_format = execution.get("result_format")
+    if not isinstance(result_format, str):
+        raise RunError("run result format differs")
+    store = result_store(result_format)
     components_required = execution.get("evidence_schema_id") == COMPONENT_SCHEMA_ID
     if components_required and store.id != "csv":
         raise RunError("component decomposition requires CSV results")
@@ -242,7 +244,7 @@ def materialize_shard(
     dataset: object,
     shard: object,
     targets: tuple[str, ...],
-    wind_heights: dict[str, int] | None = None,
+    wind_heights: dict[str, int],
 ) -> PreparedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
@@ -278,7 +280,7 @@ def execute_prepared_shard(
     execution = run.get("execution")
     target_order = execution.get("target_order") if isinstance(execution, dict) else None
     if not isinstance(target_order, list):
-        target_order = list(TARGETS)
+        raise RunError("run target order differs")
     try:
         for target in target_order:
             if not execute_unit(
@@ -313,12 +315,12 @@ def execute(
     if not isinstance(target_order, list) or not (root / "state.json").is_file():
         raise RunError("run execution state is incomplete")
     selected_targets = tuple(target_order)
+    configured_wind_heights = execution_definition.get("wind_height_m")
+    if not isinstance(configured_wind_heights, dict):
+        raise RunError("run wind-height identity differs")
     wind_heights = effective_wind_heights(
         selected_targets,
-        execution_definition.get("wind_height_m")
-        if isinstance(execution_definition, dict)
-        and isinstance(execution_definition.get("wind_height_m"), dict)
-        else None,
+        configured_wind_heights,
     )
     all_shards = shards
     shards = tuple(

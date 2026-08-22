@@ -423,12 +423,14 @@ def _resolved_workloads(
     assert isinstance(execution, dict)
     dataset = prepared_dataset.value
     expected = execution["workloads"]
-    target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
+    target_order_value = execution.get("target_order")
+    wind_height_value = execution.get("wind_height_m")
+    if not isinstance(target_order_value, list) or not isinstance(wind_height_value, dict):
+        raise RunError("performance execution identity differs")
+    target_order = tuple(target_order_value)
     wind_heights = effective_wind_heights(
         target_order,
-        execution.get("wind_height_m")
-        if isinstance(execution.get("wind_height_m"), dict)
-        else None,
+        wind_height_value,
     )
     records, shard_order = _materialize_workloads(
         adapter,
@@ -573,7 +575,8 @@ def verify(
     ):
         raise RunError("run manifest is not a performance run")
     performance = execution.get("performance")
-    target_order = tuple(execution.get("target_order", ()))
+    target_order_value = execution.get("target_order")
+    target_order = tuple(target_order_value) if isinstance(target_order_value, list) else ()
     if not isinstance(performance, dict) or not target_order or set(target_order) != set(targets):
         raise RunError("performance audit dimensions differ")
     previous_phase = read(root).get("phase")
@@ -704,7 +707,10 @@ def execute(
     performance = execution.get("performance")
     if not isinstance(performance, dict):
         raise RunError("performance execution definition differs")
-    target_order = tuple(execution["target_order"])  # type: ignore[arg-type]
+    target_order_value = execution.get("target_order")
+    if not isinstance(target_order_value, list):
+        raise RunError("performance target order differs")
+    target_order = tuple(target_order_value)
     cpu = performance.get("cpu")
     set_phase(root, "running", section="execution", status="running")
     (root / "diagnostics").mkdir(exist_ok=True)

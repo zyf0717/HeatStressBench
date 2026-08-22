@@ -18,7 +18,6 @@ from heatstressbench.app.manifests import compatible_run_contract
 from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.engine.planning import (
-    TARGETS,
     owned_configuration,
     projection_record,
     result_path,
@@ -112,14 +111,16 @@ def verify_shard(
     assert isinstance(targets, dict) and isinstance(execution, dict)
     target_order = execution.get("target_order")
     if not isinstance(target_order, list):
-        target_order = list(TARGETS)
+        raise RunError("run target order differs")
+    wind_heights = execution.get("wind_height_m")
+    result_format = execution.get("result_format")
+    if not isinstance(wind_heights, dict) or not isinstance(result_format, str):
+        raise RunError("run result execution identity differs")
     try:
         selected_targets = tuple(target_order)
         wind_heights = effective_wind_heights(
             selected_targets,
-            execution.get("wind_height_m")
-            if isinstance(execution.get("wind_height_m"), dict)
-            else None,
+            wind_heights,
         )
         materialized = adapter.materialize_target_shards(
             dataset, shard, temporary / "workloads", selected_targets, wind_heights
@@ -167,7 +168,7 @@ def verify_shard(
                 image = target_record["image"]
                 configuration = target_record["configuration"]
                 assert isinstance(image, dict) and isinstance(configuration, dict)
-                store = result_store(execution.get("result_format", "parquet"))
+                store = result_store(result_format)
                 result = store.verify(
                     destination,
                     workload=projected.path,
@@ -176,8 +177,6 @@ def verify_shard(
                         execution.get("evidence_schema_id") == COMPONENT_SCHEMA_ID
                     ),
                 )
-                if store.id == "csv" and result.get("image_id") is None:
-                    result["image_id"] = image["resolved_id"]
                 if (
                     result != state.get("result")
                     or result.get("target_id") != target

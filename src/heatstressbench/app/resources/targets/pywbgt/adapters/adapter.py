@@ -180,11 +180,10 @@ def main(arguments: list[str]) -> None:
         config = json.loads(config_content)
     except (UnicodeDecodeError, json.JSONDecodeError):
         fail("run configuration is malformed")
-    targets = config.get("targets", {})
     if (
         config.get("format_version") not in {1, 2}
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
-        or (config.get("target_id") != "pywbgt" and "pywbgt" not in targets)
+        or config.get("target_id") != "pywbgt"
     ):
         fail("run configuration does not support pywbgt")
     config_digest = hashlib.sha256(config_content).hexdigest()
@@ -215,7 +214,7 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "pywbgt-3.0.7-liljegren-v2",
+        "adapter_revision": "pywbgt-3.0.7-liljegren-v3",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,

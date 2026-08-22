@@ -19,7 +19,12 @@ from heatstressbench.app.data.decomposition import generate_decomposition_bundle
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.sharded import adapter_for_manifest, prepare_dataset
 from heatstressbench.app.datasets.canonical import SCHEMA_ID as LOCAL_CSV_SCHEMA_ID
-from heatstressbench.app.results import COMPONENT_HEADER, COMPONENT_SCHEMA_ID, result_store
+from heatstressbench.app.results import (
+    COMPONENT_HEADER,
+    COMPONENT_SCHEMA_ID,
+    bind_adapter_output,
+    result_store,
+)
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import lifecycle as run_lifecycle
 from heatstressbench.app.run import resolution as run_resolution
@@ -115,10 +120,8 @@ def _mount(command: list[str], destination: str) -> Path:
 def _fake_process(
     fail: set[str] | None = None,
     calls: list[str] | None = None,
-    omit_image_id: set[str] | None = None,
 ):
     failures = fail if fail is not None else set()
-    omitted_image_ids = omit_image_id if omit_image_id is not None else set()
 
     def execute(command: list[str], timeout: int, name: str, **kwargs: object) -> Measurement:
         del timeout
@@ -195,8 +198,6 @@ def _fake_process(
             "run_configuration_sha256": sha256_file(configuration),
             "target_id": target,
         }
-        if target in omitted_image_ids:
-            del report["image_id"]
         (output / "adapter-report.json").write_bytes(canonical_json(report))
         return Measurement(1, 0, False, 0)
 
@@ -1148,7 +1149,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
     monkeypatch.setattr(
         run_execution,
         "run_process",
-        _fake_process(calls=calls, omit_image_id={"heatstress"}),
+        _fake_process(calls=calls),
     )
 
     result = runs.start(
@@ -1177,9 +1178,9 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         assert not (directory / "results.csv").exists()
         assert (directory / "evidence.csv").is_file()
         assert manifest["results_schema_id"] == COMPONENT_SCHEMA_ID
-        assert unit["result"]["evidence_path"] == "evidence.csv"
-        assert unit["result"]["evidence_sha256"] == manifest["results_sha256"]
         artifacts = unit["result"]["artifacts"]
+        evidence = next(artifact for artifact in artifacts if artifact["role"] == "evidence")
+        assert evidence["sha256"] == manifest["results_sha256"]
         assert {artifact["path"] for artifact in artifacts} == {
             "evidence.csv",
             "result-manifest.json",
@@ -1460,6 +1461,7 @@ def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> Non
     manifest = {
         "cycles": 1,
         "format_version": 3,
+        "image_id": "sha256:" + "a" * 64,
         "result_rows": 1,
         "results_sha256": hashlib.sha256(results).hexdigest(),
         "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
@@ -1471,3 +1473,24 @@ def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> Non
     assert identity["statuses"] == {
         component: {"non-convergent": 1} for component in ("wbgt", "tg", "tnwb")
     }
+
+
+def test_adapter_output_rejects_controller_manifest_as_adapter_report(tmp_path: Path) -> None:
+    output = tmp_path / "output"
+    output.mkdir()
+    (output / "results.csv").write_text(
+        ",".join(RESULT_HEADER) + "\n1,row-1,1,ok,30,ok,30,ok,30\n",
+        encoding="ascii",
+    )
+    (output / "result-manifest.json").write_bytes(canonical_json({"target_id": "pywbgt"}))
+
+    with pytest.raises(RunError, match="adapter report is unavailable"):
+        bind_adapter_output(
+            output,
+            target="pywbgt",
+            cycles=1,
+            configuration_sha256="b" * 64,
+            image_id="sha256:" + "a" * 64,
+            purpose="comparison",
+            workload=tmp_path / "workload.csv",
+        )

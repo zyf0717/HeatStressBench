@@ -125,7 +125,7 @@ def execute_manifest(
     ):
         raise RunError("resolved rerun target order differs")
     wind_heights = execution.get("wind_height_m")
-    if wind_heights is not None and not isinstance(wind_heights, dict):
+    if not isinstance(wind_heights, dict):
         raise RunError("resolved rerun wind-height configuration differs")
     images = {}
     for target in target_order:

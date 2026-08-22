@@ -91,6 +91,8 @@ coverage digest in O(number of units), without rereading result payloads. Curren
 artifact declarations require safe relative paths, roles, SHA-256 digests, and byte
 sizes, including the controller-owned result manifest. The fast cache check uses
 path and size; only `hsb verify` establishes current content identity after a run.
+The `artifacts` inventory is the sole per-unit artifact authority in current state;
+path/hash aliases and inferred default execution fields are not accepted.
 
 `hsb verify RUN` is a separate audit branch:
 

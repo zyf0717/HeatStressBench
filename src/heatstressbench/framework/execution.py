@@ -130,7 +130,7 @@ def common_timeout(calibration_ns: list[int]) -> int:
 def container_command(
     *,
     image: str,
-    image_id: str | None = None,
+    image_id: str,
     workload: Path,
     output: Path,
     run_config: Path,
@@ -138,12 +138,13 @@ def container_command(
     cycles: int,
     name: str,
     cpu: int | None,
-    user: str | None = None,
     environment: dict[str, str] | None = None,
-    purpose: str = "comparison",
+    purpose: str,
 ) -> list[str]:
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target):
         raise ExecutionError(f"container target identity is invalid: {target}")
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None:
+        raise ExecutionError("container image identity is invalid")
     if purpose not in {"comparison", "decomposition", "performance"}:
         raise ExecutionError(f"container run purpose is invalid: {purpose}")
     command = [
@@ -161,8 +162,6 @@ def container_command(
     ]
     if cpu is not None:
         command += ["--cpuset-cpus", str(cpu)]
-    if user:
-        command += ["--user", user]
     for name, value in sorted((environment or {}).items()):
         command += ["--env", f"{name}={value}"]
     command += [
@@ -179,7 +178,7 @@ def container_command(
         "--env",
         "TZ=UTC",
         "--env",
-        f"HSB_IMAGE_ID={image_id or image}",
+        f"HSB_IMAGE_ID={image_id}",
         image,
         "/input/workload.csv",
         "/output",

@@ -18,7 +18,7 @@ from heatstressbench.app.contracts import (
     PERFORMANCE_TRANSPORT_HEADER,
     purpose_contract,
 )
-from heatstressbench.errors import RunError
+from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import atomic_write, canonical_json, read_object, sha256_file
 
 COMPONENT_SCHEMA_ID = DECOMPOSITION_EVIDENCE_SCHEMA_ID
@@ -92,19 +92,15 @@ def bind_adapter_output(
     schema_id = contract.adapter_schema_id
     role = contract.artifact_role
     report_path = output / "adapter-report.json"
-    legacy_report = False
-    if not report_path.is_file() and (output / "result-manifest.json").is_file():
-        report_path = output / "result-manifest.json"
-        legacy_report = True
     try:
         report = read_object(report_path)
-    except (OSError, ValueError) as error:
+    except RecordError as error:
         raise RunError("adapter report is unavailable") from error
     if (
         report.get("target_id") != target
         or report.get("cycles") != cycles
         or report.get("run_configuration_sha256") != configuration_sha256
-        or report.get("image_id") not in {None, image_id}
+        or report.get("image_id") != image_id
     ):
         raise RunError("adapter report identity differs")
     artifact_path = output / artifact_name
@@ -219,8 +215,7 @@ def bind_adapter_output(
             }
         )
     atomic_write(output / "result-manifest.json", canonical_json(manifest))
-    if not legacy_report:
-        report_path.unlink()
+    report_path.unlink()
     return artifact
 
 
@@ -318,7 +313,7 @@ def _csv_identity(
     target: str,
     cycles: int,
     configuration_sha256: str,
-    image_id: str | None,
+    image_id: str,
     operational_timings_ns: dict[str, int] | None = None,
     components_required: bool = False,
 ) -> dict[str, object]:
@@ -358,7 +353,7 @@ def _csv_identity(
         or manifest.get("cycles") != cycles
         or manifest.get("result_rows") != len(expected)
         or manifest.get("run_configuration_sha256") != configuration_sha256
-        or manifest.get("image_id") not in {None, image_id}
+        or manifest.get("image_id") != image_id
     ):
         raise RunError(f"run result identity differs: {target}")
 
@@ -389,11 +384,7 @@ def _csv_identity(
                 "size_bytes": (output / row_artifact).stat().st_size,
             },
         ],
-        "manifest_path": "result-manifest.json",
-        "manifest_sha256": manifest_digest,
-        "results_path": row_artifact,
         "results_schema_id": manifest["results_schema_id"],
-        "results_sha256": row_digest,
         "statuses": {
             component: dict(sorted(Counter(row.component(component)[0] for row in rows).items()))
             for component in ("wbgt", "tg", "tnwb")
@@ -413,13 +404,7 @@ def _csv_identity(
             or manifest.get("results_sha256") != components_digest
         ):
             raise RunError(f"run component manifest identity differs: {target}")
-        result.update(
-            {
-                "evidence_path": "evidence.csv",
-                "evidence_schema_id": COMPONENT_SCHEMA_ID,
-                "evidence_sha256": components_digest,
-            }
-        )
+        result["evidence_schema_id"] = COMPONENT_SCHEMA_ID
     diagnostics = output / "diagnostics.csv"
     if diagnostics.is_file():
         diagnostics_digest = digest(diagnostics)
@@ -431,8 +416,6 @@ def _csv_identity(
         result.update(
             {
                 "diagnostics": {"path": "diagnostics.csv"},
-                "diagnostics_path": "diagnostics.csv",
-                "diagnostics_sha256": diagnostics_digest,
             }
         )
         artifacts = result["artifacts"]
@@ -577,7 +560,7 @@ def _csv_verify(
     target = manifest.get("target_id")
     configuration = manifest.get("run_configuration_sha256")
     image_id = manifest.get("image_id")
-    if not all(isinstance(item, str) and item for item in (target, configuration)):
+    if not all(isinstance(item, str) and item for item in (target, configuration, image_id)):
         raise RunError("CSV result manifest identity is incomplete")
     record = _csv_identity(
         root,
@@ -585,7 +568,7 @@ def _csv_verify(
         target=str(target),
         cycles=cycles,
         configuration_sha256=str(configuration),
-        image_id=str(image_id) if isinstance(image_id, str) else None,
+        image_id=str(image_id),
         components_required=components_required,
     )
     record.update(

@@ -440,6 +440,14 @@ def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> Non
     assert "(not decomposition and np.any(direct != 0.8))" in pywbgt
 
 
+def test_generated_python_adapters_require_target_scoped_configuration() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    for target in ("pywbgt", "thermofeel"):
+        adapter = (resources / f"{target}/adapters/adapter.py").read_text()
+        assert f'config.get("target_id") != "{target}"' in adapter
+        assert 'config.get("targets"' not in adapter
+
+
 def test_target_images_use_semantic_multi_architecture_bases() -> None:
     targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
     expected = {

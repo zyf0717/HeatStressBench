@@ -249,7 +249,7 @@ def _fake_process(
                     "diagnostics_sha256": hashlib.sha256(diagnostics).hexdigest(),
                 }
             )
-        (output / "result-manifest.json").write_bytes(canonical_json(manifest))
+        (output / "adapter-report.json").write_bytes(canonical_json(manifest))
         return Measurement(1, 0, False, 0)
 
     return execute

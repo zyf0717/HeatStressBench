@@ -434,7 +434,7 @@ def _fake_process(calls: list[str], fail_once: set[str] | None = None):
             for item in command
             if item.startswith("HSB_IMAGE_ID=")
         )
-        (output / "result-manifest.json").write_bytes(
+        (output / "adapter-report.json").write_bytes(
             canonical_json(
                 {
                     "cycles": cycles,

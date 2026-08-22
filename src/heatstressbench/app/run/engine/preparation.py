@@ -100,7 +100,7 @@ def prepare(
     dataset_path = prepared.root
     try:
         shards = execution_shards(adapter, dataset, maximum_rows_per_shard)
-        output_format = getattr(adapter, "result_format", "parquet")
+        output_format = adapter.result_format
         result_store(output_format, shard_count=len(shards))
     except Exception as error:
         if isinstance(error, RunError):

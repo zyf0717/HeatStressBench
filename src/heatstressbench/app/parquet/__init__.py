@@ -520,7 +520,7 @@ def convert_adapter_result(
         adapter_manifest.get("target_id") != target
         or adapter_manifest.get("cycles") != cycles
         or adapter_manifest.get("run_configuration_sha256") != configuration_sha256
-        or adapter_manifest.get("image_id") not in {None, image_id}
+        or adapter_manifest.get("image_id") != image_id
         or adapter_manifest.get("results_sha256") != csv_sha256
         or adapter_manifest.get("format_version") != 3
         or adapter_manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID

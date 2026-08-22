@@ -71,8 +71,8 @@ def adopt_orphan(
     cycles: int,
     configuration_sha256: str,
     image_id: str,
-    result_format: str = "parquet",
-    components_required: bool = False,
+    result_format: str,
+    components_required: bool,
 ) -> dict[str, object] | None:
     if not destination.exists() or state is None or state.get("status") != "running":
         return None

@@ -104,40 +104,7 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
             )
         except (OSError, RecordError):
             return False
-    paths = {
-        value
-        for field, value in result.items()
-        if field.endswith("_path") and isinstance(value, str)
-    }
-    if "parquet_sha256" in result:
-        paths.update({"result-manifest.json", "results.parquet"})
-        diagnostics = result.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("path"), str):
-            paths.add(str(diagnostics["path"]))
-    digests: dict[str, str] = {}
-    if "evidence_path" in result:
-        for path_field, digest_field in (
-            ("evidence_path", "evidence_sha256"),
-            ("manifest_path", "manifest_sha256"),
-            ("results_path", "results_sha256"),
-        ):
-            relative = result.get(path_field)
-            digest = result.get(digest_field)
-            if not isinstance(relative, str) or not isinstance(digest, str):
-                return False
-            digests[relative] = digest
-    try:
-        resolved = {relative: destination / safe_relative(relative) for relative in paths}
-        return (
-            bool(paths)
-            and paths == set(resolved)
-            and all(path.is_file() for path in resolved.values())
-            and all(
-                sha256_file(resolved[relative]) == digest for relative, digest in digests.items()
-            )
-        )
-    except (OSError, RecordError):
-        return False
+    return False
 
 
 def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, object]) -> bool:

@@ -37,6 +37,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     output.mkdir()
     command = container_command(
         image="sha256:" + "1" * 64,
+        image_id="sha256:" + "1" * 64,
         workload=workload,
         output=output,
         run_config=configuration,
@@ -45,6 +46,7 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
         name="hsb-test",
         cpu=3,
         environment={"HSB_DIAGNOSTICS": "1"},
+        purpose="comparison",
     )
     joined = " ".join(command)
     assert "--network=none" in command
@@ -56,6 +58,22 @@ def test_container_command_enforces_isolation(tmp_path: Path) -> None:
     assert "dst=/input/workload.csv,readonly" in joined
     assert "dst=/input/run-config.json,readonly" in joined
     assert str(Path.cwd()) not in joined
+
+
+def test_container_command_requires_content_addressed_image_identity(tmp_path: Path) -> None:
+    with pytest.raises(ExecutionError, match="image identity"):
+        container_command(
+            image="hsb/heatstress:test",
+            image_id="hsb/heatstress:test",
+            workload=tmp_path / "workload.csv",
+            output=tmp_path / "output",
+            run_config=tmp_path / "configuration.json",
+            target="heatstress",
+            cycles=1,
+            name="hsb-test",
+            cpu=None,
+            purpose="comparison",
+        )
 
 
 def test_resolves_tag_and_stages_readable_input(tmp_path: Path, monkeypatch) -> None:
