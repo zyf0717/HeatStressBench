@@ -16,10 +16,9 @@ from heatstressbench.app.analysis.pairwise import (
     write_pairwise_analysis,
 )
 from heatstressbench.app.run.manifests import load_run, write_bundle_manifest
-from heatstressbench.app.run.state import read as read_state
-from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.run.state import backup, read_run_state, set_phase
 from heatstressbench.app.targets.contribution import write_candidates
-from heatstressbench.framework.records import atomic_write, read_object
+from heatstressbench.framework.records import read_object
 
 
 def _is_decomposition(run: dict[str, object]) -> bool:
@@ -101,7 +100,7 @@ def finalize(root: Path, *, pairwise: bool) -> dict[str, object]:
 def write_failure_bundle(root: Path) -> None:
     if not (root / "run-manifest.json").is_file() or (root / "bundle-manifest.json").exists():
         return
-    state = read_state(root)
+    state = read_run_state(root)
     verification = state.get("verification")
     status = verification.get("status") if isinstance(verification, dict) else "pending"
     write_bundle_manifest(root, verification=str(status))
@@ -112,7 +111,7 @@ def archive_failure_bundle(root: Path) -> None:
     if not source.is_file():
         return
     try:
-        state = read_state(root)
+        state = read_run_state(root)
         if (
             read_object(source).get("verification") == "succeeded"
             and state.get("phase") == "succeeded"
@@ -129,13 +128,12 @@ def archive_failure_bundle(root: Path) -> None:
 
 
 def archive_recovery_state(root: Path) -> None:
-    source = root / "state.json"
     diagnostics = root / "diagnostics"
     diagnostics.mkdir(exist_ok=True)
     ordinal = 1
-    while (destination := diagnostics / f"recovery-state-{ordinal:03d}.json").exists():
+    while (destination := diagnostics / f"recovery-state-{ordinal:03d}.sqlite").exists():
         ordinal += 1
-    atomic_write(destination, source.read_bytes())
+    backup(root, destination)
 
 
 def archive_recovery_bundle(root: Path) -> None:

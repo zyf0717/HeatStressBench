@@ -37,7 +37,12 @@ from heatstressbench.app.run.evidence import (
     record_unit_verification,
     seal_verification_coverage,
 )
-from heatstressbench.app.run.state import set_phase, unit, write_unit
+from heatstressbench.app.run.state import (
+    STATE_FILENAME,
+    set_phase,
+    transition_unit,
+    unit,
+)
 from heatstressbench.app.run.timings import record_many
 from heatstressbench.app.run.units import ExecutionUnit
 from heatstressbench.app.run.units import execute_unit as execute_container_unit
@@ -97,6 +102,9 @@ def execute_unit(
     key = state_key(adapter, shard, target)
     destination = result_path(root, adapter, shard, target)
     previous = unit(root, key)
+    previous_status = previous.get("status") if isinstance(previous, dict) else None
+    if previous_status is not None and not isinstance(previous_status, str):
+        raise RunError(f"run unit status differs: {key}")
     result_format = execution.get("result_format")
     if not isinstance(result_format, str):
         raise RunError("run result format differs")
@@ -134,7 +142,7 @@ def execute_unit(
     if adopted is not None:
         adopted["projection"] = projection_record(materialized, projected)
         record_unit_verification(run, adopted)
-        write_unit(root, key, adopted)
+        transition_unit(root, key, adopted, expected_status=previous_status)
         return True
     if adoption_attempt is not None:
         assert isinstance(adoption_state, dict)
@@ -156,7 +164,7 @@ def execute_unit(
         / f"attempt-{attempt['ordinal']}.log"
     )
     attempt["log_path"] = log_path.relative_to(root).as_posix()
-    write_unit(root, key, state)
+    transition_unit(root, key, state, expected_status=previous_status)
     finalization_timings: dict[str, int] = {}
     try:
         workload.chmod(0o444)
@@ -229,7 +237,7 @@ def execute_unit(
         attempt["completed_at_utc"] = now()
         remove_tree(adapter_output)
         remove_tree(converted)
-        write_unit(root, key, state)
+        transition_unit(root, key, state, expected_status="running")
         record_many(
             root,
             finalization_timings,
@@ -312,7 +320,7 @@ def execute(
     target_order = (
         execution_definition.get("target_order") if isinstance(execution_definition, dict) else None
     )
-    if not isinstance(target_order, list) or not (root / "state.json").is_file():
+    if not isinstance(target_order, list) or not (root / STATE_FILENAME).is_file():
         raise RunError("run execution state is incomplete")
     selected_targets = tuple(target_order)
     configured_wind_heights = execution_definition.get("wind_height_m")

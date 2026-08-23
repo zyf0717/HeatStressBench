@@ -14,7 +14,7 @@ from heatstressbench.app.run.common import now, require_audit_workers, valid_ima
 from heatstressbench.app.run.engine.recovery import restore_dataset
 from heatstressbench.app.run.evidence import run_artifacts_cached
 from heatstressbench.app.run.manifests import load_bundle_manifest, load_run
-from heatstressbench.app.run.state import set_phase
+from heatstressbench.app.run.state import set_phase, unit_counts
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import atomic_write, canonical_json, sha256_file
@@ -232,8 +232,7 @@ def resume_run(
         "phase"
     ) == "succeeded"
     if completed and (
-        manifest.get("purpose") == "performance"
-        or run_artifacts_cached(root, manifest, existing_state)
+        manifest.get("purpose") == "performance" or run_artifacts_cached(root, manifest)
     ):
         return {
             "already_completed": True,
@@ -276,14 +275,7 @@ def status(root: Path) -> dict[str, object]:
     root = loaded.root
     manifest = loaded.manifest
     state = loaded.state
-    units = state["units"]
-    assert isinstance(units, dict)
-    counts = {
-        status_id: sum(
-            isinstance(unit, dict) and unit.get("status") == status_id for unit in units.values()
-        )
-        for status_id in ("failed", "running", "succeeded")
-    }
+    counts = unit_counts(root)
     contribution_root = root / "contribution" / "targets"
     contributions = (
         [str(path.resolve()) for path in sorted(contribution_root.iterdir()) if path.is_dir()]

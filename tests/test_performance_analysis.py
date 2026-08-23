@@ -13,9 +13,14 @@ from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.sharded import prepare_dataset
 from heatstressbench.app.run import performance as performance_run
 from heatstressbench.app.run.service import execute_config, resume_run, verify_run
+from heatstressbench.app.run.state import iter_units, read_run_state
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object
+
+
+def _state(root: Path) -> dict[str, object]:
+    return {**read_run_state(root), "units": dict(iter_units(root))}
 
 
 def _mount(command: list[str], destination: str) -> Path:
@@ -162,7 +167,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
 
     root = Path(result["run"])
     manifest = read_object(root / "run-manifest.json")
-    state = read_object(root / "state.json")
+    state = _state(root)
     assert manifest["purpose"] == "performance"
     assert manifest["manifest_version"] == "5.0"
     assert "verification_workers" not in manifest["scheduler"]
@@ -177,12 +182,12 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert not (root / "performance-progress.json").exists()
     assert verify_run(root)["status"] == "succeeded"
     assert "verifying" in phases
-    state = read_object(root / "state.json")
-    state_bytes = (root / "state.json").read_bytes()
+    state = _state(root)
+    state_bytes = canonical_json(state)
     bundle_bytes = (root / "bundle-manifest.json").read_bytes()
     resumed = resume_run(root)
     assert resumed["already_completed"] is True
-    assert resumed["state"] == state
+    assert resumed["state"] == read_run_state(root)
     assert len(calls) == 4
-    assert (root / "state.json").read_bytes() == state_bytes
+    assert canonical_json(_state(root)) == state_bytes
     assert (root / "bundle-manifest.json").read_bytes() == bundle_bytes

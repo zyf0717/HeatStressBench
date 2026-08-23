@@ -7,7 +7,7 @@ from pathlib import Path
 
 from heatstressbench.app.data.sharded import ShardedDatasetAdapter
 from heatstressbench.app.run.common import now
-from heatstressbench.app.run.state import unit, unit_key, update
+from heatstressbench.app.run.state import unit, unit_key, update_run_state
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     canonical_json,
@@ -107,12 +107,11 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
     return False
 
 
-def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, object]) -> bool:
+def run_artifacts_cached(root: Path, run: dict[str, object]) -> bool:
     """Check terminal unit evidence without restoring the source dataset."""
 
     execution = run.get("execution")
-    units = state.get("units")
-    if not isinstance(execution, dict) or not isinstance(units, dict):
+    if not isinstance(execution, dict):
         return False
     shards = execution.get("shard_order")
     targets = execution.get("target_order")
@@ -137,7 +136,7 @@ def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, ob
             for target in targets:
                 if not isinstance(target, str):
                     return False
-                record = units.get(unit_key(shard_id, target))
+                record = unit(root, unit_key(shard_id, target))
                 if not cached_verified(run, record) or not cached_artifacts_present(
                     destination / target, record
                 ):
@@ -196,4 +195,4 @@ def seal_verification_coverage(
             }
         )
 
-    return update(root, mutation)
+    return update_run_state(root, mutation)

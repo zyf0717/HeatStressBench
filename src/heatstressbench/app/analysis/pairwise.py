@@ -146,7 +146,9 @@ def _run_record(root: Path) -> tuple[dict[str, object], dict[str, object]]:
     shards = execution.get("shard_order")
     if not isinstance(scheduler, dict) or not isinstance(shards, list) or not shards:
         raise RunError("run analysis dimensions are malformed")
-    return run, state
+    from heatstressbench.app.run.state import iter_units
+
+    return run, {**state, "units": dict(iter_units(root))}
 
 
 def _safe_path(root: Path, path: Path) -> bool:

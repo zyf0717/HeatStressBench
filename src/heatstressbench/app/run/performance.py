@@ -37,7 +37,13 @@ from heatstressbench.app.run.engine.planning import (
     execution_shards,
     owned_configuration,
 )
-from heatstressbench.app.run.state import initialize, read, set_phase, unit, write_unit
+from heatstressbench.app.run.state import (
+    initialize,
+    read,
+    set_phase,
+    transition_unit,
+    unit,
+)
 from heatstressbench.app.run.units import ExecutionUnit
 from heatstressbench.app.run.units import execute_unit as execute_container_unit
 from heatstressbench.app.targets.capabilities import ResolvedTargetConfiguration
@@ -289,6 +295,9 @@ def prepare(
 
 def _attempt(root: Path, key: str, target: str, kind: str, ordinal: int) -> dict[str, object]:
     previous = unit(root, key)
+    previous_status = previous.get("status") if isinstance(previous, dict) else None
+    if previous_status is not None and not isinstance(previous_status, str):
+        raise RunError(f"performance unit status differs: {key}")
     attempts = [] if previous is None else previous.get("attempts")
     if not isinstance(attempts, list):
         raise RunError(f"performance attempt history differs: {key}")
@@ -311,7 +320,7 @@ def _attempt(root: Path, key: str, target: str, kind: str, ordinal: int) -> dict
         "status": "running",
         "target_id": target,
     }
-    write_unit(root, key, value)
+    transition_unit(root, key, value, expected_status=previous_status)
     return value
 
 
@@ -354,7 +363,7 @@ def _invoke(
     name = f"hsb-{kind[:4]}-{ordinal:03d}-{target}-{uuid.uuid4().hex[:6]}"
     log_path = root / "logs" / "performance" / kind / f"{ordinal:03d}-{target}.log"
     attempt["log_path"] = log_path.relative_to(root).as_posix()  # type: ignore[index]
-    write_unit(root, key, state)
+    transition_unit(root, key, state, expected_status="running")
     try:
         configuration = target_record["configuration"]
         assert isinstance(configuration, dict)
@@ -400,13 +409,13 @@ def _invoke(
         record.update(validate_wbgt_performance_output(output, target, row_count * cycles, cycles))
         attempt["completed_at_utc"] = now()  # type: ignore[index]
         state.update({"result": record, "status": "succeeded"})
-        write_unit(root, key, state)
+        transition_unit(root, key, state, expected_status="running")
         return record
     except Exception as error:
         attempt["completed_at_utc"] = now()  # type: ignore[index]
         attempt["failure"] = str(error)  # type: ignore[index]
         state.update({"failure": str(error), "status": "failed"})
-        write_unit(root, key, state)
+        transition_unit(root, key, state, expected_status="running")
         raise
     finally:
         remove_tree(temporary)
