@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from heatstressbench.app.run import evidence
-from heatstressbench.framework.records import sha256_file
+from heatstressbench.framework.records import canonical_json, sha256_file
 
 
 def _state(root: Path) -> dict[str, object]:
@@ -98,3 +98,75 @@ def test_fast_cache_check_rejects_symlinked_artifact(tmp_path: Path, symlink_or_
     symlink_or_skip(result, real)
 
     assert not evidence.cached_artifacts_present(tmp_path, state)
+
+
+def test_committed_artifact_check_uses_manifest_structure_without_rehashing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    result = tmp_path / "results.parquet"
+    result.write_bytes(b"parquet")
+    manifest = {
+        "artifacts": [
+            {
+                "path": "results.parquet",
+                "role": "results",
+                "sha256": sha256_file(result),
+                "size_bytes": result.stat().st_size,
+            }
+        ],
+        "configuration_sha256": "c" * 64,
+        "cycles": 1,
+        "image_id": "sha256:" + "1" * 64,
+        "target_id": "target",
+    }
+    (tmp_path / "result-manifest.json").write_bytes(canonical_json(manifest))
+    run = {
+        "execution": {"cycles": 1, "result_format": "parquet"},
+        "targets": {
+            "target": {
+                "configuration": {"sha256": "c" * 64},
+                "image": {"resolved_id": "sha256:" + "1" * 64},
+            }
+        },
+    }
+    monkeypatch.setattr(
+        evidence,
+        "sha256_file",
+        lambda _path: pytest.fail("structural resume checks must not rehash"),
+    )
+
+    assert evidence.committed_artifacts_present(tmp_path, run, "target")
+    result.write_bytes(b"changed")
+    assert evidence.committed_artifacts_present(tmp_path, run, "target")
+    result.write_bytes(b"different-size")
+    assert not evidence.committed_artifacts_present(tmp_path, run, "target")
+
+
+def test_committed_artifact_check_rejects_identity_mismatch(tmp_path: Path) -> None:
+    result = tmp_path / "results.parquet"
+    result.write_bytes(b"parquet")
+    manifest = {
+        "artifacts": [
+            {
+                "path": "results.parquet",
+                "sha256": sha256_file(result),
+                "size_bytes": result.stat().st_size,
+            }
+        ],
+        "configuration_sha256": "wrong",
+        "cycles": 1,
+        "image_id": "sha256:" + "1" * 64,
+        "target_id": "target",
+    }
+    (tmp_path / "result-manifest.json").write_bytes(canonical_json(manifest))
+    run = {
+        "execution": {"cycles": 1, "result_format": "parquet"},
+        "targets": {
+            "target": {
+                "configuration": {"sha256": "c" * 64},
+                "image": {"resolved_id": "sha256:" + "1" * 64},
+            }
+        },
+    }
+
+    assert not evidence.committed_artifacts_present(tmp_path, run, "target")

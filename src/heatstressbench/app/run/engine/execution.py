@@ -31,6 +31,7 @@ from heatstressbench.app.run.engine.planning import (
     scheduler_limits,
     state_key,
 )
+from heatstressbench.app.run.engine.recovery import execution_candidates
 from heatstressbench.app.run.evidence import (
     cached_artifacts_present,
     cached_verified,
@@ -331,20 +332,10 @@ def execute(
         configured_wind_heights,
     )
     all_shards = shards
-    shards = tuple(
-        shard
-        for shard in shards
-        if any(
-            not (
-                cached_verified(run, unit(root, state_key(adapter, shard, target)))
-                and cached_artifacts_present(
-                    result_path(root, adapter, shard, target),
-                    unit(root, state_key(adapter, shard, target)),
-                )
-            )
-            for target in target_order
-        )
-    )
+    candidate_shards = {
+        shard_id for shard_id, _target in execution_candidates(root, run, adapter, shards)
+    }
+    shards = tuple(shard for shard in shards if adapter.shard_id(shard) in candidate_shards)
     maximum_materializers, maximum_workers = scheduler_limits(run)
     process_materialization = maximum_materializers > 1 and bool(
         getattr(adapter, "process_safe_materialization", False)

@@ -28,6 +28,7 @@ from heatstressbench.app.parquet import (
 )
 from heatstressbench.app.parquet import validation as parquet_validation
 from heatstressbench.app.run import engine as runs
+from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.wbgt.realistic import TARGETS
@@ -318,7 +319,8 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     )
     assert not (output / "workloads").exists()
     assert not (output / "maps").exists()
-    state = read_object(output / "state.json")["units"]["2025-01-01-0001::thermofeel"]
+    state = run_state.unit(output, "2025-01-01-0001::thermofeel")
+    assert state is not None
     assert "materialization_sha256" in state["projection"]
     assert "canonical_sha256" not in state["projection"]
     assert {artifact["path"] for artifact in state["result"]["artifacts"]} == {
@@ -416,7 +418,8 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     ]
     phases = {event["phase"] for event in timing_events}
     assert {
-        "checkpoint_write",
+        "state_checkpoint_write",
+        "unit_checkpoint_write",
         "csv_validation",
         "hashing",
         "parquet_encoding",
@@ -518,8 +521,9 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
         )
     assert sorted(calls) == sorted(TARGETS * 2)
     assert runs.verify(output)["status"] == "failed"
-    state = read_object(output / "state.json")
-    failed_key = next(key for key, value in state["units"].items() if value["status"] == "failed")
+    failed_key = next(
+        key for key, value in run_state.iter_units(output) if value["status"] == "failed"
+    )
     failed_shard = failed_key.split("::", 1)[0]
     original_materialize = run_execution.materialize_shard
     materialized: list[str] = []
@@ -584,14 +588,20 @@ def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, m
         timeout=5,
         maximum_rows_per_shard=1_000_000,
     )
-    state_path = output / "state.json"
-    root_state = read_object(state_path)
-    state = root_state["units"]["2025-01-01-0001::thermofeel"]
+    key = "2025-01-01-0001::thermofeel"
+    state = run_state.unit(output, key)
+    assert state is not None
     state.update({"failure": None, "result": None, "status": "running"})
     state["attempts"][-1]["completed_at_utc"] = None
-    root_state["execution"].update({"status": "failed"})
-    root_state["phase"] = "failed"
-    state_path.write_bytes(canonical_json(root_state))
+    run_state.write_unit(output, key, state)
+
+    def fail_execution(root_state: dict[str, object]) -> None:
+        execution = root_state["execution"]
+        assert isinstance(execution, dict)
+        execution["status"] = "failed"
+        root_state["phase"] = "failed"
+
+    run_state.update_run_state(output, fail_execution)
     calls.clear()
     assert runs.resume(output)["status"] == "succeeded"
     assert calls == []
