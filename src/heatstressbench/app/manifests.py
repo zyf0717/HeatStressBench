@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -10,21 +9,7 @@ from typing import Any
 from heatstressbench.errors import RecordError
 from heatstressbench.framework.records import read_object, safe_relative, sha256_file
 
-RUN_CONTRACT_VERSION = "5.0"
-_CONTRACT_VERSION = re.compile(r"^(?P<major>[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)$")
-
-
-def compatible_run_contract(value: object) -> bool:
-    """Accept this run-contract major up to the reader's current minor."""
-
-    current = _CONTRACT_VERSION.fullmatch(RUN_CONTRACT_VERSION)
-    candidate = _CONTRACT_VERSION.fullmatch(value) if isinstance(value, str) else None
-    assert current is not None
-    return bool(
-        candidate
-        and candidate["major"] == current["major"]
-        and int(candidate["minor"]) <= int(current["minor"])
-    )
+RUN_CONTRACT_VERSION = "6.0"
 
 
 def require_fields(

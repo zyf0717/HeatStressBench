@@ -14,7 +14,7 @@ from heatstressbench.app.data.sharded import (
     ShardedDatasetAdapter,
     effective_wind_heights,
 )
-from heatstressbench.app.manifests import compatible_run_contract
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
 from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.engine.planning import (
@@ -146,7 +146,7 @@ def verify_shard(
                 <= set(state)
                 or not isinstance(state.get("projection"), dict)
                 or state.get("manifest_type") != "run-state"
-                or not compatible_run_contract(state.get("manifest_version"))
+                or state.get("manifest_version") != RUN_CONTRACT_VERSION
                 or state.get("shard_id") != shard_id
                 or state.get("target_id") != target
                 or state.get("status") not in {"failed", "succeeded"}

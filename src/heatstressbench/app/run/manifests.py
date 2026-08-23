@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from heatstressbench.app.contracts import purpose_contract
-from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
 from heatstressbench.app.run.state import STATE_FILENAME, read_run_state
@@ -79,7 +79,7 @@ def _load_run_manifest(root: Path) -> dict[str, object]:
         canonical_json(value) != path.read_bytes()
         or set(value) != _RUN_FIELDS
         or value.get("manifest_type") != "run"
-        or not compatible_run_contract(value.get("manifest_version"))
+        or value.get("manifest_version") != RUN_CONTRACT_VERSION
         or not valid_reproduction(value.get("reproduction"))
         or not validate_source_identity(value.get("heatstressbench"))
         or not isinstance(value.get("id"), str)

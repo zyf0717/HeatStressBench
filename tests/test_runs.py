@@ -604,7 +604,7 @@ def test_run_success_resume_verify_and_closed_inventory(
     assert runs.verify(output)["status"] == "succeeded"
 
 
-def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, monkeypatch) -> None:
+def test_v5_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
@@ -612,7 +612,7 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     manifest_path = output / "run-manifest.json"
     manifest = read_object(manifest_path)
-    manifest["manifest_version"] = "2.0"
+    manifest["manifest_version"] = "5.0"
     manifest_path.chmod(0o644)
     manifest_path.write_bytes(canonical_json(manifest))
 
@@ -692,7 +692,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "5.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "6.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -1157,7 +1157,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         purpose="decomposition",
     )
 
-    assert result["manifest_version"] == "5.0"
+    assert result["manifest_version"] == "6.0"
     assert result["purpose"] == "decomposition"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]

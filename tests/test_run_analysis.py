@@ -60,6 +60,10 @@ def _write_state(root: Path, run_id: str, units: dict[str, dict[str, object]]) -
         shard_id, target_id = key.rsplit("::", 1)
         value.update(
             {
+                "failure": None,
+                "manifest_type": "run-state",
+                "manifest_version": "6.0",
+                "projection": {},
                 "shard_id": shard_id,
                 "target_id": target_id,
                 "verification": {"status": "succeeded"},
@@ -211,7 +215,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "5.0",
+                "manifest_version": "6.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "comparison",
@@ -518,7 +522,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "5.0",
+                "manifest_version": "6.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "decomposition",
                 "reproduction": {
