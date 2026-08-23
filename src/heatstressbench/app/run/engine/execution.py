@@ -14,6 +14,7 @@ from concurrent.futures import (
 from dataclasses import asdict, dataclass
 from multiprocessing import get_context
 from pathlib import Path
+from time import perf_counter_ns
 
 from heatstressbench.app.data.sharded import (
     MaterializedShard,
@@ -44,7 +45,7 @@ from heatstressbench.app.run.state import (
     transition_unit,
     unit,
 )
-from heatstressbench.app.run.timings import record_many
+from heatstressbench.app.run.timings import record, record_many, record_scheduler_summary
 from heatstressbench.app.run.units import ExecutionUnit
 from heatstressbench.app.run.units import execute_unit as execute_container_unit
 from heatstressbench.errors import RunError
@@ -56,6 +57,7 @@ class PreparedShard:
     shard: object
     materialized: MaterializedShard
     temporary: Path
+    ready_at_ns: int
 
 
 _PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
@@ -73,10 +75,19 @@ def materialize_shard_in_process(
     shard: object,
     targets: tuple[str, ...],
     wind_heights: dict[str, int],
+    submitted_at_ns: int,
 ) -> PreparedShard:
     if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
         raise RunError("materializer process is not initialized")
-    return materialize_shard(root, _PROCESS_ADAPTER, _PROCESS_DATASET, shard, targets, wind_heights)
+    return materialize_queued_shard(
+        root,
+        _PROCESS_ADAPTER,
+        _PROCESS_DATASET,
+        shard,
+        targets,
+        wind_heights,
+        submitted_at_ns,
+    )
 
 
 def execute_unit(
@@ -194,6 +205,13 @@ def execute_unit(
             )
         )
         measurement = executed.measurement
+        record(
+            root,
+            "container_execution",
+            measurement.duration_ns,
+            shard_id=adapter.shard_id(shard),
+            target_id=target,
+        )
         attempt["measurement"] = asdict(measurement)
         if measurement.returncode or measurement.cleanup_returncode not in {None, 0}:
             reason = (
@@ -273,10 +291,27 @@ def materialize_shard(
             != adapter.shard_record(shard).get("candidate_rows")
         ):
             raise RunError("target shard materialization coverage differs")
-        return PreparedShard(shard, materialized, temporary)
+        return PreparedShard(shard, materialized, temporary, perf_counter_ns())
     except BaseException:
         remove_tree(temporary)
         raise
+
+
+def materialize_queued_shard(
+    root: Path,
+    adapter: ShardedDatasetAdapter,
+    dataset: object,
+    shard: object,
+    targets: tuple[str, ...],
+    wind_heights: dict[str, int],
+    submitted_at_ns: int,
+) -> PreparedShard:
+    started_at_ns = perf_counter_ns()
+    prepared = materialize_shard(root, adapter, dataset, shard, targets, wind_heights)
+    prepared.materialized.operational_timings_ns["materialization_queue_wait_ns"] = (
+        started_at_ns - submitted_at_ns
+    )
+    return prepared
 
 
 def execute_prepared_shard(
@@ -305,6 +340,26 @@ def execute_prepared_shard(
         return succeeded
     finally:
         remove_tree(prepared.temporary)
+
+
+def execute_queued_shard(
+    root: Path,
+    run: dict[str, object],
+    adapter: ShardedDatasetAdapter,
+    prepared: PreparedShard,
+) -> bool:
+    started_at_ns = perf_counter_ns()
+    shard_id = adapter.shard_id(prepared.shard)
+    record(
+        root,
+        "execution_queue_wait",
+        started_at_ns - prepared.ready_at_ns,
+        shard_id=shard_id,
+    )
+    try:
+        return execute_prepared_shard(root, run, adapter, prepared)
+    finally:
+        record(root, "shard_execution", perf_counter_ns() - started_at_ns, shard_id=shard_id)
 
 
 def execute(
@@ -354,12 +409,26 @@ def execute(
     materializing: dict[Future[PreparedShard], object] = {}
     executing: dict[Future[bool], PreparedShard] = {}
     next_shard = 0
+    max_materializing = 0
+    max_executing = 0
+    max_prepared_waiting = 0
+
+    def observe_scheduler() -> None:
+        nonlocal max_materializing, max_executing, max_prepared_waiting
+        max_materializing = max(
+            max_materializing, sum(not future.done() for future in materializing)
+        )
+        max_executing = max(max_executing, sum(not future.done() for future in executing))
+        max_prepared_waiting = max(
+            max_prepared_waiting, sum(future.done() for future in materializing)
+        )
 
     def fill_materializers() -> None:
         nonlocal next_shard
         while len(materializing) < maximum_materializers and next_shard < len(shards):
             shard = shards[next_shard]
             next_shard += 1
+            submitted_at_ns = perf_counter_ns()
             future = (
                 materializer.submit(
                     materialize_shard_in_process,
@@ -367,23 +436,27 @@ def execute(
                     shard,
                     selected_targets,
                     wind_heights,
+                    submitted_at_ns,
                 )
                 if process_materialization
                 else materializer.submit(
-                    materialize_shard,
+                    materialize_queued_shard,
                     root,
                     adapter,
                     dataset,
                     shard,
                     selected_targets,
                     wind_heights,
+                    submitted_at_ns,
                 )
             )
             materializing[future] = shard
+            observe_scheduler()
 
     fill_materializers()
     try:
         while materializing or executing:
+            observe_scheduler()
             progressed = False
             for future in tuple(executing):
                 if not future.done():
@@ -402,9 +475,10 @@ def execute(
                     prepared.materialized.operational_timings_ns,
                     shard_id=adapter.shard_id(prepared.shard),
                 )
-                execution = executor.submit(execute_prepared_shard, root, run, adapter, prepared)
+                execution = executor.submit(execute_queued_shard, root, run, adapter, prepared)
                 executing[execution] = prepared
                 fill_materializers()
+                observe_scheduler()
                 progressed = True
             if not progressed:
                 pending = tuple(
@@ -432,6 +506,16 @@ def execute(
     else:
         materializer.shutdown(wait=True)
         executor.shutdown(wait=True)
+    finally:
+        observe_scheduler()
+        record_scheduler_summary(
+            root,
+            maximum_materializers_configured=maximum_materializers,
+            maximum_workers_configured=maximum_workers,
+            max_materializing=max_materializing,
+            max_executing=max_executing,
+            max_prepared_waiting=max_prepared_waiting,
+        )
     set_phase(
         root,
         "finalizing" if succeeded else "failed",

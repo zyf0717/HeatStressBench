@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -431,6 +432,16 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     assert 2 <= maximum_temporaries <= 4
     assert live_temporaries == 0
     assert calls == {shard.id: list(TARGETS) for shard in shards}
+    events = [
+        json.loads(line) for line in (root / "operational-timings.jsonl").read_text().splitlines()
+    ]
+    summary = [event for event in events if event["phase"] == "scheduler_summary"]
+    assert len(summary) == 1
+    assert summary[0]["maximum_materializers_configured"] == 2
+    assert summary[0]["maximum_workers_configured"] == 2
+    assert summary[0]["max_materializing"] <= 2
+    assert summary[0]["max_executing"] <= 2
+    assert summary[0]["max_prepared_waiting"] <= 2
 
 
 def test_saturated_execution_backpressures_parallel_materialization(

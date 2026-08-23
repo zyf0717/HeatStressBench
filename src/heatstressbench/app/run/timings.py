@@ -12,6 +12,11 @@ TIMINGS_FILENAME = "operational-timings.jsonl"
 _LOCK = threading.Lock()
 
 
+def _append(root: Path, event: dict[str, object]) -> None:
+    with _LOCK, (root / TIMINGS_FILENAME).open("ab") as stream:
+        stream.write(canonical_json(event))
+
+
 def record(
     root: Path,
     phase: str,
@@ -31,8 +36,7 @@ def record(
         event["shard_id"] = shard_id
     if target_id is not None:
         event["target_id"] = target_id
-    with _LOCK, (root / TIMINGS_FILENAME).open("ab") as stream:
-        stream.write(canonical_json(event))
+    _append(root, event)
 
 
 def record_many(
@@ -50,3 +54,27 @@ def record_many(
             shard_id=shard_id,
             target_id=target_id,
         )
+
+
+def record_scheduler_summary(
+    root: Path,
+    *,
+    maximum_materializers_configured: int,
+    maximum_workers_configured: int,
+    max_materializing: int,
+    max_executing: int,
+    max_prepared_waiting: int,
+) -> None:
+    _append(
+        root,
+        {
+            "duration_ns": 0,
+            "max_executing": max_executing,
+            "max_materializing": max_materializing,
+            "max_prepared_waiting": max_prepared_waiting,
+            "maximum_materializers_configured": maximum_materializers_configured,
+            "maximum_workers_configured": maximum_workers_configured,
+            "phase": "scheduler_summary",
+            "recorded_at_utc": now(),
+        },
+    )

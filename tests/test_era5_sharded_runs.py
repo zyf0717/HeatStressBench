@@ -422,14 +422,29 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
         "unit_checkpoint_write",
         "csv_validation",
         "hashing",
+        "materialization_queue_wait",
         "parquet_encoding",
         "projection_assembly",
+        "execution_queue_wait",
+        "shard_execution",
+        "container_execution",
+        "scheduler_summary",
         "source_read",
     } <= phases
     assert all(
         isinstance(event["duration_ns"], int) and event["duration_ns"] >= 0
         for event in timing_events
     )
+    container_events = [event for event in timing_events if event["phase"] == "container_execution"]
+    assert len(container_events) == len(selected) * 2
+    assert {event["target_id"] for event in container_events} == set(selected)
+    assert all(isinstance(event["shard_id"], str) for event in container_events)
+    summary = [event for event in timing_events if event["phase"] == "scheduler_summary"]
+    assert len(summary) == 1
+    assert summary[0]["maximum_materializers_configured"] == 1
+    assert summary[0]["maximum_workers_configured"] == 1
+    assert summary[0]["max_materializing"] <= 1
+    assert summary[0]["max_executing"] <= 1
     assert not (output / "state" / "2025-01-01" / "0001" / f"{TARGETS[0]}.json").exists()
     assert runs.verify(output)["status"] == "succeeded"
     assert runs.resume(output)["status"] == "succeeded"
