@@ -78,7 +78,8 @@ flowchart LR
 ```
 
 The editable YAML records intent. `run-manifest.json` is the write-once resolved
-execution authority. `state.json` is the mutable checkpoint record.
+execution authority. `state.sqlite` is the disposable, controller-owned mutable
+checkpoint store.
 `bundle-manifest.json` is the content-addressed terminal artifact inventory. Run
 outputs retain their producer-assigned permissions; recorded hashes, not read-only
 mode bits, provide tamper evidence. The exact input YAML bytes are retained as
@@ -235,7 +236,7 @@ performance:
 
 Calibration, warmups, measured cyclic ordering, retries, output validation, and
 summaries use the same execution-unit boundary, run manifest, target images,
-dataset resolver, and `state.json` as other purposes. The primary metric is time
+dataset resolver, and `state.sqlite` as other purposes. The primary metric is time
 inside the target-native calculation; container wall time is retained separately.
 Results are written below `results/performance/`.
 

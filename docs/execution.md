@@ -13,14 +13,14 @@ checks only the provider and optional dependencies that config requires.
 requested analysis, and terminal inventory. `hsb verify RUN [--workers N]` is a
 separate full-artifact audit.
 
-Comparison shards may run concurrently within manifest limits; `state.json`
-mutations remain serialized and atomic.
+Comparison shards may run concurrently within manifest limits; `state.sqlite`
+uses WAL transactions to serialize durable mutations without rewriting unrelated units.
 
 ```mermaid
 sequenceDiagram
     participant E as Run engine
     participant D as Dataset adapter
-    participant S as state.json
+    participant S as state.sqlite
     participant C as Target container
     participant R as Result store
 
@@ -74,8 +74,16 @@ component vectors or scalar buffers; adapters serialize the final retained schem
 directly. R adapters assemble and write at most 50,000 rows per chunk, avoiding
 row-at-a-time interpreter calls without buffering an entire multi-cycle result.
 
-Atomic replacement means a crash leaves either the prior or next complete
-`state.json`. Resume skips verified units.
+SQLite transactions mean a crash leaves either the prior or next complete unit
+checkpoint. Resume reconciles indexed state with committed result manifests and
+skips structurally complete verified units; `hsb verify` rehashes their content.
+
+`operational-timings.jsonl` separates `materialization_queue_wait`,
+`execution_queue_wait`, `shard_execution`, `container_execution`, result
+finalization, `unit_checkpoint_write`, and `state_checkpoint_write`. One terminal
+`scheduler_summary` event records configured concurrency and observed high-water
+marks for materializing, executing, and prepared-waiting shards. These events are
+diagnostic and are not scientific result authority.
 
 Known input and operational failures are rendered without Python tracebacks.
 Use `--debug` for unexpected failures. Target failures identify the unit,
