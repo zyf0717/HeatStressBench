@@ -9,13 +9,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter_ns
 
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.timings import record
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json
 
 STATE_FILENAME = "state.sqlite"
-STATE_FORMAT_VERSION = 3
+STATE_FORMAT_VERSION = 4
 BUSY_TIMEOUT_MILLISECONDS = 30_000
 _AGGREGATE_FIELDS = {
     "analysis",
@@ -28,6 +29,19 @@ _AGGREGATE_FIELDS = {
     "updated_at_utc",
     "verification",
 }
+_UNIT_FIELDS = {
+    "attempts",
+    "failure",
+    "manifest_type",
+    "manifest_version",
+    "result",
+    "shard_id",
+    "status",
+    "target_id",
+    "verification",
+}
+_COMPARISON_UNIT_FIELDS = _UNIT_FIELDS | {"projection"}
+_PERFORMANCE_UNIT_FIELDS = _UNIT_FIELDS | {"kind", "ordinal"}
 _SCHEMA = (
     "CREATE TABLE run_state (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)",
     """CREATE TABLE units (
@@ -104,7 +118,7 @@ def _read_run_state(connection: sqlite3.Connection, root: Path) -> dict[str, obj
         str(row["key"]): _decode_value(row["value_json"], label=str(row["key"])) for row in rows
     }
     if (
-        not set(value) >= _AGGREGATE_FIELDS
+        set(value) != _AGGREGATE_FIELDS
         or value.get("format_version") != STATE_FORMAT_VERSION
         or not isinstance(value.get("run_id"), str)
         or not all(
@@ -117,7 +131,7 @@ def _read_run_state(connection: sqlite3.Connection, root: Path) -> dict[str, obj
 
 
 def _write_run_state(connection: sqlite3.Connection, value: dict[str, object]) -> None:
-    if not set(value) >= _AGGREGATE_FIELDS:
+    if set(value) != _AGGREGATE_FIELDS:
         raise RunError("run state structure differs")
     rows = [(key, _json_value(item)) for key, item in sorted(value.items())]
     connection.execute("DELETE FROM run_state")
@@ -183,12 +197,6 @@ def keepalive(root: Path) -> Iterator[None]:
         connection.close()
 
 
-def read(root: Path) -> dict[str, object]:
-    """Compatibility alias for aggregate-state callers."""
-
-    return read_run_state(root)
-
-
 def update_run_state(
     root: Path, mutation: Callable[[dict[str, object]], None]
 ) -> dict[str, object]:
@@ -207,35 +215,47 @@ def update_run_state(
     return value
 
 
-def update(root: Path, mutation: Callable[[dict[str, object]], None]) -> dict[str, object]:
-    """Compatibility alias for aggregate-state callers."""
-
-    return update_run_state(root, mutation)
-
-
 def unit_key(shard_id: str, target: str) -> str:
     return f"{shard_id}::{target}"
 
 
 def _unit_identity(key: str, value: dict[str, object]) -> tuple[str, str, str, int]:
+    fields = set(value)
     status = value.get("status")
     target = value.get("target_id")
-    if status not in {"failed", "running", "succeeded"} or not isinstance(target, str):
-        raise RunError(f"run unit state differs: {key}")
     shard = value.get("shard_id")
-    if isinstance(shard, str):
-        if key != unit_key(shard, target):
-            raise RunError(f"run unit identity differs: {key}")
-    else:
-        parts = key.split("::")
-        if len(parts) != 4 or parts[0] != "performance" or parts[-1] != target:
-            raise RunError(f"run unit identity differs: {key}")
-        shard = "::".join(parts[:-1])
     verification = value.get("verification")
-    verified = int(
-        (isinstance(verification, dict) and verification.get("status") == "succeeded")
-        or (key.startswith("performance::") and status == "succeeded")
-    )
+    if (
+        fields not in (_COMPARISON_UNIT_FIELDS, _PERFORMANCE_UNIT_FIELDS)
+        or value.get("manifest_type") != "run-state"
+        or value.get("manifest_version") != RUN_CONTRACT_VERSION
+        or status not in {"failed", "running", "succeeded"}
+        or not isinstance(target, str)
+        or not isinstance(shard, str)
+        or not isinstance(value.get("attempts"), list)
+        or (value.get("failure") is not None and not isinstance(value.get("failure"), str))
+        or (value.get("result") is not None and not isinstance(value.get("result"), dict))
+        or key != unit_key(shard, target)
+        or (
+            verification is not None
+            and (not isinstance(verification, dict) or verification.get("status") != "succeeded")
+        )
+    ):
+        raise RunError(f"run unit state differs: {key}")
+    if (
+        fields == _COMPARISON_UNIT_FIELDS
+        and value.get("projection") is not None
+        and not isinstance(value.get("projection"), dict)
+    ):
+        raise RunError(f"run unit state differs: {key}")
+    if fields == _PERFORMANCE_UNIT_FIELDS and (
+        not isinstance(value.get("kind"), str)
+        or not isinstance(value.get("ordinal"), int)
+        or isinstance(value.get("ordinal"), bool)
+        or int(value["ordinal"]) < 1
+    ):
+        raise RunError(f"run unit state differs: {key}")
+    verified = int(isinstance(verification, dict))
     return shard, target, status, verified
 
 
@@ -407,9 +427,6 @@ def set_phase(
     failure: str | None = None,
     terminal: bool = False,
 ) -> dict[str, object]:
-    if not _path(root).is_file():
-        initialize(root, f"run-{root.name}")
-
     def mutate(state: dict[str, object]) -> None:
         state["phase"] = phase
         if terminal:

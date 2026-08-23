@@ -119,7 +119,7 @@ def test_sqlite_state_initializes_required_schema_and_pragmas(tmp_path: Path) ->
 
     assert tables == {"run_state", "units"}
     assert {"units_status_idx", "units_verified_idx"} <= indexes
-    assert state["format_version"] == 3
+    assert state["format_version"] == 4
     assert run_state.read_run_state(tmp_path) == state
 
 
@@ -157,6 +157,36 @@ def test_conditional_transition_fails_closed(tmp_path: Path) -> None:
         run_state.transition_unit(tmp_path, key, running, expected_status="running")
 
     assert run_state.unit(tmp_path, key) == succeeded
+
+
+def test_unit_records_require_one_exact_current_shape(tmp_path: Path) -> None:
+    run_state.initialize(tmp_path, "run-test")
+    comparison = _unit("shard-a", "target-a")
+    comparison["extra"] = "unsupported"
+    with pytest.raises(RunError, match="state differs"):
+        run_state.write_unit(tmp_path, "shard-a::target-a", comparison)
+
+    shard = "performance::observation::0001"
+    key = f"{shard}::target-a"
+    performance = {
+        "attempts": [],
+        "failure": None,
+        "kind": "observation",
+        "manifest_type": "run-state",
+        "manifest_version": "5.0",
+        "ordinal": 1,
+        "result": {},
+        "shard_id": shard,
+        "status": "succeeded",
+        "target_id": "target-a",
+        "verification": None,
+    }
+    run_state.write_unit(tmp_path, key, performance)
+    assert run_state.incomplete_units(tmp_path) == ((key, shard, "target-a"),)
+
+    performance["verification"] = {"status": "succeeded"}
+    run_state.write_unit(tmp_path, key, performance)
+    assert run_state.incomplete_units(tmp_path) == ()
 
 
 def test_concurrent_workers_checkpoint_distinct_units(tmp_path: Path) -> None:
@@ -233,6 +263,26 @@ def test_aggregate_updates_do_not_touch_units_and_backup_is_consistent(tmp_path:
         backed_up = connection.execute("SELECT unit_key FROM units").fetchall()
     assert after == before
     assert backed_up == [("shard::target",)]
+
+
+def test_state_rejects_prior_format_and_aggregate_extensions(tmp_path: Path) -> None:
+    initial = run_state.initialize(tmp_path, "run-test")
+
+    with pytest.raises(RunError, match="structure differs"):
+        run_state.update_run_state(tmp_path, lambda state: state.update(extra="unsupported"))
+    assert run_state.read_run_state(tmp_path) == initial
+
+    with sqlite3.connect(tmp_path / "state.sqlite") as connection:
+        connection.execute("UPDATE run_state SET value_json='3' WHERE key='format_version'")
+    with pytest.raises(RunError, match="structure differs"):
+        run_state.read_run_state(tmp_path)
+
+
+def test_state_mutation_requires_existing_database(tmp_path: Path) -> None:
+    with pytest.raises(RunError, match="unavailable or unsafe"):
+        run_state.set_phase(tmp_path, "running")
+
+    assert not (tmp_path / "state.sqlite").exists()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing semantics regression")

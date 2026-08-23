@@ -312,14 +312,19 @@ def _attempt(root: Path, key: str, target: str, kind: str, ordinal: int) -> dict
         "started_at_utc": now(),
     }
     attempts.append(attempt)
+    shard_id = f"performance::{kind}::{ordinal:04d}"
     value = {
         "attempts": attempts,
         "failure": None,
         "kind": kind,
+        "manifest_type": "run-state",
+        "manifest_version": MANIFEST_VERSION,
         "ordinal": ordinal,
         "result": None,
+        "shard_id": shard_id,
         "status": "running",
         "target_id": target,
+        "verification": None,
     }
     transition_unit(root, key, value, expected_status=previous_status)
     return value
@@ -409,7 +414,13 @@ def _invoke(
             raise RunError(f"{target}: performance artifact was not bound")
         record.update(validate_wbgt_performance_output(output, target, row_count * cycles, cycles))
         attempt["completed_at_utc"] = now()  # type: ignore[index]
-        state.update({"result": record, "status": "succeeded"})
+        state.update(
+            {
+                "result": record,
+                "status": "succeeded",
+                "verification": {"status": "succeeded"},
+            }
+        )
         transition_unit(root, key, state, expected_status="running")
         return record
     except Exception as error:

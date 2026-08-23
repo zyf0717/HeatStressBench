@@ -525,7 +525,7 @@ def test_run_success_resume_verify_and_closed_inventory(
     output = tmp_path / "run"
     result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     state = _state(output)
-    assert state["format_version"] == 3
+    assert state["format_version"] == 4
     assert state["verification"]["coverage_sha256"]
     assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
     assert run_service.status(output)["units"] == {
@@ -578,9 +578,8 @@ def test_run_success_resume_verify_and_closed_inventory(
     )
     manifest_path = output / "run-manifest.json"
     manifest_bytes = manifest_path.read_bytes()
-    run_state.update_run_state(
-        output, lambda state: state.update(research_note="extension fields are advisory")
-    )
+    with pytest.raises(RunError, match="structure differs"):
+        run_state.update_run_state(output, lambda state: state.update(research_note="unsupported"))
     assert runs.verify(output)["status"] == "succeeded"
     assert manifest_path.read_bytes() == manifest_bytes
 
@@ -997,24 +996,6 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     third, third_reservation = run_resolution.reserve_output(config)
     assert third.name == "wbgt-comparison-20250102-030405-1"
     third_reservation.unlink()
-
-
-def test_state_read_validates_one_atomic_snapshot(tmp_path: Path, monkeypatch) -> None:
-    root = tmp_path / "run"
-    root.mkdir()
-    expected = run_state.initialize(root, "run-test")
-    original_read_text = Path.read_text
-
-    def replace_after_read(path: Path, *args, **kwargs) -> str:
-        content = original_read_text(path, *args, **kwargs)
-        changed = dict(expected)
-        changed["phase"] = "running"
-        path.write_bytes(canonical_json(changed))
-        return content
-
-    monkeypatch.setattr(Path, "read_text", replace_after_read)
-
-    assert run_state.read(root) == expected
 
 
 def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
