@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -182,7 +182,7 @@ def initialize(root: Path, run_id: str) -> dict[str, object]:
 
 
 def read_run_state(root: Path) -> dict[str, object]:
-    with _connect(root) as connection:
+    with closing(_connect(root)) as connection:
         return _read_run_state(connection, root)
 
 
@@ -202,7 +202,7 @@ def update_run_state(
 ) -> dict[str, object]:
     started = perf_counter_ns()
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             connection.execute("BEGIN IMMEDIATE")
             value = _read_run_state(connection, root)
             mutation(value)
@@ -269,7 +269,7 @@ def _decode_unit(key: str, content: object) -> dict[str, object]:
 
 def unit(root: Path, key: str) -> dict[str, object] | None:
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             row = connection.execute(
                 "SELECT state_json FROM units WHERE unit_key = ?", (key,)
             ).fetchone()
@@ -290,7 +290,7 @@ def _checkpoint_unit(
     updated = now()
     started = perf_counter_ns()
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             connection.execute("BEGIN IMMEDIATE")
             if expected_status is _ANY_STATUS:
                 connection.execute(
@@ -355,7 +355,7 @@ def transition_unit(
 
 def iter_units(root: Path) -> Iterator[tuple[str, dict[str, object]]]:
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             rows = connection.execute(
                 "SELECT unit_key, state_json FROM units ORDER BY unit_key"
             ).fetchall()
@@ -368,7 +368,7 @@ def iter_units(root: Path) -> Iterator[tuple[str, dict[str, object]]]:
 
 def unit_keys(root: Path) -> set[str]:
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             return {
                 str(row[0]) for row in connection.execute("SELECT unit_key FROM units").fetchall()
             }
@@ -379,7 +379,7 @@ def unit_keys(root: Path) -> set[str]:
 def unit_counts(root: Path) -> dict[str, int]:
     counts = {status: 0 for status in ("failed", "running", "succeeded")}
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             rows = connection.execute(
                 "SELECT status, COUNT(*) FROM units GROUP BY status"
             ).fetchall()
@@ -400,7 +400,7 @@ def incomplete_units(root: Path) -> tuple[tuple[str, str, str], ...]:
         WHERE verified = 0 AND status = 'succeeded'""",
     )
     try:
-        with _connect(root) as connection:
+        with closing(_connect(root)) as connection:
             rows = [row for query in queries for row in connection.execute(query).fetchall()]
     except sqlite3.Error as error:
         raise RunError(f"run unit state is invalid: {_path(root)}") from error
@@ -411,7 +411,7 @@ def backup(root: Path, destination: Path) -> None:
     if destination.is_symlink() or destination.exists():
         raise RunError(f"run state backup is unsafe: {destination}")
     try:
-        with _connect(root) as source, sqlite3.connect(destination) as target:
+        with closing(_connect(root)) as source, closing(sqlite3.connect(destination)) as target:
             source.backup(target)
     except (OSError, sqlite3.Error) as error:
         destination.unlink(missing_ok=True)
