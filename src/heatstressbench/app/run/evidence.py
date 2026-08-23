@@ -9,7 +9,7 @@ from heatstressbench.app.data.sharded import ShardedDatasetAdapter
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.state import (
     incomplete_units,
-    unit,
+    iter_units,
     unit_key,
     unit_keys,
     update_run_state,
@@ -250,11 +250,12 @@ def seal_verification_coverage(
     target_order = execution.get("target_order") if isinstance(execution, dict) else None
     if not isinstance(target_order, list):
         raise RunError("run target order differs")
+    units = dict(iter_units(root))
     records = []
     for shard in shards:
         for target in target_order:
             key = unit_key(adapter.shard_id(shard), target)
-            state = unit(root, key)
+            state = units.get(key)
             if not cached_verified(run, state):
                 raise RunError(f"run unit is not verified: {key}")
             assert isinstance(state, dict) and isinstance(state["verification"], dict)

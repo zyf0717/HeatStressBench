@@ -86,14 +86,13 @@ def finalize(root: Path, *, pairwise: bool) -> dict[str, object]:
         set_phase(root, "analyzing", section="analysis", status="skipped")
     contributions = write_candidates(root)
     bundle = write_bundle_manifest(root, verification="succeeded")
-    state = set_phase(root, "succeeded", terminal=True)
+    set_phase(root, "succeeded", terminal=True)
     return {
         "bundle": bundle,
         "analyses": analyses,
         "contributions": contributions,
         "manifest": load_run(root).manifest,
         "run": str(root.resolve()),
-        "state": state,
     }
 
 

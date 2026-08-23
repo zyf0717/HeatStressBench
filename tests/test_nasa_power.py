@@ -33,13 +33,14 @@ from heatstressbench.app.data.sharded import prepare_dataset
 from heatstressbench.app.parquet import verify_parquet_result
 from heatstressbench.app.run import engine as runs
 from heatstressbench.app.run import lifecycle, performance
+from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.run.resolution import require_nasa_power_wind_heights
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import BundleError, RunError, VerificationError
 from heatstressbench.framework.execution import Measurement
-from heatstressbench.framework.records import canonical_json, read_object, sha256_file
+from heatstressbench.framework.records import canonical_json, sha256_file
 
 TEST_START = date(2025, 3, 15)
 TEST_END = date(2025, 3, 28)
@@ -569,7 +570,7 @@ def test_two_year_run_writes_annual_parquet_and_performance_combines_csv(
             assert verify_parquet_result(destination)["result_rows"] == 288
     assert runs.verify(output, workers=2)["status"] == "succeeded"
     finalized = lifecycle.finalize(output, pairwise=True)
-    assert finalized["state"]["analysis"]["status"] == "succeeded"
+    assert "state" not in finalized
     assert (output / "analysis" / "pairwise" / "pairwise-summary.csv").is_file()
 
     performance_output = tmp_path / "performance"
@@ -630,8 +631,7 @@ def test_two_year_resume_reexecutes_only_failed_target_year(
             cycles=1,
             timeout=5,
         )
-    state = read_object(output / "state.json")
-    failed = [key for key, value in state["units"].items() if value["status"] == "failed"]
+    failed = [key for key, value in run_state.iter_units(output) if value["status"] == "failed"]
     assert len(failed) == 1
 
     calls.clear()

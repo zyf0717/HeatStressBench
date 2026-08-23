@@ -12,7 +12,7 @@ from heatstressbench.app.config import template_yaml
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.data.sharded import prepare_dataset
 from heatstressbench.app.run import performance as performance_run
-from heatstressbench.app.run.service import execute_config, resume_run, verify_run
+from heatstressbench.app.run.service import execute_config, resume_run, status, verify_run
 from heatstressbench.app.run.state import iter_units, read_run_state
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import Measurement
@@ -175,6 +175,13 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert "verifying" not in phases
     assert state["phase"] == "succeeded"
     assert len(state["units"]) == 4
+    assert status(root)["units"] == {
+        "planned": 4,
+        "pending": 0,
+        "failed": 0,
+        "running": 0,
+        "succeeded": 4,
+    }
     assert len(calls) == 4
     assert (root / "results/performance/observations.csv").is_file()
     assert (root / "results/performance/summary.json").is_file()
@@ -187,7 +194,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     bundle_bytes = (root / "bundle-manifest.json").read_bytes()
     resumed = resume_run(root)
     assert resumed["already_completed"] is True
-    assert resumed["state"] == read_run_state(root)
+    assert "state" not in resumed
     assert len(calls) == 4
     assert canonical_json(_state(root)) == state_bytes
     assert (root / "bundle-manifest.json").read_bytes() == bundle_bytes

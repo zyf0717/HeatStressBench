@@ -504,7 +504,8 @@ def test_run_finalization_does_not_chmod_retained_results(tmp_path: Path, monkey
     finalized = run_lifecycle.finalize(output, pairwise=False)
 
     assert result["status"] == "succeeded"
-    assert finalized["state"]["phase"] == "succeeded"
+    assert "state" not in finalized
+    assert run_state.read_run_state(output)["phase"] == "succeeded"
 
 
 def test_run_success_resume_verify_and_closed_inventory(
@@ -527,6 +528,13 @@ def test_run_success_resume_verify_and_closed_inventory(
     assert state["format_version"] == 3
     assert state["verification"]["coverage_sha256"]
     assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
+    assert run_service.status(output)["units"] == {
+        "planned": len(TARGETS),
+        "pending": 0,
+        "failed": 0,
+        "running": 0,
+        "succeeded": len(TARGETS),
+    }
     assert result["status"] == "succeeded"
     assert "finalizing" in execution_phases
     assert "verifying" not in execution_phases
@@ -845,7 +853,8 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
 
     result = resume_run(root)
 
-    assert result["state"]["phase"] == "succeeded"
+    assert "state" not in result
+    assert run_state.read_run_state(root)["phase"] == "succeeded"
     assert len(result["contributions"]) == 1
     assert run_lifecycle.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
 
@@ -1142,7 +1151,8 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
     monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
     failures.clear()
     result = resume_run(root)
-    assert result["state"]["phase"] == "succeeded"
+    assert "state" not in result
+    assert run_state.read_run_state(root)["phase"] == "succeeded"
     assert (root / "diagnostics/failed-bundle-001.json").read_bytes() == failed_bundle
     assert (root / "bundle-manifest.json").is_file()
 
@@ -1226,7 +1236,8 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
     resumed = resume_run(output)
 
     assert resumed["already_completed"] is True
-    assert resumed["state"]["phase"] == "succeeded"
+    assert "state" not in resumed
+    assert run_state.read_run_state(output)["phase"] == "succeeded"
     assert calls == []
     state = _state(output)
     assert len(state["units"]["decomposition-sweep-all::heatstress"]["attempts"]) == 1

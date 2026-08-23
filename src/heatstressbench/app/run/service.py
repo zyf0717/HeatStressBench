@@ -240,7 +240,6 @@ def resume_run(
             "contributions": [],
             "manifest": manifest,
             "run": str(root.resolve()),
-            "state": existing_state,
         }
     provenance.require_execution_source(
         manifest.get("heatstressbench"),
@@ -276,6 +275,26 @@ def status(root: Path) -> dict[str, object]:
     manifest = loaded.manifest
     state = loaded.state
     counts = unit_counts(root)
+    execution = manifest.get("execution")
+    targets = execution.get("target_order") if isinstance(execution, dict) else None
+    if not isinstance(execution, dict) or not isinstance(targets, list):
+        raise RunError("run execution dimensions differ")
+    if manifest.get("purpose") == "performance":
+        performance = execution.get("performance")
+        if not isinstance(performance, dict):
+            raise RunError("performance execution dimensions differ")
+        planned = len(targets) * (
+            1 + int(performance["warmup_cycles"]) + int(performance["rounds"])
+        )
+    else:
+        shards = execution.get("shard_order")
+        if not isinstance(shards, list):
+            raise RunError("run execution dimensions differ")
+        planned = len(shards) * len(targets)
+    recorded = sum(counts.values())
+    if recorded > planned:
+        raise RunError("run unit count exceeds the execution plan")
+    counts = {"planned": planned, "pending": planned - recorded, **counts}
     contribution_root = root / "contribution" / "targets"
     contributions = (
         [str(path.resolve()) for path in sorted(contribution_root.iterdir()) if path.is_dir()]

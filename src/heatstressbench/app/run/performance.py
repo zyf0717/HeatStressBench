@@ -39,7 +39,7 @@ from heatstressbench.app.run.engine.planning import (
 )
 from heatstressbench.app.run.state import (
     initialize,
-    read,
+    read_run_state,
     set_phase,
     transition_unit,
     unit,
@@ -588,7 +588,7 @@ def verify(
     target_order = tuple(target_order_value) if isinstance(target_order_value, list) else ()
     if not isinstance(performance, dict) or not target_order or set(target_order) != set(targets):
         raise RunError("performance audit dimensions differ")
-    previous_phase = read(root).get("phase")
+    previous_phase = read_run_state(root).get("phase")
     if persist:
         set_phase(root, "verifying", section="verification", status="running")
     workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-verify-", dir=root.parent))
@@ -789,7 +789,7 @@ def execute(
         _write_results(root, manifest, calibration, observations, timeout)
         set_phase(root, "finalizing", section="execution", status="succeeded")
         set_phase(root, "analyzing", section="verification", status="succeeded")
-        return read(root)
+        return read_run_state(root)
     except Exception as error:
         set_phase(root, "failed", section="execution", status="failed", failure=str(error))
         raise
