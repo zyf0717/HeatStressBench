@@ -9,6 +9,7 @@ import sqlite3
 import statistics
 import tempfile
 from argparse import Namespace
+from contextlib import closing
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -96,7 +97,7 @@ def benchmark(arguments: Namespace) -> dict[str, object]:
         incomplete_query_ns = perf_counter_ns() - query_started
         wall_ns = perf_counter_ns() - wall_started
         path = root / run_state.STATE_FILENAME
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection:
             status_plan = connection.execute(
                 "EXPLAIN QUERY PLAN SELECT status, COUNT(*) FROM units GROUP BY status"
             ).fetchall()
