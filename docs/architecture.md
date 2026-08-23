@@ -96,3 +96,7 @@ and intrinsic analysis. Target configuration hashes do not vary by purpose.
 Workload projections are keyed by semantic profile, so targets with identical
 input semantics reuse one content-addressed CSV. The explicit profile selects the image
 adapter; the dispatcher does not infer execution behavior from configuration JSON.
+The complete projection vocabulary is `base`, `heatstress`, `julia`, and
+`pywbgt`; there is no translation layer between historical and current names.
+Generated target configurations use exact format version 3 for every purpose and
+provider, and adapters reject any other configuration shape or version.

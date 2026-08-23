@@ -85,7 +85,7 @@ outputs retain their producer-assigned permissions; recorded hashes, not read-on
 mode bits, provide tamper evidence. The exact input YAML bytes are retained as
 `input.yaml`.
 
-The stable v1 public surface is the documented `hsb` CLI, schema-5.x YAML, and
+The stable v1 public surface is the documented `hsb` CLI, schema-6.0 YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
 `heatstressbench.framework` are internal and may change without compatibility
 guarantees.
@@ -100,7 +100,7 @@ write-once execution manifest.
 
 ## Configuration
 
-The generated schema `5.0` file selects:
+The generated schema `6.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
@@ -126,10 +126,10 @@ Tg and Tnwb APIs and Thermofeel 2.3.0 uses the smallest version-pinned internal
 component surface available; both preserve the target's expression and operation
 order. Target recipes and capability records identify which strategy applies.
 
-Input YAML and resolved run manifests share contract version `5.0`. A minor
-contract update remains backward-readable within major version 5; other majors
-and newer unknown minors are rejected. Version 4.x, earlier numeric manifest
-versions, and schema-v1 YAML require the HeatStressBench revision that created them.
+Input YAML, resolved run manifests, and unit records require contract version
+`6.0` exactly. Other versions are rejected without migration or read-only
+fallback and require the HeatStressBench revision that created them. Mutable
+runtime state likewise requires `state.sqlite` format 4 exactly.
 
 Unknown fields, invalid source revisions, incompatible purpose fields, invalid CSV
 structure, unavailable credentials, Docker failures, and unwritable outputs are
