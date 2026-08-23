@@ -39,6 +39,7 @@ from heatstressbench.app.run.engine.planning import (
 )
 from heatstressbench.app.run.state import (
     initialize,
+    keepalive,
     read_run_state,
     set_phase,
     transition_unit,
@@ -703,7 +704,7 @@ def verify(
         remove_tree(workspace)
 
 
-def execute(
+def _execute(
     root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
 ) -> dict[str, object]:
     """Execute or resume performance units declared by an immutable manifest."""
@@ -795,3 +796,10 @@ def execute(
         raise
     finally:
         remove_tree(workspace)
+
+
+def execute(
+    root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
+) -> dict[str, object]:
+    with keepalive(root):
+        return _execute(root, manifest, prepared_dataset)

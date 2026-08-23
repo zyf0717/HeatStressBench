@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -169,6 +170,17 @@ def initialize(root: Path, run_id: str) -> dict[str, object]:
 def read_run_state(root: Path) -> dict[str, object]:
     with _connect(root) as connection:
         return _read_run_state(connection, root)
+
+
+@contextmanager
+def keepalive(root: Path) -> Iterator[None]:
+    """Keep WAL active while operations use independent transactional connections."""
+
+    connection = _connect(root)
+    try:
+        yield
+    finally:
+        connection.close()
 
 
 def read(root: Path) -> dict[str, object]:
