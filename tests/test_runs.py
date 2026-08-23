@@ -45,6 +45,14 @@ from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 
+def _state(root: Path) -> dict[str, object]:
+    return {**run_state.read_run_state(root), "units": dict(run_state.iter_units(root))}
+
+
+def _state_bytes(root: Path) -> bytes:
+    return canonical_json(_state(root))
+
+
 def test_external_dataset_source_is_resolved_by_content_identity(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -484,7 +492,7 @@ def test_run_finalization_does_not_chmod_retained_results(tmp_path: Path, monkey
         if path.is_relative_to(output / "results") or path in {
             output / "bundle-manifest.json",
             output / "run-manifest.json",
-            output / "state.json",
+            output / "state.sqlite",
         }:
             pytest.fail(f"retained run output must not be chmodded: {path}")
         original_chmod(path, mode)
@@ -496,7 +504,8 @@ def test_run_finalization_does_not_chmod_retained_results(tmp_path: Path, monkey
     finalized = run_lifecycle.finalize(output, pairwise=False)
 
     assert result["status"] == "succeeded"
-    assert finalized["state"]["phase"] == "succeeded"
+    assert "state" not in finalized
+    assert run_state.read_run_state(output)["phase"] == "succeeded"
 
 
 def test_run_success_resume_verify_and_closed_inventory(
@@ -515,10 +524,17 @@ def test_run_success_resume_verify_and_closed_inventory(
     monkeypatch.setattr(run_execution, "set_phase", record_execution_phase)
     output = tmp_path / "run"
     result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
-    state = read_object(output / "state.json")
-    assert state["format_version"] == 2
+    state = _state(output)
+    assert state["format_version"] == 4
     assert state["verification"]["coverage_sha256"]
     assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
+    assert run_service.status(output)["units"] == {
+        "planned": len(TARGETS),
+        "pending": 0,
+        "failed": 0,
+        "running": 0,
+        "succeeded": len(TARGETS),
+    }
     assert result["status"] == "succeeded"
     assert "finalizing" in execution_phases
     assert "verifying" not in execution_phases
@@ -531,11 +547,11 @@ def test_run_success_resume_verify_and_closed_inventory(
         return original_verification_phase(root, phase, **kwargs)
 
     monkeypatch.setattr(run_validation, "set_phase", record_verification_phase)
-    phase_before_verify = read_object(output / "state.json")["phase"]
+    phase_before_verify = run_state.read_run_state(output)["phase"]
     assert runs.verify(output)["status"] == "succeeded"
     assert verification_phases[0] == "verifying"
-    assert read_object(output / "state.json")["phase"] == phase_before_verify
-    state_before_read_only_verify = (output / "state.json").read_bytes()
+    assert run_state.read_run_state(output)["phase"] == phase_before_verify
+    state_before_read_only_verify = _state_bytes(output)
     monkeypatch.setattr(
         provenance,
         "resolve_source_identity",
@@ -544,7 +560,7 @@ def test_run_success_resume_verify_and_closed_inventory(
     monkeypatch.setattr(run_resolution, "external_dataset_source", lambda *_args: None)
     verification = run_service.verify_run(output)
     assert verification["persisted"] is False
-    assert (output / "state.json").read_bytes() == state_before_read_only_verify
+    assert _state_bytes(output) == state_before_read_only_verify
     monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
     assert result["manifest_type"] == "run"
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
@@ -562,10 +578,8 @@ def test_run_success_resume_verify_and_closed_inventory(
     )
     manifest_path = output / "run-manifest.json"
     manifest_bytes = manifest_path.read_bytes()
-    state_path = output / "state.json"
-    state = read_object(state_path)
-    state["research_note"] = "extension fields are advisory"
-    state_path.write_bytes(canonical_json(state))
+    with pytest.raises(RunError, match="structure differs"):
+        run_state.update_run_state(output, lambda state: state.update(research_note="unsupported"))
     assert runs.verify(output)["status"] == "succeeded"
     assert manifest_path.read_bytes() == manifest_bytes
 
@@ -590,7 +604,7 @@ def test_run_success_resume_verify_and_closed_inventory(
     assert runs.verify(output)["status"] == "succeeded"
 
 
-def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, monkeypatch) -> None:
+def test_v5_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
@@ -598,7 +612,7 @@ def test_v2_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     manifest_path = output / "run-manifest.json"
     manifest = read_object(manifest_path)
-    manifest["manifest_version"] = "2.0"
+    manifest["manifest_version"] = "5.0"
     manifest_path.chmod(0o644)
     manifest_path.write_bytes(canonical_json(manifest))
 
@@ -639,14 +653,12 @@ def test_shared_run_loader_cross_validates_state_and_rejects_symlink_root(
     assert loaded.root == root.resolve()
     assert loaded.state["run_id"] == loaded.manifest["id"]
 
-    state_path = root / "state.json"
-    state_bytes = state_path.read_bytes()
-    state = read_object(state_path)
-    state["run_id"] = "run-different"
-    state_path.write_bytes(canonical_json(state))
+    state = run_state.read_run_state(root)
+    original_run_id = state["run_id"]
+    run_state.update_run_state(root, lambda value: value.update(run_id="run-different"))
     with pytest.raises(RunError, match="identities differ"):
         load_run(root)
-    state_path.write_bytes(state_bytes)
+    run_state.update_run_state(root, lambda value: value.update(run_id=original_run_id))
 
     link = tmp_path / "linked-run"
     symlink_or_skip(link, root)
@@ -676,11 +688,11 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     assert root.parent == tmp_path / "result"
     assert root.name.startswith("wbgt-comparison-")
     manifest = load_run(root).manifest
-    state = read_object(root / "state.json")
+    state = _state(root)
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "5.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "6.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -834,13 +846,14 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
         execute_config(config)
 
     root = next((tmp_path / "result").iterdir())
-    assert read_object(root / "state.json")["phase"] == "analyzing"
+    assert run_state.read_run_state(root)["phase"] == "analyzing"
     assert (root / "contribution/targets/meteor/versions.yaml").is_file()
     assert not (root / "bundle-manifest.json").exists()
 
     result = resume_run(root)
 
-    assert result["state"]["phase"] == "succeeded"
+    assert "state" not in result
+    assert run_state.read_run_state(root)["phase"] == "succeeded"
     assert len(result["contributions"]) == 1
     assert run_lifecycle.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
 
@@ -985,24 +998,6 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     third_reservation.unlink()
 
 
-def test_state_read_validates_one_atomic_snapshot(tmp_path: Path, monkeypatch) -> None:
-    root = tmp_path / "run"
-    root.mkdir()
-    expected = run_state.initialize(root, "run-test")
-    original_read_text = Path.read_text
-
-    def replace_after_read(path: Path, *args, **kwargs) -> str:
-        content = original_read_text(path, *args, **kwargs)
-        changed = dict(expected)
-        changed["phase"] = "running"
-        path.write_bytes(canonical_json(changed))
-        return content
-
-    monkeypatch.setattr(Path, "read_text", replace_after_read)
-
-    assert run_state.read(root) == expected
-
-
 def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
     acquisition = tmp_path / "acquired"
     nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
@@ -1125,7 +1120,7 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
     assert len(roots) == 1
     root = roots[0]
     failed_bundle = (root / "bundle-manifest.json").read_bytes()
-    state_before_mismatch = (root / "state.json").read_bytes()
+    state_before_mismatch = _state_bytes(root)
     monkeypatch.setattr(
         provenance,
         "resolve_source_identity",
@@ -1133,11 +1128,12 @@ def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatc
     )
     with pytest.raises(RunError, match="source identity differs"):
         resume_run(root)
-    assert (root / "state.json").read_bytes() == state_before_mismatch
+    assert _state_bytes(root) == state_before_mismatch
     monkeypatch.setattr(provenance, "resolve_source_identity", lambda: dict(SOURCE_IDENTITY))
     failures.clear()
     result = resume_run(root)
-    assert result["state"]["phase"] == "succeeded"
+    assert "state" not in result
+    assert run_state.read_run_state(root)["phase"] == "succeeded"
     assert (root / "diagnostics/failed-bundle-001.json").read_bytes() == failed_bundle
     assert (root / "bundle-manifest.json").is_file()
 
@@ -1161,7 +1157,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         purpose="decomposition",
     )
 
-    assert result["manifest_version"] == "5.0"
+    assert result["manifest_version"] == "6.0"
     assert result["purpose"] == "decomposition"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
@@ -1170,7 +1166,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         artifact["path"]
         for artifact in result["dataset"]["analysis_artifacts"]  # type: ignore[index,union-attr]
     } == {"dataset/design-cases.csv", "dataset/design.json"}
-    state = read_object(tmp_path / "run" / "state.json")
+    state = _state(tmp_path / "run")
     for target in TARGETS:
         directory = tmp_path / "run" / "results" / "all" / "0001" / target
         manifest = read_object(directory / "result-manifest.json")
@@ -1221,9 +1217,10 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
     resumed = resume_run(output)
 
     assert resumed["already_completed"] is True
-    assert resumed["state"]["phase"] == "succeeded"
+    assert "state" not in resumed
+    assert run_state.read_run_state(output)["phase"] == "succeeded"
     assert calls == []
-    state = read_object(output / "state.json")
+    state = _state(output)
     assert len(state["units"]["decomposition-sweep-all::heatstress"]["attempts"]) == 1
     assert not (output / "diagnostics" / "recovery-bundle-001.json").exists()
 
@@ -1304,7 +1301,8 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     assert calls == list(TARGETS)
     partial = runs.verify(output)
     assert partial["status"] == "failed"
-    failed_state = read_object(output / "state.json")["units"]["generator-n-all::heatstress-jl"]
+    failed_state = run_state.unit(output, "generator-n-all::heatstress-jl")
+    assert failed_state is not None
     assert failed_state["status"] == "failed"
 
     failures.clear()
@@ -1312,7 +1310,8 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     resumed = runs.resume(output)
     assert calls == ["heatstress-jl"]
     assert resumed["status"] == "succeeded"
-    retried_state = read_object(output / "state.json")["units"]["generator-n-all::heatstress-jl"]
+    retried_state = run_state.unit(output, "generator-n-all::heatstress-jl")
+    assert retried_state is not None
     assert len(retried_state["attempts"]) == 2
 
 

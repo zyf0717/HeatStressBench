@@ -7,6 +7,7 @@ from pathlib import Path
 
 from heatstressbench.app.commands.common import emit
 from heatstressbench.app.run.service import analyze, execute, resume_run, status, verify_run
+from heatstressbench.app.run.state import read_run_state
 
 
 def analyze_run(args: argparse.Namespace) -> int:
@@ -27,12 +28,12 @@ def run(args: argparse.Namespace) -> int:
         dataset_source=Path(args.dataset_source) if args.dataset_source else None,
     )
     manifest = result["manifest"]
-    state = result["state"]
-    assert isinstance(manifest, dict) and isinstance(state, dict)
+    assert isinstance(manifest, dict)
     if args.json_output:
         emit(result)
         return 0
     root = result["run"]
+    state = read_run_state(Path(str(root)))
     targets = manifest["execution"]["target_order"]
     analysis = state["analysis"]
     dataset = manifest.get("dataset")
@@ -86,7 +87,7 @@ def run_status(args: argparse.Namespace) -> int:
         f"Run: {result['run']}\n"
         f"Phase: {result['phase']}\n"
         f"Units: {units['succeeded']} succeeded, {units['failed']} failed, "
-        f"{units['running']} running\n"
+        f"{units['running']} running, {units['pending']} pending / {units['planned']} planned\n"
         f"Dataset: {result['reproduction']['dataset']}\n"
         f"Runtime images: {result['reproduction']['runtime_images']}\n"
         f"Upstream sources: {result['reproduction']['upstream_sources']}"

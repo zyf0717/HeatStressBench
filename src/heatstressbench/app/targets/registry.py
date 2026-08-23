@@ -29,7 +29,7 @@ def profiles() -> tuple[TargetProfile, ...]:
             not isinstance(order, int)
             or isinstance(order, bool)
             or order < 1
-            or projection not in {"base", "julia", "legacy", "pywbgt"}
+            or projection not in {"base", "heatstress", "julia", "pywbgt"}
         ):
             raise TargetError(f"target execution profile is invalid: {target_id}")
         result.append(TargetProfile(target_id, order, str(projection)))

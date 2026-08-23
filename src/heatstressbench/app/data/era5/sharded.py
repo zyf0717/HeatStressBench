@@ -16,8 +16,6 @@ from heatstressbench.app.data.era5.core import (
     EXPECTED_UNITS,
 )
 from heatstressbench.app.data.sharded import MaterializedShard
-from heatstressbench.app.targets.registry import profiles as target_profiles
-from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
 from heatstressbench.errors import BundleError, RecordError
 from heatstressbench.framework.records import (
     canonical_json,
@@ -32,16 +30,6 @@ FORMAT_VERSION = 2
 VARIABLES = ("t2m", "d2m", "u10", "v10", "sp", "ssrd", "fdir")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _NETCDF_READ_LOCK = threading.Lock()
-_PROJECTION_TARGETS = {
-    profile.id: "modern" if profile.projection == "base" else profile.projection
-    for profile in target_profiles()
-}
-_PROJECTION_HEADERS = {
-    "legacy": BASE_HEADER,
-    "modern": BASE_HEADER,
-    "julia": JULIA_HEADER,
-    "pywbgt": PYWBGT_HEADER,
-}
 _REJECTION_REASONS = (
     "",
     "missing-source-value",
@@ -54,7 +42,6 @@ _REJECTION_REASONS = (
     "negative-direct-radiation",
     "direct-radiation-exceeds-ghi",
 )
-_PROJECTION_BATCH_CELLS = 2_048
 _BINARY64_EXACT_INTEGER_LIMIT = 2**52
 
 
@@ -435,85 +422,6 @@ def execution_shards(dataset: Era5RunDataset, maximum_rows: int) -> tuple[Era5Ex
     return tuple(shards)
 
 
-def _write_arrow_csv(projection: object, stream: object, write_options: object) -> None:
-    from heatstressbench.app.data.era5.materialization import _write_arrow_csv as write
-
-    write(projection, stream, write_options)
-
-
-def _formatted_projection_columns(
-    transformed: dict[str, object],
-    accepted_indices: object,
-    invariants: dict[str, object],
-    cell_slice: slice,
-    projection_names: frozenset[str],
-    wind_heights: frozenset[int] = frozenset({10}),
-) -> dict[str, object]:
-    from heatstressbench.app.data.era5.materialization import (
-        _formatted_projection_columns as format_columns,
-    )
-
-    return format_columns(
-        transformed,
-        accepted_indices,
-        invariants,
-        cell_slice,
-        projection_names,
-        wind_heights,
-    )
-
-
-def _arrow_projections(
-    columns: dict[str, object], projection_names: frozenset[str]
-) -> dict[str, object]:
-    from heatstressbench.app.data.era5.materialization import _arrow_projections as project
-
-    return project(columns, projection_names)
-
-
-def _source_batches(
-    dataset: Era5RunDataset,
-    shard: Era5ExecutionShard,
-    valid_times: tuple[datetime, ...],
-) -> list[tuple[tuple[tuple[int, int, float], ...], dict[str, object]]]:
-    from heatstressbench.app.data.era5.materialization import _source_batches as load
-
-    return load(dataset, shard, valid_times)
-
-
-def _transformed_batch(arrays: dict[str, object]) -> dict[str, object]:
-    from heatstressbench.app.data.era5.materialization import _transformed_batch as transform
-
-    return transform(arrays)
-
-
-def _format_fixed_array(
-    values: object,
-    digits: int,
-    *,
-    fallback: Callable[[int, float], str] | None = None,
-) -> tuple[object, int]:
-    from heatstressbench.app.data.era5.materialization import _format_fixed_array as format_values
-
-    return format_values(values, digits, fallback=fallback)
-
-
-def materialize_target_shards(
-    dataset: Era5RunDataset,
-    shard: Era5ExecutionShard,
-    output: Path,
-    targets: tuple[str, ...] | None = None,
-    wind_heights: Mapping[str, object] | None = None,
-) -> MaterializedShard:
-    """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
-
-    from heatstressbench.app.data.era5.materialization import (
-        materialize_target_shards as materialize,
-    )
-
-    return materialize(dataset, shard, output, targets, wind_heights)
-
-
 class Era5ShardedAdapter:
     """Common ERA5 implementation of the generic sharded run contract."""
 
@@ -616,6 +524,8 @@ class Era5ShardedAdapter:
         targets: tuple[str, ...] | None = None,
         wind_heights: Mapping[str, object] | None = None,
     ) -> MaterializedShard:
+        from heatstressbench.app.data.era5.materialization import materialize_target_shards
+
         return materialize_target_shards(
             self._dataset(dataset), self._shard(shard), output, targets, wind_heights
         )

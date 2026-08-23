@@ -7,10 +7,17 @@ from pathlib import Path
 
 from heatstressbench.app.data.sharded import ShardedDatasetAdapter
 from heatstressbench.app.run.common import now
-from heatstressbench.app.run.state import unit, unit_key, update
+from heatstressbench.app.run.state import (
+    incomplete_units,
+    iter_units,
+    unit_key,
+    unit_keys,
+    update_run_state,
+)
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     canonical_json,
+    read_object,
     safe_relative,
     sha256_bytes,
     sha256_file,
@@ -107,17 +114,96 @@ def cached_artifacts_present(destination: Path, state: object) -> bool:
     return False
 
 
-def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, object]) -> bool:
+def committed_artifacts_present(
+    destination: Path,
+    run: dict[str, object],
+    target: str,
+) -> bool:
+    """Check committed artifact structure and immutable identities without rehashing."""
+
+    execution = run.get("execution")
+    targets = run.get("targets")
+    target_record = targets.get(target) if isinstance(targets, dict) else None
+    image = target_record.get("image") if isinstance(target_record, dict) else None
+    configuration = target_record.get("configuration") if isinstance(target_record, dict) else None
+    if not all(isinstance(value, dict) for value in (execution, image, configuration)):
+        return False
+    assert (
+        isinstance(execution, dict) and isinstance(image, dict) and isinstance(configuration, dict)
+    )
+    manifest_path = destination / "result-manifest.json"
+    try:
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            return False
+        manifest = read_object(manifest_path)
+        if canonical_json(manifest) != manifest_path.read_bytes():
+            return False
+        if (
+            manifest.get("target_id") != target
+            or manifest.get("cycles") != execution.get("cycles")
+            or manifest.get("image_id") != image.get("resolved_id")
+        ):
+            return False
+        result_format = execution.get("result_format")
+        if result_format == "parquet":
+            if manifest.get("configuration_sha256") != configuration.get("sha256"):
+                return False
+            artifacts = manifest.get("artifacts")
+            if not isinstance(artifacts, list) or not artifacts:
+                return False
+            declared: set[str] = set()
+            for artifact in artifacts:
+                if not isinstance(artifact, dict):
+                    return False
+                relative = artifact.get("path")
+                digest = artifact.get("sha256")
+                size = artifact.get("size_bytes")
+                if (
+                    not isinstance(relative, str)
+                    or relative in declared
+                    or not isinstance(digest, str)
+                    or SHA256.fullmatch(digest) is None
+                    or not isinstance(size, int)
+                    or isinstance(size, bool)
+                    or size < 0
+                ):
+                    return False
+                path = destination / safe_relative(relative)
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+                    return False
+                declared.add(relative)
+            return "results.parquet" in declared
+        if result_format != "csv" or manifest.get("run_configuration_sha256") != configuration.get(
+            "sha256"
+        ):
+            return False
+        result_name = (
+            "evidence.csv" if execution.get("evidence_schema_id") is not None else "results.csv"
+        )
+        result = destination / result_name
+        if result.is_symlink() or not result.is_file():
+            return False
+        diagnostics = destination / "diagnostics.csv"
+        declared_diagnostics = {
+            "diagnostics_rows",
+            "diagnostics_sha256",
+        } <= set(manifest)
+        return declared_diagnostics == (diagnostics.is_file() and not diagnostics.is_symlink())
+    except (OSError, RecordError):
+        return False
+
+
+def run_artifacts_cached(root: Path, run: dict[str, object]) -> bool:
     """Check terminal unit evidence without restoring the source dataset."""
 
     execution = run.get("execution")
-    units = state.get("units")
-    if not isinstance(execution, dict) or not isinstance(units, dict):
+    if not isinstance(execution, dict):
         return False
     shards = execution.get("shard_order")
     targets = execution.get("target_order")
     if not isinstance(shards, list) or not isinstance(targets, list):
         return False
+    planned: set[str] = set()
     try:
         for shard in shards:
             if not isinstance(shard, dict):
@@ -137,14 +223,13 @@ def run_artifacts_cached(root: Path, run: dict[str, object], state: dict[str, ob
             for target in targets:
                 if not isinstance(target, str):
                     return False
-                record = units.get(unit_key(shard_id, target))
-                if not cached_verified(run, record) or not cached_artifacts_present(
-                    destination / target, record
-                ):
+                key = unit_key(shard_id, target)
+                planned.add(key)
+                if not committed_artifacts_present(destination / target, run, target):
                     return False
     except RecordError:
         return False
-    return True
+    return unit_keys(root) == planned and not incomplete_units(root)
 
 
 def record_unit_verification(run: dict[str, object], state: dict[str, object]) -> None:
@@ -165,11 +250,12 @@ def seal_verification_coverage(
     target_order = execution.get("target_order") if isinstance(execution, dict) else None
     if not isinstance(target_order, list):
         raise RunError("run target order differs")
+    units = dict(iter_units(root))
     records = []
     for shard in shards:
         for target in target_order:
             key = unit_key(adapter.shard_id(shard), target)
-            state = unit(root, key)
+            state = units.get(key)
             if not cached_verified(run, state):
                 raise RunError(f"run unit is not verified: {key}")
             assert isinstance(state, dict) and isinstance(state["verification"], dict)
@@ -196,4 +282,4 @@ def seal_verification_coverage(
             }
         )
 
-    return update(root, mutation)
+    return update_run_state(root, mutation)

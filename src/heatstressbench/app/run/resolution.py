@@ -114,7 +114,7 @@ def existing_source_root(path: Path) -> Path:
 
 
 def require_nasa_power_wind_heights(root: Path) -> None:
-    """Reject legacy POWER inputs before bundle/schema resolution obscures the remedy."""
+    """Reject obsolete POWER inputs before bundle/schema resolution obscures the remedy."""
 
     request_path = root / "requests.json"
     if request_path.is_file():

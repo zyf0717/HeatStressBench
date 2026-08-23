@@ -12,13 +12,10 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from time import perf_counter_ns
 
-import heatstressbench.app.data.era5.sharded as runtime
 from heatstressbench.app.data.era5.core import _fixed, coordinate_token
 from heatstressbench.app.data.era5.sharded import (
     _BINARY64_EXACT_INTEGER_LIMIT,
     _NETCDF_READ_LOCK,
-    _PROJECTION_HEADERS,
-    _PROJECTION_TARGETS,
     _REJECTION_REASONS,
     VARIABLES,
     Era5ExecutionShard,
@@ -29,10 +26,20 @@ from heatstressbench.app.data.sharded import (
     TargetShard,
     effective_wind_heights,
 )
+from heatstressbench.app.targets.registry import profiles as target_profiles
 from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
 from heatstressbench.app.wind import wind_speed_2m_liljegren
 from heatstressbench.errors import BundleError
-from heatstressbench.framework.records import canonical_json, sha256_bytes
+from heatstressbench.framework.records import canonical_json, sha256_bytes, sha256_file
+
+_PROJECTION_TARGETS = {profile.id: profile.projection for profile in target_profiles()}
+_PROJECTION_HEADERS = {
+    "base": BASE_HEADER,
+    "heatstress": BASE_HEADER,
+    "julia": JULIA_HEADER,
+    "pywbgt": PYWBGT_HEADER,
+}
+_PROJECTION_BATCH_CELLS = 2_048
 
 
 def _source_batches(
@@ -261,11 +268,11 @@ def _projection_invariants(
             [value - timedelta(minutes=30) for value in valid_times], dtype=object
         ),
     }
-    if projection_names & {"legacy", "pywbgt"}:
+    if projection_names & {"heatstress", "pywbgt"}:
         result["start"] = np.asarray(
             [(value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
         )
-    if projection_names & {"modern", "julia"}:
+    if projection_names & {"base", "julia"}:
         result["midpoint"] = np.asarray(
             [
                 (value - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -310,7 +317,7 @@ def _formatted_projection_columns(
         ("wind", 6),
         ("ghi", 9),
     ]
-    if projection_names - {"legacy"}:
+    if projection_names - {"heatstress"}:
         numeric_fields.extend((("pressure", 6), ("direct", 9)))
     for name, digits in numeric_fields:
         columns[name], _ = _format_fixed_array(np.asarray(transformed[name])[indices], digits)
@@ -331,7 +338,7 @@ def _formatted_projection_columns(
             raise BundleError("ERA5 wind-height conversion inputs differ") from error
         columns["wind_2m"], _ = _format_fixed_array(wind_2m, 6)
 
-    if not projection_names - {"legacy"}:
+    if not projection_names - {"heatstress"}:
         return columns
     ghi_text = np.asarray(columns["ghi"])
     direct_text = np.asarray(columns["direct"])
@@ -391,9 +398,9 @@ def _arrow_projections(
         shared["ghi"],
     )
     projections: dict[str, object] = {}
-    if "legacy" in projection_names:
+    if "heatstress" in projection_names:
         row_count = len(shared["row_id"])
-        projections["legacy"] = table(
+        projections["heatstress"] = table(
             base_names,
             (
                 *common_arrays,
@@ -404,7 +411,7 @@ def _arrow_projections(
                 pa.array(np.full(row_count, "0.8"), type=pa.string()),
             ),
         )
-    modern_arrays = (
+    base_arrays = (
         *common_arrays,
         shared.get("midpoint"),
         shared["longitude"],
@@ -412,17 +419,17 @@ def _arrow_projections(
         shared.get("pressure"),
         shared.get("fraction"),
     )
-    if "modern" in projection_names:
-        projections["modern"] = table(base_names, modern_arrays)
+    if "base" in projection_names:
+        projections["base"] = table(base_names, base_arrays)
     if "julia" in projection_names:
-        projections["julia"] = table(JULIA_HEADER, (*modern_arrays, shared["diffuse"]))
+        projections["julia"] = table(JULIA_HEADER, (*base_arrays, shared["diffuse"]))
     if "pywbgt" in projection_names:
         projections["pywbgt"] = table(
             PYWBGT_HEADER,
             (
-                *modern_arrays[:5],
+                *base_arrays[:5],
                 shared["end"],
-                *modern_arrays[6:],
+                *base_arrays[6:],
                 shared["start"],
             ),
         )
@@ -519,8 +526,8 @@ def materialize_target_shards(
             for cells, arrays in batches:
                 if tuple(invariants["cells"][cell_cursor : cell_cursor + len(cells)]) != cells:  # type: ignore[index]
                     raise BundleError(f"ERA5 shard cell ordering differs: {shard.id}")
-                for start in range(0, len(cells), runtime._PROJECTION_BATCH_CELLS):
-                    stop = min(start + runtime._PROJECTION_BATCH_CELLS, len(cells))
+                for start in range(0, len(cells), _PROJECTION_BATCH_CELLS):
+                    stop = min(start + _PROJECTION_BATCH_CELLS, len(cells))
                     batch_arrays = {name: value[:, start:stop] for name, value in arrays.items()}  # type: ignore[index]
                     phase_started = perf_counter_ns()
                     transformed = _transformed_batch(batch_arrays)
@@ -532,7 +539,7 @@ def materialize_target_shards(
                         rejected[_REJECTION_REASONS[int(code)]] += int(count)
                     accepted_indices = np.flatnonzero(reasons == 0)
                     phase_started = perf_counter_ns()
-                    columns = runtime._formatted_projection_columns(
+                    columns = _formatted_projection_columns(
                         transformed,
                         accepted_indices,
                         invariants,
@@ -555,7 +562,7 @@ def materialize_target_shards(
                         )
                         height_columns = dict(columns)
                         height_columns["wind"] = columns[f"wind_{height}m"]
-                        for profile, projection in runtime._arrow_projections(
+                        for profile, projection in _arrow_projections(
                             height_columns, height_profiles
                         ).items():
                             key = profile if height == 10 else f"{profile}-2m"
@@ -563,7 +570,7 @@ def materialize_target_shards(
                     timings["projection_assembly_ns"] += perf_counter_ns() - phase_started
                     phase_started = perf_counter_ns()
                     for name, projection in projections.items():
-                        runtime._write_arrow_csv(projection, streams[name], write_options)
+                        _write_arrow_csv(projection, streams[name], write_options)
                     timings["csv_write_ns"] += perf_counter_ns() - phase_started
                 cell_cursor += len(cells)
             if cell_cursor != len(invariants["cells"]):  # type: ignore[arg-type]
@@ -588,7 +595,7 @@ def materialize_target_shards(
         timings["coverage_validation_ns"] = perf_counter_ns() - phase_started
         phase_started = perf_counter_ns()
         projections = {
-            name: TargetShard(path, accepted, runtime.sha256_file(path), f"era5-{name}")
+            name: TargetShard(path, accepted, sha256_file(path), f"era5-{name}")
             for name, path in paths.items()
         }
         for path in paths.values():

@@ -22,7 +22,7 @@ def test_generates_valid_v5_release_candidate_configs(tmp_path: Path) -> None:
         path = tmp_path / f"release-{name}.yaml"
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
         resolved = resolve_config(load_yaml(path), check_environment=False)
-        assert value["schema_version"] == "5.0"
+        assert value["schema_version"] == "6.0"
         assert value["run"]["purpose"] == purpose
         assert resolved.purpose == purpose
         assert resolved.dataset.preset == preset

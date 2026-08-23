@@ -16,7 +16,8 @@ if (is.na(cycles) || cycles < 1L || !dir.exists(output_dir)) fail("invocation di
 if (!grepl("^sha256:[0-9a-f]{64}$", image_id)) fail("image identity differs")
 
 config_text <- paste(readLines(config_path, warn = FALSE), collapse = "")
-if (!grepl('"target_id":"meteor"', config_text, fixed = TRUE) ||
+if (!grepl('"format_version":3', config_text, fixed = TRUE) ||
+    !grepl('"target_id":"meteor"', config_text, fixed = TRUE) ||
     !grepl('"operation_id":"liljegren-outdoor-wbgt-v1"', config_text, fixed = TRUE)) {
   fail("run configuration does not support meteor")
 }

@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from heatstressbench.app.contracts import purpose_contract
-from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.provenance import validate_source_identity
 from heatstressbench.app.run.common import now, valid_reproduction
-from heatstressbench.app.run.state import read as read_state
+from heatstressbench.app.run.state import STATE_FILENAME, read_run_state
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import (
     atomic_write,
@@ -79,7 +79,7 @@ def _load_run_manifest(root: Path) -> dict[str, object]:
         canonical_json(value) != path.read_bytes()
         or set(value) != _RUN_FIELDS
         or value.get("manifest_type") != "run"
-        or not compatible_run_contract(value.get("manifest_version"))
+        or value.get("manifest_version") != RUN_CONTRACT_VERSION
         or not valid_reproduction(value.get("reproduction"))
         or not validate_source_identity(value.get("heatstressbench"))
         or not isinstance(value.get("id"), str)
@@ -103,12 +103,12 @@ def load_run(
     if candidate.is_symlink() or not candidate.is_dir():
         raise RunError(f"run is unavailable or unsafe: {candidate}")
     resolved = candidate.resolve(strict=True)
-    for name in (RUN_MANIFEST_FILENAME, "state.json"):
+    for name in (RUN_MANIFEST_FILENAME, STATE_FILENAME):
         path = resolved / name
         if path.is_symlink() or not path.is_file():
             raise RunError(f"run record is unavailable or unsafe: {path}")
     manifest = _load_run_manifest(resolved)
-    state = read_state(resolved)
+    state = read_run_state(resolved)
     if state.get("run_id") != manifest.get("id"):
         raise RunError("run manifest and state identities differ")
     execution = state.get("execution")

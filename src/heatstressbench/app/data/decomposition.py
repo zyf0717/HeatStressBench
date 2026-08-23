@@ -405,7 +405,7 @@ def _boundary_specs() -> tuple[dict[str, object], ...]:
         )
     for value in ("9.999", "10", "10.001", "14.999", "15", "15.001", "899.999", "900", "900.001"):
         add(
-            f"legacy-radiation-{value}",
+            f"shortwave-threshold-{value}",
             {"solar_radiation_w_m2": value},
             "solar_radiation_w_m2",
             "shared",
@@ -423,7 +423,7 @@ def _boundary_specs() -> tuple[dict[str, object], ...]:
             ("above", str(Decimal(centre) + Decimal("0.001"))),
         ):
             add(
-                f"legacy-zenith-{radians}-{suffix}",
+                f"solar-zenith-threshold-{radians}-{suffix}",
                 {
                     "latitude_deg_north": latitude,
                     "longitude_deg_east": "0",

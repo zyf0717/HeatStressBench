@@ -105,6 +105,7 @@ def main(arguments: list[str]) -> None:
         fail("cycles or run configuration is malformed")
     if (
         cycles < 1
+        or config.get("format_version") != 3
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
         or config.get("target_id") != "pywbgt"
         or config.get("mode") != "native-use"

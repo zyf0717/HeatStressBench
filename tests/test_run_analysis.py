@@ -19,6 +19,7 @@ from heatstressbench.app.contracts import (
     DECOMPOSITION_EVIDENCE_SCHEMA_ID,
 )
 from heatstressbench.app.run import lifecycle
+from heatstressbench.app.run import state as run_state
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import RunError
 from heatstressbench.framework.records import canonical_json
@@ -41,6 +42,36 @@ SCHEMA = pa.schema(
         pa.field("tnwb_c", pa.float64(), nullable=True),
     ]
 )
+
+
+def _write_state(root: Path, run_id: str, units: dict[str, dict[str, object]]) -> None:
+    run_state.initialize(root, run_id)
+
+    def complete(value: dict[str, object]) -> None:
+        value["phase"] = "analyzing"
+        execution = value["execution"]
+        verification = value["verification"]
+        assert isinstance(execution, dict) and isinstance(verification, dict)
+        execution["status"] = "succeeded"
+        verification.update({"completed_at_utc": "2025-01-01T00:10:00Z", "status": "succeeded"})
+
+    run_state.update_run_state(root, complete)
+    for key, value in units.items():
+        shard_id, target_id = key.rsplit("::", 1)
+        value.update(
+            {
+                "failure": None,
+                "manifest_type": "run-state",
+                "manifest_version": "6.0",
+                "projection": {},
+                "shard_id": shard_id,
+                "target_id": target_id,
+                "verification": {"status": "succeeded"},
+            }
+        )
+        run_state.write_unit(root, key, value)
+
+
 OFFSETS = {
     "heatstress": 0.0,
     "heatstress-r": 0.5,
@@ -184,7 +215,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "5.0",
+                "manifest_version": "6.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "comparison",
@@ -204,26 +235,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
             }
         )
     )
-    (root / "state.json").write_bytes(
-        canonical_json(
-            {
-                "analysis": {"completed_at_utc": None, "failure": None, "status": "pending"},
-                "execution": {"completed_at_utc": None, "failure": None, "status": "succeeded"},
-                "finished_at_utc": None,
-                "format_version": 2,
-                "phase": "analyzing",
-                "run_id": "run-test",
-                "started_at_utc": "2025-01-01T00:00:00Z",
-                "units": units,
-                "updated_at_utc": "2025-01-01T00:10:00Z",
-                "verification": {
-                    "completed_at_utc": "2025-01-01T00:10:00Z",
-                    "failure": None,
-                    "status": "succeeded",
-                },
-            }
-        )
-    )
+    _write_state(root, "run-test", units)
     return root
 
 
@@ -351,22 +363,28 @@ def test_analysis_rejects_invalid_run_results(tmp_path: Path, defect: str) -> No
             bad_status_value=defect == "status-value",
         )
     else:
-        path = root / ("state.json" if defect == "running" else "run-manifest.json")
-        run = json.loads(path.read_text())
         if defect == "running":
-            run["verification"]["status"] = "running"
+
+            def mark_running(value: dict[str, object]) -> None:
+                verification = value["verification"]
+                assert isinstance(verification, dict)
+                verification["status"] = "running"
+
+            run_state.update_run_state(root, mark_running)
         else:
+            path = root / "run-manifest.json"
+            run = json.loads(path.read_text())
             run["manifest_type"] = "unknown"
-        path.write_bytes(canonical_json(run))
+            path.write_bytes(canonical_json(run))
     with pytest.raises(RunError):
         analyze_run(root)
 
 
-def test_analysis_rejects_legacy_interrupted_attempt(tmp_path: Path) -> None:
+def test_analysis_rejects_unclosed_prior_attempt(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    state_path = root / "state.json"
-    root_state = json.loads(state_path.read_text())
-    state = root_state["units"]["2025-01-01-0001::heatstress"]
+    key = "2025-01-01-0001::heatstress"
+    state = run_state.unit(root, key)
+    assert state is not None
     state["attempts"].insert(
         0,
         {
@@ -377,7 +395,7 @@ def test_analysis_rejects_legacy_interrupted_attempt(tmp_path: Path) -> None:
             "started_at_utc": "2025-01-01T00:00:00Z",
         },
     )
-    state_path.write_bytes(canonical_json(root_state))
+    run_state.write_unit(root, key, state)
 
     with pytest.raises(RunError, match="state is malformed"):
         analyze_run(root)
@@ -504,7 +522,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "5.0",
+                "manifest_version": "6.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "decomposition",
                 "reproduction": {
@@ -523,26 +541,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
             }
         )
     )
-    (root / "state.json").write_bytes(
-        canonical_json(
-            {
-                "analysis": {"completed_at_utc": None, "failure": None, "status": "pending"},
-                "execution": {"completed_at_utc": None, "failure": None, "status": "succeeded"},
-                "finished_at_utc": None,
-                "format_version": 2,
-                "phase": "analyzing",
-                "run_id": "run-decomposition-test",
-                "started_at_utc": "2025-01-01T00:00:00Z",
-                "units": units,
-                "updated_at_utc": "2025-01-01T00:10:00Z",
-                "verification": {
-                    "completed_at_utc": "2025-01-01T00:10:00Z",
-                    "failure": None,
-                    "status": "succeeded",
-                },
-            }
-        )
-    )
+    _write_state(root, "run-decomposition-test", units)
 
     analysis = analyze_run(root)
     run_record, run_targets, cycles = load_decomposition_run(root)
@@ -578,8 +577,8 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     assert "Pairwise comparison by decomposition scenario" in (output / "report.md").read_text()
 
 
-def test_decomposition_loader_rejects_legacy_run_record(tmp_path: Path) -> None:
-    root = tmp_path / "legacy"
+def test_decomposition_loader_rejects_obsolete_run_record(tmp_path: Path) -> None:
+    root = tmp_path / "obsolete"
     root.mkdir()
     (root / "run.json").write_text("{}", encoding="ascii")
     with pytest.raises(RunError, match="run record is unavailable"):

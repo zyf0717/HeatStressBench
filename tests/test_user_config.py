@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from heatstressbench.app import manifests
 from heatstressbench.app.cli import main
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
 from heatstressbench.app.datasets.canonical import FIELDS
@@ -59,19 +58,10 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
 
 
-def test_contract_minor_compatibility_is_backward_only(monkeypatch) -> None:
-    monkeypatch.setattr(manifests, "RUN_CONTRACT_VERSION", "3.1")
-
-    assert manifests.compatible_run_contract("3.0")
-    assert manifests.compatible_run_contract("3.1")
-    assert not manifests.compatible_run_contract("3.2")
-    assert not manifests.compatible_run_contract("4.0")
-    assert not manifests.compatible_run_contract(3.0)
-
-
-def test_v4_config_is_rejected_after_purpose_contract_break(tmp_path: Path) -> None:
-    legacy = template_yaml().replace('schema_version: "5.0"', 'schema_version: "4.0"')
-    diagnostics = _diagnostics(_write_config(tmp_path / "legacy.yaml", legacy))
+@pytest.mark.parametrize("version", ("5.0", "6.1", "7.0"))
+def test_only_current_contract_is_accepted(tmp_path: Path, version: str) -> None:
+    obsolete = template_yaml().replace('schema_version: "6.0"', f'schema_version: "{version}"')
+    diagnostics = _diagnostics(_write_config(tmp_path / "obsolete.yaml", obsolete))
     assert any(item.code == "CONFIG_SCHEMA" for item in diagnostics)
 
 
@@ -83,7 +73,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "5.0"
+    assert result["schema_version"] == "6.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -157,10 +147,10 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
     assert caught.value.diagnostics[0].line == 2
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.1", 3, True])
+@pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.0", "5.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "5.0"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "6.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(

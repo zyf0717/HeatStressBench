@@ -47,7 +47,7 @@ flowchart TD
     purpose -- "performance" --> performancePlan["Materialize combined per-profile workloads"]
     plan --> performancePlan
 
-    comparisonPlan --> identity["Write input.yaml, target snapshots, run-manifest.json, and initial state.json"]
+    comparisonPlan --> identity["Write input.yaml, target snapshots, run-manifest.json, and initial state.sqlite"]
     decompositionPlan --> identity
     performancePlan --> identity
     configs --> identity
@@ -60,14 +60,14 @@ flowchart TD
 
     containers --> validate["Validate purpose artifact and write controller-owned manifest"]
     validate --> durable["Commit direct results, evidence, or bounded performance report"]
-    validate --> checkpoint["Atomically checkpoint attempt and validation evidence in state.json"]
+    validate --> checkpoint["Transactionally checkpoint attempt and validation evidence in state.sqlite"]
     durable --> finalize["Finalize verification; record row-artifact coverage"]
     checkpoint --> finalize
 
     finalize --> analyses["Run or skip purpose-appropriate analysis"]
     analyses --> candidates["Write contribution candidates for verified unlisted versions"]
     candidates --> bundle["Write terminal bundle-manifest.json"]
-    bundle --> succeeded["Mark state.json succeeded"]
+    bundle --> succeeded["Mark state.sqlite succeeded"]
 ```
 
 Any unit failure leaves its attempt history and logs in the run. `hsb resume`
@@ -89,10 +89,14 @@ numerical agreement, decomposition attributes implementation differences, and
 performance measures native calculation time. Comparison, decomposition, and
 performance share dataset resolution, target
 snapshots, image identities, one execution-unit boundary, `run-manifest.json`,
-`state.json`, and bundle inventory. Their differences are declared by a small
+`state.sqlite`, and bundle inventory. Their differences are declared by a small
 purpose contract: scheduler, timing authority, adapter output, retained schema,
 and intrinsic analysis. Target configuration hashes do not vary by purpose.
 
 Workload projections are keyed by semantic profile, so targets with identical
 input semantics reuse one content-addressed CSV. The explicit profile selects the image
 adapter; the dispatcher does not infer execution behavior from configuration JSON.
+The complete projection vocabulary is `base`, `heatstress`, `julia`, and
+`pywbgt`; there is no translation layer between historical and current names.
+Generated target configurations use exact format version 3 for every purpose and
+provider, and adapters reject any other configuration shape or version.

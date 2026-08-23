@@ -11,7 +11,8 @@ image_id <- Sys.getenv("HSB_IMAGE_ID")
 if (is.na(cycles) || cycles < 1L || !dir.exists(args[[2L]]) ||
     !grepl("^sha256:[0-9a-f]{64}$", image_id)) fail("invocation differs")
 config_text <- paste(readLines(args[[4L]], warn = FALSE), collapse = "")
-if (!grepl('"target_id":"heatstress"', config_text, fixed = TRUE) ||
+if (!grepl('"format_version":3', config_text, fixed = TRUE) ||
+    !grepl('"target_id":"heatstress"', config_text, fixed = TRUE) ||
     !grepl('"operation_id":"liljegren-outdoor-wbgt-v1"', config_text, fixed = TRUE) ||
     !grepl('"mode":"native-use"', config_text, fixed = TRUE)) fail("run configuration differs")
 config_digest <- strsplit(system2("sha256sum", args[[4L]], stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
@@ -19,7 +20,7 @@ expected <- c("row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s", "s
 input <- read.csv(args[[1L]], stringsAsFactors = FALSE, check.names = FALSE)
 if (!identical(names(input), expected) || nrow(input) < 1L || anyDuplicated(input$row_id)) fail("input differs")
 times <- as.POSIXct(input$timestamp_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
-if (anyNA(times) || any(format(times, "%M:%S", tz = "UTC") != "00:00") || any(input$pressure_hpa != 1010) || any(input$direct_fraction != 0.8)) fail("legacy input capability differs")
+if (anyNA(times) || any(format(times, "%M:%S", tz = "UTC") != "00:00") || any(input$pressure_hpa != 1010) || any(input$direct_fraction != 0.8)) fail("fixed input capability differs")
 suppressPackageStartupMessages(library(HeatStress))
 results_path <- file.path(args[[2L]], "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")

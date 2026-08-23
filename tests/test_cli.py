@@ -76,7 +76,7 @@ def test_decomposition_sweep_builds_and_verifies(tmp_path: Path, capsys) -> None
     assert _payload(capsys)["omitted_cases"] == 578
 
 
-def test_legacy_orchestration_surfaces_are_removed() -> None:
+def test_obsolete_orchestration_surfaces_are_removed() -> None:
     for command in (
         ["run", "start", "dataset", "output"],
         ["workflow", "start", "numeric-comparison"],

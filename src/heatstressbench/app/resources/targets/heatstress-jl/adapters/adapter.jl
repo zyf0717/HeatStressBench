@@ -24,7 +24,7 @@ cycles !== nothing && cycles > 0 || fail("cycles must be a positive integer")
 isdir(output_dir) || fail("output directory does not exist")
 occursin(r"^sha256:[0-9a-f]{64}$", image_id) || fail("image identity differs")
 config_content = read(config_path, String)
-occursin("\"format_version\":1", config_content) || fail("run configuration is malformed")
+occursin("\"format_version\":3", config_content) || fail("run configuration is malformed")
 occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_content) ||
     fail("run configuration operation differs")
 occursin("\"heatstress-jl\"", config_content) ||

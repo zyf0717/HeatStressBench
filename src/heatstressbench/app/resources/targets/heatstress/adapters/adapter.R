@@ -20,7 +20,7 @@ config_digest <- strsplit(
   "[[:space:]]+"
 )[[1L]][[1L]]
 config_text <- paste(readLines(config_path, warn = FALSE), collapse = "")
-if (!grepl('"format_version":1', config_text, fixed = TRUE) ||
+if (!grepl('"format_version":3', config_text, fixed = TRUE) ||
     !grepl('"operation_id":"liljegren-outdoor-wbgt-v1"', config_text, fixed = TRUE) ||
     !grepl('"heatstress"', config_text, fixed = TRUE)) {
   fail("run configuration does not support heatstress")
@@ -101,7 +101,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    "{\"adapter_revision\":\"heatstress-wbgt-legacy-common-v3\",",
+    "{\"adapter_revision\":\"heatstress-wbgt-fixed-controls-v4\",",
     "\"cycles\":%d,\"compute_duration_ns\":%.0f,\"format_version\":1,",
     "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",

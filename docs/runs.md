@@ -6,7 +6,8 @@ Each run directory uses this layout:
 RUN/
 ├── input.yaml
 ├── run-manifest.json
-├── state.json
+├── state.sqlite
+├── operational-timings.jsonl
 ├── dataset/
 ├── targets/
 ├── results/
@@ -27,7 +28,7 @@ flowchart TD
     input["input.yaml<br/>exact user bytes"] --> manifest["run-manifest.json<br/>write-once resolved authority"]
     resolved["Dataset identity, target snapshots, images, schedule, and policy"] --> manifest
     manifest --> engine["Manifest-authoritative execution"]
-    engine <--> state["state.json<br/>atomic mutable checkpoints"]
+    engine <--> state["state.sqlite<br/>transactional mutable checkpoints"]
     engine --> results["results/<br/>purpose-specific target artifacts or performance observations"]
     results --> verification["Inline verification evidence and aggregate coverage digest"]
     verification --> state
@@ -45,13 +46,14 @@ scheduler, timeout policy, and shard identities are resolved, but before measure
 execution. Comparison workload identities are checkpointed as shards are
 materialized; performance workload identities are resolved into the manifest
 before timing begins. The manifest contains no status. Resume reads it and retries
-incomplete units from `state.json`; it never reparses `input.yaml`.
-Contract version `5.0` makes purpose, projection profile, adapter invocation, and
+incomplete units from indexed SQLite metadata; it never reparses `input.yaml`.
+Contract version `6.0` makes purpose, projection profile, adapter invocation, and
 retained artifact schema separate identities. Audit concurrency remains
 invocation-scoped.
 
-Resume trusts checkpointed content identities, checks safe regular-file paths and
-exact recorded sizes, and materializes only shards containing incomplete units.
+Resume checks controller-owned result manifests, immutable target identities, safe
+regular-file paths, and exact recorded sizes without hashing large payloads, and
+materializes only shards containing incomplete units.
 Run outputs retain their producer-assigned permissions. `hsb verify RUN` forces
 full workload and result rehashing and validation; use it before publication or
 archival.
@@ -94,6 +96,19 @@ path and size; only `hsb verify` establishes current content identity after a ru
 The `artifacts` inventory is the sole per-unit artifact authority in current state;
 path/hash aliases and inferred default execution fields are not accepted.
 
+`state.sqlite` format 4 contains exact aggregate lifecycle JSON and exact canonical
+per-unit JSON, with
+indexed status and verification columns for resume and status. It is mutable
+bookkeeping rather than scientific authority; result artifacts and their manifests
+remain independently verifiable. WAL transactions make each checkpoint atomic,
+while resume reconciles the unavoidable filesystem/SQLite commit boundary.
+The database must already exist for every read and mutation; missing, malformed,
+extended, or other-format state is rejected without creating or migrating a file.
+
+Run, resume, and finalization JSON responses do not embed mutable unit state. Use
+`hsb status RUN --json` for aggregate lifecycle fields and SQL-derived `planned`,
+`pending`, `running`, `failed`, and `succeeded` unit counts.
+
 `hsb verify RUN` is a separate audit branch:
 
 ```mermaid
@@ -111,10 +126,10 @@ hsb verify RUN --workers 8
 Audit is parallel by shard. Without `--workers`, concurrency is the smaller of
 the available CPU count and shard count; it is never manifest identity.
 
-Input YAML and run manifests share contract version `5.0`. Readers accept the
-same major through their own current minor; incompatible majors and newer unknown minors
-fail closed. Version 4.x runs, numeric legacy manifests, and schema-v1 YAML have
-no migration or non-mutating compatibility path and require their originating revision.
+Input YAML, run manifests, and unit records require contract version `6.0`
+exactly. Every other contract version fails closed. There is no migration,
+read-only fallback, or historical checkpoint reader; prior runs require their
+originating revision.
 
 Passing an existing `run-manifest.json` to `hsb run` creates a new run ID and
 output directory while checking the recorded dataset, target recipe, generated

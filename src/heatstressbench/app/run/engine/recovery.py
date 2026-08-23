@@ -14,9 +14,9 @@ from heatstressbench.app.run.engine.planning import (
     selected_dates,
     state_key,
 )
-from heatstressbench.app.run.evidence import cached_artifacts_present, cached_verified
+from heatstressbench.app.run.evidence import committed_artifacts_present
 from heatstressbench.app.run.manifests import load_run
-from heatstressbench.app.run.state import unit
+from heatstressbench.app.run.state import incomplete_units, unit_keys
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.errors import ExecutionError, RunError
 from heatstressbench.framework.execution import inspect_image
@@ -145,16 +145,8 @@ def require_images(
     assert isinstance(execution, dict)
     target_order = execution.get("target_order")
     assert isinstance(target_order, list)
-    incomplete = {
-        target
-        for shard in shards
-        for target in target_order
-        if not cached_verified(run, unit(root, state_key(adapter, shard, target)))
-        or not cached_artifacts_present(
-            result_path(root, adapter, shard, target),
-            unit(root, state_key(adapter, shard, target)),
-        )
-    }
+    candidates = execution_candidates(root, run, adapter, shards)
+    incomplete = {target for _shard, target in candidates}
     for target in incomplete:
         record = targets[target]
         assert isinstance(record, dict)
@@ -164,6 +156,34 @@ def require_images(
             inspect_image(str(image["resolved_id"]))
         except ExecutionError as error:
             raise RunError(f"run image is unavailable: {target}") from error
+
+
+def execution_candidates(
+    root: Path,
+    run: dict[str, object],
+    adapter: ShardedDatasetAdapter,
+    shards: tuple[object, ...],
+) -> set[tuple[str, str]]:
+    execution = run.get("execution")
+    target_order = execution.get("target_order") if isinstance(execution, dict) else None
+    if not isinstance(target_order, list):
+        raise RunError("run target order differs")
+    existing = unit_keys(root)
+    incomplete = {record[0] for record in incomplete_units(root)}
+    candidates: set[tuple[str, str]] = set()
+    for shard in shards:
+        shard_id = adapter.shard_id(shard)
+        for target in target_order:
+            key = state_key(adapter, shard, target)
+            if (
+                key not in existing
+                or key in incomplete
+                or not committed_artifacts_present(
+                    result_path(root, adapter, shard, target), run, target
+                )
+            ):
+                candidates.add((shard_id, target))
+    return candidates
 
 
 def resume(
@@ -182,15 +202,7 @@ def resume(
     )
     prepared = restore_dataset(root, run, dataset, external_source)
     shards = run_shards(run, prepared)
-    needs_execution = any(
-        not cached_verified(run, unit(root, state_key(prepared.adapter, shard, target)))
-        or not cached_artifacts_present(
-            result_path(root, prepared.adapter, shard, target),
-            unit(root, state_key(prepared.adapter, shard, target)),
-        )
-        for shard in shards
-        for target in run["execution"]["target_order"]  # type: ignore[index]
-    )
+    needs_execution = bool(execution_candidates(root, run, prepared.adapter, shards))
     if not needs_execution:
         return {**verify_prepared(root, prepared), "resumed_execution": False}
     require_images(run, prepared.adapter, shards, root)

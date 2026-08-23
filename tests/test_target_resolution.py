@@ -12,30 +12,30 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress",
-    ): "a79a36fbf33673caf205fdbebf8e752353ff743aeef347f8e28b93dcf9c6de15",
+    ): "2a6f84258b4cbb07f5c2da60697c2d978e5d819b910f4567d208dab754adef2d",
     (
         "nasa-power",
         "heatstress-r",
-    ): "6669757befd8f072716f3f1c5e9fc00f5d877ec74ce6ce334886df9de88eb406",
+    ): "fa4e96a6bdb90b2d3c4f9904af2692cf4b4561516842f5c57507f1ba6fc862aa",
     (
         "nasa-power",
         "heatstress-jl",
-    ): "768aae8a9f0615148a1c499f069996bc281a37e1a5fa740b9ec571a92ff65797",
+    ): "b1f4351ee8886fcfe8028d7a87f55b2ed752ade82b7c765de283dabea377928c",
     (
         "nasa-power",
         "liljegren-c",
-    ): "0dafa6cc16c599d23f08066fe6beefefafd3301183c109fb37f394a1ce8eac87",
+    ): "c7719ab98c9150924237d10fc096148929d345a11b5b2532ce9a625e01e4d3c8",
     (
         "nasa-power",
         "thermofeel",
-    ): "e6514aa60e47282e5b2ba4b11d9402f28ecbcaba6d2547ed51d73544beff5c15",
-    ("nasa-power", "pywbgt"): "e2b60a77574525884dba5cdd816d8b0c41ae9b80c52b137e2ac9c5888ed8f598",
-    ("era5", "heatstress"): "048dfba570bc6bb6389db610d24f391ed1f31a5f0681f7dc87718511d755ec42",
-    ("era5", "heatstress-r"): "95b5766e85cfdbda978ccaa61735bd572d89e2a9a4e273403c161d5f7e22ffc3",
-    ("era5", "heatstress-jl"): "91c83ad90ba9c463801d2ff911e2dcefa0a84b62aad4be96b8a54f331c95ce47",
-    ("era5", "liljegren-c"): "b4fa9bdb2230813966f1fefe7430cf6407de16673c8c07a47734fb66bed6e670",
-    ("era5", "thermofeel"): "6682b67078e79e9247164a2f2688eeb5343982907441ff47fd8ab387c4aa3549",
-    ("era5", "pywbgt"): "857ade1febfe2a7e07f12d1d1ec7a5282d21b53f99acd61b9d9522831180ee29",
+    ): "865213ca44c8f7d0026b2ad12654d1aa1e3b6e730e13369ed7c49c2c365b3bf4",
+    ("nasa-power", "pywbgt"): "955b276dd63ff5802e84512ed25ff8a567c617f9bf42aa5ee5acaba02bfc52b5",
+    ("era5", "heatstress"): "84618d07ca1c56682024a9992f185b6faad2bc38b929172c8e66d974c74c7405",
+    ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
+    ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
+    ("era5", "liljegren-c"): "82ceb9dbbe194c195b4f19edcd740d24e96f473623812bed7b6b0be031beacd8",
+    ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
+    ("era5", "pywbgt"): "26c662d84f875ef3e37284f85340f3176cd3da4aeb5be703ff01213d9d33b164",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -49,10 +49,17 @@ _GOLDEN_FIELDS = (
 )
 
 
+@pytest.mark.parametrize("variant", ("generated", "decomposition", "nasa-power", "era5"))
+@pytest.mark.parametrize("target", TARGETS)
+def test_target_configurations_use_one_current_format(variant: str, target: str) -> None:
+    value = resolve_target_configuration(target, variant).value
+
+    assert value["format_version"] == 3
+    assert str(value["configuration_id"]).endswith("-v4")
+
+
 @pytest.mark.parametrize(("variant", "target"), _REALISTIC_GOLDENS)
-def test_realistic_resolution_preserves_legacy_effective_semantics(
-    variant: str, target: str
-) -> None:
+def test_realistic_resolution_preserves_effective_semantics(variant: str, target: str) -> None:
     value = resolve_target_configuration(target, variant).value
     normalized = {field: value[field] for field in _GOLDEN_FIELDS}
     assert (

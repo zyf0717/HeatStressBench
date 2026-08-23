@@ -30,7 +30,7 @@ from heatstressbench.app.config.yaml import LoadedYaml
 from heatstressbench.app.datasets.csv import CsvValidation
 from heatstressbench.app.datasets.registry import provider_ids
 from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
-from heatstressbench.app.manifests import RUN_CONTRACT_VERSION, compatible_run_contract
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.targets.registry import target_ids
 from heatstressbench.app.targets.versions import default_version, resolve_version
 from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
@@ -94,7 +94,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         raise DiagnosticError(diagnostics)
 
     schema_version = _required(loaded, root, "schema_version", "", diagnostics)
-    if not compatible_run_contract(schema_version):
+    if schema_version != RUN_CONTRACT_VERSION:
         diagnostics.append(
             _diagnostic(
                 loaded,
@@ -368,7 +368,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             seen_targets.add(target_id)
             wind_height = target_raw.get("wind_height_m")
             if target_id in CONFIGURABLE_WIND_TARGETS:
-                if schema_version == RUN_CONTRACT_VERSION and "wind_height_m" not in target_raw:
+                if "wind_height_m" not in target_raw:
                     diagnostics.append(
                         _diagnostic(
                             loaded,
@@ -379,8 +379,6 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                             hint="Set wind_height_m to 2 or 10.",
                         )
                     )
-                if wind_height is None and schema_version != RUN_CONTRACT_VERSION:
-                    wind_height = 10
                 if wind_height not in {2, 10} or isinstance(wind_height, bool):
                     diagnostics.append(
                         _diagnostic(

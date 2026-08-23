@@ -10,7 +10,7 @@
       "mode": "configurable",
       "value": "0.05"
     },
-    "legacy_tolerance": {
+    "solver_acceptance_tolerance_k": {
       "mapping": "root, residual, and dew-point equivalent controls",
       "mode": "equivalent",
       "value": "0.0001"
