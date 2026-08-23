@@ -12,6 +12,7 @@ from argparse import Namespace
 from pathlib import Path
 from time import perf_counter_ns
 
+from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.run import state as run_state
 
 DEFAULT_UNITS = 20_000
@@ -25,7 +26,7 @@ def _unit(index: int, status: str) -> dict[str, object]:
         "attempts": [],
         "failure": None,
         "manifest_type": "run-state",
-        "manifest_version": "5.0",
+        "manifest_version": RUN_CONTRACT_VERSION,
         "projection": None,
         "result": None,
         "shard_id": shard,
