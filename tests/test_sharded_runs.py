@@ -166,7 +166,7 @@ def test_retry_closes_interrupted_attempt(monkeypatch: pytest.MonkeyPatch) -> No
     assert state["attempts"] == [interrupted, attempt]
 
 
-def test_validation_rejects_legacy_interrupted_attempt() -> None:
+def test_validation_rejects_unclosed_prior_attempt() -> None:
     shard = FakeShard("part-a-1", "part-a", 1, 1)
     completed = {
         "completed_at_utc": "2025-01-01T00:02:00Z",

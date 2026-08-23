@@ -410,7 +410,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     assert calls == list(selected) * 2
     assert {path.name for _target, path in workloads} == {
         "julia.csv",
-        "modern.csv",
+        "base.csv",
         "pywbgt.csv",
     }
     timing_events = [

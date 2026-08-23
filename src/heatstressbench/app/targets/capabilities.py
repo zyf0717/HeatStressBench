@@ -13,6 +13,7 @@ from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 _OPERATION = "liljegren-outdoor-wbgt-v1"
+TARGET_CONFIGURATION_FORMAT_VERSION = 3
 _REALISTIC_CONTROLS = {
     "heatstress": {
         "air_temperature_c",
@@ -316,12 +317,12 @@ def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
         }
     )
     return {
-        "configuration_id": f"hsb-resolved-wbgt-{variant}-{target}-v2",
+        "configuration_id": f"hsb-resolved-wbgt-{variant}-{target}-v4",
         "controls": {
             control: _realistic_control(variant, target, control)
             for control in sorted(_REALISTIC_CONTROLS[target])
         },
-        "format_version": 2,
+        "format_version": TARGET_CONFIGURATION_FORMAT_VERSION,
         "mapping_revision": _MAPPING_REVISIONS[variant][target],
         "mode": "native-use",
         "native_controls": _NATIVE_CONTROLS[target],
@@ -376,9 +377,9 @@ def _generated(
             "mapping_revision": capability["mapping_revision"],
             "sha256": capability_digest,
         },
-        "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v2",
+        "configuration_id": f"hsb-resolved-wbgt-generated-{target}-v4",
         "controls": capability["controls"],
-        "format_version": 1,
+        "format_version": TARGET_CONFIGURATION_FORMAT_VERSION,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-input-v1"},
         "target_id": target,
@@ -388,7 +389,7 @@ def _generated(
 
 def _decomposition(target: str, version: str) -> dict[str, object]:
     return {
-        "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v2",
+        "configuration_id": f"hsb-resolved-wbgt-decomposition-{target}-v4",
         "controls": {
             "direct_fraction": _DECOMPOSITION_DIRECT[target],
             "pressure_hpa": (
@@ -398,7 +399,7 @@ def _decomposition(target: str, version: str) -> dict[str, object]:
             ),
             "timestamp_policy": "utc-hour",
         },
-        "format_version": 1,
+        "format_version": TARGET_CONFIGURATION_FORMAT_VERSION,
         "operation_id": _OPERATION,
         "source": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
         "target_id": target,
@@ -444,7 +445,7 @@ def resolve_target_configuration(
         raise TargetError(f"target configuration is unavailable: {target}/{variant}")
     if target in CONFIGURABLE_WIND_TARGETS:
         value["wind_input"] = _wind_input(variant, wind_height_m)
-        value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v3"
+        value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v4"
     content = canonical_json(value)
     return ResolvedTargetConfiguration(
         str(value["configuration_id"]),

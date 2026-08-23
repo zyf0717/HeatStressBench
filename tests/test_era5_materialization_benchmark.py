@@ -56,13 +56,13 @@ class FakeAdapter:
     ) -> MaterializedShard:
         del dataset, shard, targets, wind_heights
         output.mkdir(parents=True)
-        paths = {name: output / f"{name}.csv" for name in ("legacy", "modern", "julia", "pywbgt")}
+        paths = {name: output / f"{name}.csv" for name in ("heatstress", "base", "julia", "pywbgt")}
         targets = {
-            "heatstress": "legacy",
-            "heatstress-r": "modern",
+            "heatstress": "heatstress",
+            "heatstress-r": "base",
             "heatstress-jl": "julia",
-            "liljegren-c": "modern",
-            "thermofeel": "modern",
+            "liljegren-c": "base",
+            "thermofeel": "base",
             "pywbgt": "pywbgt",
         }
         workloads = {}
@@ -115,8 +115,8 @@ def test_benchmark_measures_four_physical_workloads_and_cleans(tmp_path: Path, m
         assert run["workspace"] is None
         assert set(run["phase_timings_ns"]) == benchmark_script.EXPECTED_MATERIALIZATION_TIMINGS
         assert run["cleanup_duration_s"] >= 0
-        modern = next(item for item in run["physical_workloads"] if item["path"] == "modern.csv")
-        assert modern["targets"] == ["heatstress-r", "liljegren-c", "thermofeel"]
+        base = next(item for item in run["physical_workloads"] if item["path"] == "base.csv")
+        assert base["targets"] == ["heatstress-r", "liljegren-c", "thermofeel"]
     assert not tuple(work_root.iterdir())
     assert set(result["benchmark_timings_s"]) == {
         "dataset_verification",

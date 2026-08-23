@@ -11,10 +11,18 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app.data.era5 import materialization as era5_materialization
 from heatstressbench.app.data.era5 import monthly as era5_monthly_sharded
 from heatstressbench.app.data.era5 import sharded as era5_sharded
 from heatstressbench.app.data.era5.core import _fixed, coordinate_token
 from heatstressbench.app.data.era5.global_source import VerifiedEra5Acquisition
+from heatstressbench.app.data.era5.materialization import (
+    _PROJECTION_HEADERS,
+    _format_fixed_array,
+    _source_batches,
+    _transformed_batch,
+    materialize_target_shards,
+)
 from heatstressbench.app.data.era5.monthly import (
     Era5MonthlyDataset,
     Era5MonthlyDay,
@@ -24,17 +32,12 @@ from heatstressbench.app.data.era5.monthly import (
     verify_monthly_era5_dataset,
 )
 from heatstressbench.app.data.era5.sharded import (
-    _PROJECTION_HEADERS,
     Era5ArrayLoader,
     Era5Day,
     Era5ExecutionShard,
     Era5ShardedDataset,
-    _format_fixed_array,
     _latitude_chunk_size,
-    _source_batches,
-    _transformed_batch,
     execution_shards,
-    materialize_target_shards,
 )
 from heatstressbench.app.data.sharded import adapter_for_manifest
 from heatstressbench.errors import BundleError
@@ -335,16 +338,14 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "pressure_hpa": "1000.000000",
         "direct_fraction": "0.333333333",
     }
-    legacy = materialize_target_shards(
-        dataset, shards[0], tmp_path / "legacy-only", ("heatstress",)
+    heatstress = materialize_target_shards(
+        dataset, shards[0], tmp_path / "heatstress-only", ("heatstress",)
     )
-    modern = materialize_target_shards(
-        dataset, shards[0], tmp_path / "modern-only", ("liljegren-c",)
-    )
-    assert set(legacy.targets) == {"heatstress"}
-    assert {path.name for path in (tmp_path / "legacy-only").iterdir()} == {"legacy.csv"}
-    assert set(modern.targets) == {"liljegren-c"}
-    assert {path.name for path in (tmp_path / "modern-only").iterdir()} == {"modern.csv"}
+    base = materialize_target_shards(dataset, shards[0], tmp_path / "base-only", ("liljegren-c",))
+    assert set(heatstress.targets) == {"heatstress"}
+    assert {path.name for path in (tmp_path / "heatstress-only").iterdir()} == {"heatstress.csv"}
+    assert set(base.targets) == {"liljegren-c"}
+    assert {path.name for path in (tmp_path / "base-only").iterdir()} == {"base.csv"}
 
 
 def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dict[str, bytes]:
@@ -388,7 +389,7 @@ def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dic
             )
             longitude = _fixed(dataset.longitude[longitude_index], 4)
             latitude = _fixed(dataset.latitude[latitude_index], 4)
-            modern = (
+            base = (
                 row_id,
                 air,
                 dew,
@@ -400,7 +401,7 @@ def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dic
                 pressure,
                 fraction,
             )
-            writers["legacy"].writerow(
+            writers["heatstress"].writerow(
                 (
                     row_id,
                     air,
@@ -414,8 +415,8 @@ def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dic
                     "0.8",
                 )
             )
-            writers["modern"].writerow(modern)
-            writers["julia"].writerow((*modern, diffuse))
+            writers["base"].writerow(base)
+            writers["julia"].writerow((*base, diffuse))
             writers["pywbgt"].writerow(
                 (
                     row_id,
@@ -464,8 +465,8 @@ def test_columnar_projection_matches_frozen_scalar_oracle_and_golden_hashes(
     assert actual == expected
     assert {name: hashlib.sha256(value).hexdigest() for name, value in actual.items()} == {
         "julia": "e2a543265511290d36fef063b0563d81e5c2f6f732a9c9ef190c8103381d250b",
-        "legacy": "ab5b74a18a5c81595a3d4adc5a51de3d996bf074ef3300f383f8262a6c1fc05d",
-        "modern": "8c2334d8adfa9dac788907846ff29eb5a9be8f5bcbd535b40ec986660a49b2ee",
+        "heatstress": "ab5b74a18a5c81595a3d4adc5a51de3d996bf074ef3300f383f8262a6c1fc05d",
+        "base": "8c2334d8adfa9dac788907846ff29eb5a9be8f5bcbd535b40ec986660a49b2ee",
         "pywbgt": "bd1cdb2d901823d9d51896ffa60ad00a90ad7f0b4278cfe8a6f35d4ef82f445a",
     }
     assert all(b"\r" not in value and b'"' not in value for value in actual.values())
@@ -561,9 +562,9 @@ def test_projection_batch_partition_preserves_all_identities(
     tmp_path: Path, monkeypatch, batch_cells: int
 ) -> None:
     dataset = _MemoryDataset(25, reject_one=True)
-    monkeypatch.setattr(era5_sharded, "_PROJECTION_BATCH_CELLS", 2_049)
+    monkeypatch.setattr(era5_materialization, "_PROJECTION_BATCH_CELLS", 2_049)
     expected = materialize_target_shards(dataset, dataset.shard(), tmp_path / "expected")
-    monkeypatch.setattr(era5_sharded, "_PROJECTION_BATCH_CELLS", batch_cells)
+    monkeypatch.setattr(era5_materialization, "_PROJECTION_BATCH_CELLS", batch_cells)
 
     actual = materialize_target_shards(dataset, dataset.shard(), tmp_path / "actual")
 
@@ -573,9 +574,9 @@ def test_projection_batch_partition_preserves_all_identities(
     assert actual.row_ids_sha256 == expected.row_ids_sha256
     assert actual.materialization_sha256 == expected.materialization_sha256
     assert _workload_identities(actual) == _workload_identities(expected)
-    modern = actual.targets["thermofeel"].path.read_bytes()
-    assert modern.count(b"row_id,") == 1
-    assert modern.count(b"\n") == actual.row_count + 1
+    base = actual.targets["thermofeel"].path.read_bytes()
+    assert base.count(b"row_id,") == 1
+    assert base.count(b"\n") == actual.row_count + 1
 
 
 def test_two_metre_projection_is_derived_once_without_changing_native_targets(
@@ -595,8 +596,8 @@ def test_two_metre_projection_is_derived_once_without_changing_native_targets(
     with result.targets["thermofeel"].path.open(encoding="ascii", newline="") as stream:
         native = next(csv.DictReader(stream))
 
-    assert result.targets["heatstress"].path.name == "legacy-2m.csv"
-    assert result.targets["thermofeel"].path.name == "modern.csv"
+    assert result.targets["heatstress"].path.name == "heatstress-2m.csv"
+    assert result.targets["thermofeel"].path.name == "base.csv"
     assert float(converted["wind_speed_m_s"]) < float(native["wind_speed_m_s"])
     assert native["wind_speed_m_s"] == "1.414214"
 
@@ -605,9 +606,9 @@ def test_default_projection_batch_bound_preserves_2049_cell_boundary(
     tmp_path: Path, monkeypatch
 ) -> None:
     dataset = _MemoryDataset(2_049, reject_one=True)
-    monkeypatch.setattr(era5_sharded, "_PROJECTION_BATCH_CELLS", 2_049)
+    monkeypatch.setattr(era5_materialization, "_PROJECTION_BATCH_CELLS", 2_049)
     single = materialize_target_shards(dataset, dataset.shard(), tmp_path / "single")
-    monkeypatch.setattr(era5_sharded, "_PROJECTION_BATCH_CELLS", 2_048)
+    monkeypatch.setattr(era5_materialization, "_PROJECTION_BATCH_CELLS", 2_048)
 
     split = materialize_target_shards(dataset, dataset.shard(), tmp_path / "split")
 
@@ -628,19 +629,19 @@ def test_materialization_failure_removes_all_partial_workloads(
     output = tmp_path / failure
     if failure == "format":
         monkeypatch.setattr(
-            era5_sharded,
+            era5_materialization,
             "_formatted_projection_columns",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("format failed")),
         )
     elif failure == "arrow":
         monkeypatch.setattr(
-            era5_sharded,
+            era5_materialization,
             "_arrow_projections",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("arrow failed")),
         )
     elif failure.startswith("write-"):
         fail_at = int(failure.removeprefix("write-"))
-        original_write = era5_sharded._write_arrow_csv
+        original_write = era5_materialization._write_arrow_csv
         calls = 0
 
         def failing_write(projection: object, stream: object, options: object) -> None:
@@ -650,10 +651,10 @@ def test_materialization_failure_removes_all_partial_workloads(
                 raise OSError("write failed")
             original_write(projection, stream, options)
 
-        monkeypatch.setattr(era5_sharded, "_write_arrow_csv", failing_write)
+        monkeypatch.setattr(era5_materialization, "_write_arrow_csv", failing_write)
     elif failure == "hash":
         monkeypatch.setattr(
-            era5_sharded,
+            era5_materialization,
             "sha256_file",
             lambda _path: (_ for _ in ()).throw(OSError("hash failed")),
         )
@@ -819,7 +820,7 @@ def test_vectorized_transform_preserves_rejection_precedence() -> None:
     arrays["ssrd"][0, 8] = 3600
     arrays["fdir"][0, 8] = 7200
 
-    transformed = era5_sharded._transformed_batch(arrays)
+    transformed = era5_materialization._transformed_batch(arrays)
 
     assert [era5_sharded._REJECTION_REASONS[int(code)] for code in transformed["reasons"]] == [
         "missing-source-value",
@@ -845,7 +846,7 @@ def test_vectorized_radiation_adjustment_statuses_match_scalar_semantics() -> No
         "fdir": np.ma.asarray([[0.0, -1.8, 7201.8, 1800.0]]),
     }
 
-    transformed = era5_sharded._transformed_batch(arrays)
+    transformed = era5_materialization._transformed_batch(arrays)
 
     assert transformed["reasons"].tolist() == [0, 0, 0, 0]
     assert transformed["statuses"].tolist() == [

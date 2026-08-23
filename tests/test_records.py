@@ -16,7 +16,7 @@ from heatstressbench.framework import records
 def test_atomic_write_retries_transient_windows_replace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "state.json"
+    path = tmp_path / "record.json"
     path.write_bytes(b"old\n")
     replace = records.os.replace
     attempts = 0
@@ -36,13 +36,13 @@ def test_atomic_write_retries_transient_windows_replace(
 
     assert attempts == 3
     assert path.read_bytes() == b"new\n"
-    assert not tuple(tmp_path.glob(".state.json.*.tmp"))
+    assert not tuple(tmp_path.glob(".record.json.*.tmp"))
 
 
 def test_atomic_write_exhaustion_preserves_target_and_cleans_temporary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "state.json"
+    path = tmp_path / "record.json"
     path.write_bytes(b"old\n")
 
     monkeypatch.setattr(records, "_WINDOWS", True)
@@ -57,13 +57,13 @@ def test_atomic_write_exhaustion_preserves_target_and_cleans_temporary(
         records.atomic_write(path, b"new\n")
 
     assert path.read_bytes() == b"old\n"
-    assert not tuple(tmp_path.glob(".state.json.*.tmp"))
+    assert not tuple(tmp_path.glob(".record.json.*.tmp"))
 
 
 def test_atomic_write_uses_unique_temporary_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "state.json"
+    path = tmp_path / "record.json"
     temporary_names: list[str] = []
     replace = records._replace
 
@@ -78,7 +78,7 @@ def test_atomic_write_uses_unique_temporary_names(
 
     assert len(set(temporary_names)) == 2
     assert all(
-        name.startswith(".state.json.") and name.endswith(".tmp") for name in temporary_names
+        name.startswith(".record.json.") and name.endswith(".tmp") for name in temporary_names
     )
     assert path.read_bytes() == b"two\n"
 
@@ -287,7 +287,7 @@ def test_state_mutation_requires_existing_database(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing semantics regression")
 def test_atomic_write_waits_for_open_windows_reader(tmp_path: Path) -> None:
-    path = tmp_path / "state.json"
+    path = tmp_path / "record.json"
     path.write_bytes(b"old\n")
     reader = path.open("rb")
     reader.read(1)

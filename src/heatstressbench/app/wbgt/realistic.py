@@ -43,7 +43,7 @@ def projection_profile(variant: str, target_id: str, wind_height_m: int) -> str:
     if variant == "generated":
         return f"canonical-{wind_height_m}m"
     cohort = (
-        "legacy-heatstress"
+        "heatstress-fixed-controls"
         if target_id == "heatstress"
         else "julia-diffuse"
         if target_id == "heatstress-jl"
@@ -290,7 +290,7 @@ def project_realistic_workload(
         )
         for ordinal, (row, wind) in enumerate(zip(rows, winds, strict=True), start=1):
             projected_id = f"wbgt-row-{ordinal:08d}"
-            legacy = target_id == "heatstress"
+            fixed_controls = target_id == "heatstress"
             source_start = datetime.strptime(
                 row["interval_start_utc"], "%Y-%m-%dT%H:%M:%SZ"
             ).replace(tzinfo=UTC)
@@ -298,7 +298,7 @@ def project_realistic_workload(
                 source_start + timedelta(hours=1)
                 if target_id == "pywbgt"
                 else source_start
-                if legacy
+                if fixed_controls
                 else datetime.strptime(
                     row["solar_geometry_time_utc"], "%Y-%m-%dT%H:%M:%SZ"
                 ).replace(tzinfo=UTC)
@@ -312,8 +312,8 @@ def project_realistic_workload(
                 supplied_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 row["longitude_deg_east"],
                 row["latitude_deg_north"],
-                "1010" if legacy else row["pressure_hpa"],
-                "0.8" if legacy else row["direct_fraction"],
+                "1010" if fixed_controls else row["pressure_hpa"],
+                "0.8" if fixed_controls else row["direct_fraction"],
             ]
             if target_id == "heatstress-jl":
                 fields.append(row["normalized_dhi_w_m2"])
@@ -344,7 +344,7 @@ def project_gridded_realistic_workload(
     wind_height_m: int = 10,
     wind_values: Sequence[str] | None = None,
 ) -> RealisticProjection:
-    """Project canonical ERA5 gridded rows without changing NASA compatibility paths."""
+    """Project canonical ERA5 gridded rows through target-native input contracts."""
 
     if target_id not in TARGETS:
         raise RunError(f"unknown realistic target: {target_id}")
@@ -398,12 +398,12 @@ def project_gridded_realistic_workload(
         )
         for ordinal, (row, wind) in enumerate(zip(rows, winds, strict=True), start=1):
             projected_id = f"wbgt-row-{ordinal:08d}"
-            legacy = target_id == "heatstress"
+            fixed_controls = target_id == "heatstress"
             supplied_time = (
                 row["interval_end_utc"]
                 if target_id == "pywbgt"
                 else row["interval_start_utc"]
-                if legacy
+                if fixed_controls
                 else row["solar_geometry_time_utc"]
             )
             fields = [
@@ -415,8 +415,8 @@ def project_gridded_realistic_workload(
                 supplied_time,
                 row["longitude_deg_east"],
                 row["latitude_deg_north"],
-                "1010" if legacy else row["pressure_hpa"],
-                "0.8" if legacy else row["direct_fraction"],
+                "1010" if fixed_controls else row["pressure_hpa"],
+                "0.8" if fixed_controls else row["direct_fraction"],
             ]
             if target_id == "heatstress-jl":
                 fields.append(row["normalized_dhi_w_m2"])

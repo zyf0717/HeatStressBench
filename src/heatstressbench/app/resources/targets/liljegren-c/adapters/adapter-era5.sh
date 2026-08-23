@@ -7,6 +7,7 @@ fail() { echo "adapter-error: $1" >&2; exit 2; }
 [ -d "$2" ] && [ -f "$4" ] || fail "invocation differs"
 case "${HSB_IMAGE_ID:-}" in sha256:????????????????????????????????????????????????????????????????) ;; *) fail "image identity differs" ;; esac
 grep -F '"target_id":"liljegren-c"' "$4" >/dev/null || fail "run configuration differs"
+grep -F '"format_version":3' "$4" >/dev/null || fail "run configuration format differs"
 grep -F '"operation_id":"liljegren-outdoor-wbgt-v1"' "$4" >/dev/null || fail "run operation differs"
 grep -F '"mode":"native-use"' "$4" >/dev/null || fail "run mode differs"
 grep -F '"terrain":"rural"' "$4" >/dev/null || fail "terrain control differs"

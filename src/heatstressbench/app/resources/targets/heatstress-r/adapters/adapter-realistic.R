@@ -11,7 +11,8 @@ image_id <- Sys.getenv("HSB_IMAGE_ID")
 if (is.na(cycles) || cycles < 1L || !dir.exists(args[[2L]]) ||
     !grepl("^sha256:[0-9a-f]{64}$", image_id)) fail("invocation differs")
 config_text <- paste(readLines(args[[4L]], warn = FALSE), collapse = "")
-if (!grepl('"target_id":"heatstress-r"', config_text, fixed = TRUE) ||
+if (!grepl('"format_version":3', config_text, fixed = TRUE) ||
+    !grepl('"target_id":"heatstress-r"', config_text, fixed = TRUE) ||
     !grepl('"operation_id":"liljegren-outdoor-wbgt-v1"', config_text, fixed = TRUE) ||
     !grepl('"mode":"native-use"', config_text, fixed = TRUE)) fail("run configuration differs")
 config_digest <- strsplit(system2("sha256sum", args[[4L]], stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]

@@ -188,7 +188,7 @@ def main(arguments: list[str]) -> None:
     except (UnicodeDecodeError, json.JSONDecodeError):
         fail("run configuration is malformed")
     if (
-        config.get("format_version") not in {1, 2}
+        config.get("format_version") != 3
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
         or config.get("target_id") != "thermofeel"
     ):

@@ -46,7 +46,7 @@ def test_framework_does_not_import_application() -> None:
         assert not any(name.startswith("heatstressbench.app") for name in imports), path
 
 
-def test_legacy_orchestration_architecture_is_absent() -> None:
+def test_obsolete_orchestration_architecture_is_absent() -> None:
     removed = (
         ROOT / "src/heatstressbench/app" / ("cam" + "paigns"),
         ROOT / "src/heatstressbench/app/runs",
@@ -62,7 +62,7 @@ def test_legacy_orchestration_architecture_is_absent() -> None:
     assert "runs" not in index()
 
 
-def test_run_architecture_has_one_state_system_and_no_legacy_vocabulary() -> None:
+def test_run_architecture_has_one_state_system_and_no_obsolete_vocabulary() -> None:
     python = [
         path
         for root in (ROOT / "src/heatstressbench", ROOT / "scripts")

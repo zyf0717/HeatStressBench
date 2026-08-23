@@ -26,6 +26,24 @@ def test_target_configuration_is_independent_of_run_purpose(variant: str) -> Non
     assert "execution_mode" not in configuration.value
 
 
+def test_target_invocation_adapters_require_current_configuration_format() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    adapters = [
+        path
+        for path in resources.glob("*/adapters/adapter*")
+        if path.suffix in {".R", ".jl", ".py", ".sh"}
+    ]
+
+    assert adapters
+    for adapter in adapters:
+        content = adapter.read_text()
+        assert (
+            '"format_version":3' in content
+            or '\\"format_version\\":3' in content
+            or 'config.get("format_version") != 3' in content
+        ), adapter
+
+
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
     content = b"#!/bin/sh\ncanonical bytes\n"
     commit = "a" * 40

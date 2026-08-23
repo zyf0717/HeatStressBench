@@ -380,7 +380,7 @@ def test_analysis_rejects_invalid_run_results(tmp_path: Path, defect: str) -> No
         analyze_run(root)
 
 
-def test_analysis_rejects_legacy_interrupted_attempt(tmp_path: Path) -> None:
+def test_analysis_rejects_unclosed_prior_attempt(tmp_path: Path) -> None:
     root = _run(tmp_path)
     key = "2025-01-01-0001::heatstress"
     state = run_state.unit(root, key)
@@ -577,8 +577,8 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
     assert "Pairwise comparison by decomposition scenario" in (output / "report.md").read_text()
 
 
-def test_decomposition_loader_rejects_legacy_run_record(tmp_path: Path) -> None:
-    root = tmp_path / "legacy"
+def test_decomposition_loader_rejects_obsolete_run_record(tmp_path: Path) -> None:
+    root = tmp_path / "obsolete"
     root.mkdir()
     (root / "run.json").write_text("{}", encoding="ascii")
     with pytest.raises(RunError, match="run record is unavailable"):

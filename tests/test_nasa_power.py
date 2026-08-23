@@ -155,10 +155,10 @@ def test_requests_support_inclusive_cross_year_month_ranges() -> None:
     assert expected_rows(requests(date(2024, 2, 28), date(2024, 3, 1))) == 12 * 3 * 24
 
 
-def test_legacy_acquisition_requires_non_destructive_wind_height_redownload(
+def test_obsolete_acquisition_requires_non_destructive_wind_height_redownload(
     tmp_path: Path,
 ) -> None:
-    acquisition = tmp_path / "legacy"
+    acquisition = tmp_path / "obsolete"
     acquisition.mkdir()
     record = nasa_power_source.request_record(SPECIFICATIONS)
     record["parameters"] = [value for value in record["parameters"] if value != "WS2M"]
@@ -168,7 +168,7 @@ def test_legacy_acquisition_requires_non_destructive_wind_height_redownload(
         RunError,
         match=(
             r"lacks required WS2M and WS10M.*"
-            r"legacy-wind-heights --from 2025-03 --to 2025-03"
+            r"obsolete-wind-heights --from 2025-03 --to 2025-03"
         ),
     ):
         require_nasa_power_wind_heights(acquisition)

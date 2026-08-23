@@ -34,7 +34,7 @@ occursin(r"^sha256:[0-9a-f]{64}$", image_id) || fail("image identity differs")
 config_content = read(config_path)
 config_digest = bytes2hex(sha256(config_content))
 config_text = String(config_content)
-occursin("\"format_version\":2", config_text) || fail("run configuration is malformed")
+occursin("\"format_version\":3", config_text) || fail("run configuration is malformed")
 occursin("\"operation_id\":\"liljegren-outdoor-wbgt-v1\"", config_text) ||
     fail("run configuration operation differs")
 occursin("\"target_id\":\"heatstress-jl\"", config_text) ||

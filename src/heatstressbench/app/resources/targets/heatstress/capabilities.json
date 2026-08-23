@@ -15,7 +15,7 @@
       "mode": "fixed",
       "value": "0.05"
     },
-    "legacy_tolerance": {
+    "solver_acceptance_tolerance_k": {
       "mapping": "wbgt.Liljegren tolerance",
       "mode": "configurable",
       "value": "0.0001"
@@ -31,12 +31,12 @@
       "value": "1010"
     },
     "residual_tolerance_k": {
-      "mapping": "legacy tolerance acceptance",
+      "mapping": "target solver tolerance acceptance",
       "mode": "equivalent",
       "value": "0.0001"
     },
     "root_tolerance_k": {
-      "mapping": "stats::optimize tolerance 0.0001; closest modern location control 0.000001",
+      "mapping": "stats::optimize tolerance 0.0001; closest explicit location control 0.000001",
       "mode": "equivalent",
       "value": "0.000001"
     },
@@ -55,7 +55,7 @@
       "value": "1"
     }
   },
-  "execution": {"projection": "legacy"},
+  "execution": {"projection": "heatstress"},
   "format_version": 1,
   "input": {
     "batching": "scalar-location public calls in row order",
@@ -70,7 +70,7 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "heatstress-wbgt-legacy-common-v1",
+  "mapping_revision": "heatstress-wbgt-fixed-controls-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "f77a263ba6820a79b7092518ff4376c787ac45b2",
   "target_id": "heatstress"

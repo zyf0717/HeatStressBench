@@ -15,7 +15,7 @@
       "mode": "configurable",
       "value": "0.05"
     },
-    "legacy_tolerance": {
+    "solver_acceptance_tolerance_k": {
       "mapping": "tolerance",
       "mode": "configurable",
       "value": "0.0001"
@@ -73,7 +73,7 @@
     ],
     "timestamp_precision": "whole-second UTC instant"
   },
-  "mapping_revision": "heatstress-r-wbgt-legacy-common-v1",
+  "mapping_revision": "heatstress-r-wbgt-configurable-controls-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_id": "heatstress-r",
   "target_version": "2.2.1"
