@@ -123,6 +123,17 @@ def test_sqlite_state_initializes_required_schema_and_pragmas(tmp_path: Path) ->
     assert run_state.read_run_state(tmp_path) == state
 
 
+def test_sqlite_state_initialization_failure_removes_partial_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(run_state, "_SCHEMA", ("INVALID SQL",))
+
+    with pytest.raises(RunError, match="run state could not be initialized"):
+        run_state.initialize(tmp_path, "run-test")
+
+    assert not any(tmp_path.glob("state.sqlite*"))
+
+
 def test_unit_writes_are_isolated_and_idempotent(tmp_path: Path) -> None:
     run_state.initialize(tmp_path, "run-test")
     first = _unit("shard-a", "target-a")

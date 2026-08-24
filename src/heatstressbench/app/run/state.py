@@ -171,6 +171,8 @@ def initialize(root: Path, run_id: str) -> dict[str, object]:
     except (sqlite3.Error, OSError) as error:
         if connection is not None:
             connection.rollback()
+            connection.close()
+            connection = None
         for candidate in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
             candidate.unlink(missing_ok=True)
         raise RunError(f"run state could not be initialized: {path}") from error
