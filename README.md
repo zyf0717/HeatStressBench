@@ -249,4 +249,5 @@ or explicit image mappings.
 
 See [Architecture](docs/architecture.md), [Data](docs/data.md),
 [Runs and reproducibility](docs/runs.md), [Execution](docs/execution.md),
-[Targets](docs/targets.md), and [WBGT analysis](docs/wbgt.md).
+[Targets](docs/targets.md), [WBGT analysis](docs/wbgt.md), and
+[Contributing](CONTRIBUTING.md).

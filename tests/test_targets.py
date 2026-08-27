@@ -379,9 +379,9 @@ def test_heatstress_adapters_use_bounded_cell_vectors_with_scalar_fallback() -> 
         for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
     ]
     decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-    heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[
-        1
-    ].split('} else if (target == "heatstress-r") {', 1)[0]
+    heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
+        '} else if (target == "heatstress-r") {', 1
+    )[0]
 
     for source in (*sources, heatstress_decomposition):
         assert "MAX_CELL_BATCH_ROWS <- 24L" in source

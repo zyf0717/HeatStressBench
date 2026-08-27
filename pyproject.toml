@@ -67,7 +67,7 @@ include = [
   "src/heatstressbench",
   "LICENSES",
   "CITATION.cff",
-  "DEVELOPMENT.md",
+  "CONTRIBUTING.md",
   "README.md",
   "RELEASING.md",
   "SECURITY.md",
