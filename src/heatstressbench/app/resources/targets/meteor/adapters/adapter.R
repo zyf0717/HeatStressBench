@@ -82,24 +82,22 @@ compute <- function(operation) {
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
+SERIALIZATION_CHUNK_ROWS <- 50000L
 compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
   compute_started <- proc.time()[["elapsed"]]
   values <- tryCatch(compute(meteor::WBGT), error = function(error) fail(conditionMessage(error)))
   compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-  for (ordinal in seq_along(values)) {
-    if (is.na(values[[ordinal]])) {
-      status <- "non-convergent"
-      value <- ""
-    } else if (!is.finite(values[[ordinal]])) {
-      status <- "non-finite"
-      value <- ""
-    } else {
-      status <- "ok"
-      value <- sprintf("%.17g", values[[ordinal]])
-    }
+  statuses <- rep("ok", length(values))
+  statuses[!is.finite(values)] <- "non-finite"
+  statuses[is.na(values)] <- "non-convergent"
+  for (start in seq.int(1L, length(values), by = SERIALIZATION_CHUNK_ROWS)) {
+    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, length(values)))
+    fields <- rep("", length(ordinals))
+    ok <- statuses[ordinals] == "ok"
+    fields[ok] <- sprintf("%.17g", values[ordinals][ok])
     writeLines(
-      paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","),
+      paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ","),
       stream
     )
   }

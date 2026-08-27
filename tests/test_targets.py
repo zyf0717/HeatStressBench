@@ -371,6 +371,29 @@ def test_r_component_serializer_is_vectorized_and_bounded() -> None:
     assert heatstress_r.count("result <- wbgt.Liljegren(") == 1
 
 
+def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    adapters = [
+        resources / target / "adapters" / name
+        for target, names in {
+            "heatstress": ("adapter.R", "adapter-realistic.R", "adapter-era5.R"),
+            "heatstress-r": ("adapter-common.R", "adapter-realistic.R", "adapter-era5.R"),
+            "meteor": ("adapter.R",),
+        }.items()
+        for name in names
+    ]
+
+    for adapter in adapters:
+        source = adapter.read_text()
+        assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in source
+        assert "by = SERIALIZATION_CHUNK_ROWS" in source
+        assert "fields[ok] <- sprintf(\"%.17g\"" in source
+        assert (
+            'paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ",")'
+            in source
+        )
+
+
 def test_heatstress_adapters_use_bounded_cell_vectors_with_scalar_fallback() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     adapters = resources / "targets/heatstress/adapters"
@@ -393,7 +416,6 @@ def test_heatstress_adapters_use_bounded_cell_vectors_with_scalar_fallback() -> 
         assert "rows[[1L]]" in source
     for source in sources:
         assert 'statuses <- rep("target-error", nrow(input))' in source
-        assert "for (ordinal in seq_len(nrow(input)))" in source
 
 
 def test_target_images_enforce_component_composition_equivalence() -> None:

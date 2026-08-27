@@ -83,6 +83,7 @@ calculate_batch <- function(rows) {
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
+SERIALIZATION_CHUNK_ROWS <- 50000L
 compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
   statuses <- rep("target-error", nrow(input))
@@ -117,10 +118,13 @@ for (cycle in seq_len(cycles)) {
       }
     }
   }
-  for (ordinal in seq_len(nrow(input))) {
-    value <- if (statuses[[ordinal]] == "ok") sprintf("%.17g", values[[ordinal]]) else ""
+  for (start in seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)) {
+    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
+    fields <- rep("", length(ordinals))
+    ok <- statuses[ordinals] == "ok"
+    fields[ok] <- sprintf("%.17g", values[ordinals][ok])
     writeLines(
-      paste(c(cycle, input$row_id[[ordinal]], ordinal, statuses[[ordinal]], value), collapse = ","),
+      paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ","),
       stream
     )
   }

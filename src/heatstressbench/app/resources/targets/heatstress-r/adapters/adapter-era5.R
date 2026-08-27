@@ -22,6 +22,7 @@ if (!identical(names(input), expected) || nrow(input) < 1L || anyDuplicated(inpu
 times <- as.POSIXct(input$timestamp_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 if (anyNA(times)) fail("timestamp differs")
 suppressPackageStartupMessages(library(HeatStressR))
+SERIALIZATION_CHUNK_ROWS <- 50000L
 results_path <- file.path(args[[2L]], "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
@@ -30,9 +31,15 @@ for (cycle in seq_len(cycles)) {
   compute_started <- proc.time()[["elapsed"]]
   result <- wbgt.Liljegren(tas = input$air_temperature_c, dewp = input$dew_point_c, wind = input$wind_speed_m_s, radiation = input$solar_radiation_w_m2, dates = times, lon = input$longitude_deg_east, lat = input$latitude_deg_north, engine = "batch", diagnostics = FALSE, root_tolerance = 1e-6, residual_tolerance = 1e-4, dewpoint_tolerance = 1e-4, pressure = input$pressure_hpa, surface_albedo = 0.45, globe_diameter = 0.0508, min_wind_speed = 0.13, workers = 1L, solar_time = "timestamp", direct_fraction = input$direct_fraction)$data
   compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-  for (ordinal in seq_along(result)) {
-    if (is.na(result[[ordinal]])) { status <- "non-convergent"; value <- "" } else if (!is.finite(result[[ordinal]])) { status <- "non-finite"; value <- "" } else { status <- "ok"; value <- sprintf("%.17g", result[[ordinal]]) }
-    writeLines(paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","), stream)
+  statuses <- rep("ok", length(result))
+  statuses[!is.finite(result)] <- "non-finite"
+  statuses[is.na(result)] <- "non-convergent"
+  for (start in seq.int(1L, length(result), by = SERIALIZATION_CHUNK_ROWS)) {
+    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, length(result)))
+    fields <- rep("", length(ordinals))
+    ok <- statuses[ordinals] == "ok"
+    fields[ok] <- sprintf("%.17g", result[ordinals][ok])
+    writeLines(paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ","), stream)
   }
 }
 close(stream)
