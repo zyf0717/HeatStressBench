@@ -387,7 +387,7 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
         source = adapter.read_text()
         assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in source
         assert "by = SERIALIZATION_CHUNK_ROWS" in source
-        assert "fields[ok] <- sprintf(\"%.17g\"" in source
+        assert 'fields[ok] <- sprintf("%.17g"' in source
         assert (
             'paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ",")'
             in source
