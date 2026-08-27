@@ -539,7 +539,6 @@ def _execute(
             terminal=True,
         )
         raise
-    set_phase(root, "analyzing")
     return {**run, "status": "succeeded"}
 
 

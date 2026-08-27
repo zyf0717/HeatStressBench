@@ -22,18 +22,41 @@ if (!identical(names(input), expected) || nrow(input) < 1L || anyDuplicated(inpu
 times <- as.POSIXct(input$timestamp_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 if (anyNA(times) || any(format(times, "%M:%S", tz = "UTC") != "00:00") || any(input$pressure_hpa != 1010) || any(input$direct_fraction != 0.8)) fail("fixed input capability differs")
 suppressPackageStartupMessages(library(HeatStress))
+MAX_CELL_BATCH_ROWS <- 24L
+coordinate_key <- paste(sprintf("%a", input$longitude_deg_east), sprintf("%a", input$latitude_deg_north), sep = "\034")
+coordinate_rows <- split(seq_len(nrow(input)), coordinate_key)
+cell_batches <- unlist(lapply(coordinate_rows, function(rows) split(rows, ceiling(seq_along(rows) / MAX_CELL_BATCH_ROWS))), recursive = FALSE, use.names = FALSE)
+calculate_batch <- function(rows) wbgt.Liljegren(tas = input$air_temperature_c[rows], dewp = input$dew_point_c[rows], wind = input$wind_speed_m_s[rows], radiation = input$solar_radiation_w_m2[rows], dates = times[rows], lon = input$longitude_deg_east[[rows[[1L]]]], lat = input$latitude_deg_north[[rows[[1L]]]], tolerance = 1e-4, noNAs = TRUE, swap = FALSE, hour = TRUE)
 results_path <- file.path(args[[2L]], "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
 compute_duration_ns <- 0
-for (cycle in seq_len(cycles)) for (ordinal in seq_len(nrow(input))) {
-  compute_started <- proc.time()[["elapsed"]]
-  result <- tryCatch(wbgt.Liljegren(tas = input$air_temperature_c[[ordinal]], dewp = input$dew_point_c[[ordinal]], wind = input$wind_speed_m_s[[ordinal]], radiation = input$solar_radiation_w_m2[[ordinal]], dates = times[ordinal], lon = input$longitude_deg_east[[ordinal]], lat = input$latitude_deg_north[[ordinal]], tolerance = 1e-4, noNAs = TRUE, swap = FALSE, hour = TRUE), error = function(error) NULL)
-  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-  if (is.null(result)) { status <- "target-error"; value <- "" } else if (is.na(result$data[[1L]])) { status <- "non-convergent"; value <- "" } else if (!is.finite(result$data[[1L]])) { status <- "non-finite"; value <- "" } else { status <- "ok"; value <- sprintf("%.17g", result$data[[1L]]) }
-  writeLines(paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","), stream)
+for (cycle in seq_len(cycles)) {
+  statuses <- rep("target-error", nrow(input))
+  values <- rep(NA_real_, nrow(input))
+  for (rows in cell_batches) {
+    compute_started <- proc.time()[["elapsed"]]
+    result <- tryCatch(calculate_batch(rows), error = function(error) NULL)
+    compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
+    if (!is.null(result) && length(result$data) == length(rows)) {
+      values[rows] <- result$data
+      statuses[rows] <- ifelse(is.na(result$data), "non-convergent", ifelse(is.finite(result$data), "ok", "non-finite"))
+    } else for (ordinal in rows) {
+      compute_started <- proc.time()[["elapsed"]]
+      scalar <- tryCatch(calculate_batch(ordinal), error = function(error) NULL)
+      compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
+      if (!is.null(scalar) && length(scalar$data) == 1L) {
+        values[[ordinal]] <- scalar$data[[1L]]
+        statuses[[ordinal]] <- if (is.na(scalar$data[[1L]])) "non-convergent" else if (is.finite(scalar$data[[1L]])) "ok" else "non-finite"
+      }
+    }
+  }
+  for (ordinal in seq_len(nrow(input))) {
+    value <- if (statuses[[ordinal]] == "ok") sprintf("%.17g", values[[ordinal]]) else ""
+    writeLines(paste(c(cycle, input$row_id[[ordinal]], ordinal, statuses[[ordinal]], value), collapse = ","), stream)
+  }
 }
 close(stream)
 digest <- strsplit(system2("sha256sum", results_path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
-manifest <- sprintf('{"adapter_revision":"heatstress-nasa-power-native-v2","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', compute_duration_ns, cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
+manifest <- sprintf('{"adapter_revision":"heatstress-nasa-power-native-v3","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', compute_duration_ns, cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
 writeChar(manifest, file.path(args[[2L]], "adapter-report.json"), eos = NULL, useBytes = TRUE)

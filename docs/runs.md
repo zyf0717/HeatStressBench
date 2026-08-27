@@ -79,12 +79,13 @@ stateDiagram-v2
     preparing --> running: manifest and state written
     running --> finalizing: every unit succeeds
     running --> failed: any unit fails
-    finalizing --> analyzing: verification coverage recorded
+    finalizing --> analyzing: verification recorded and analysis requested
+    finalizing --> succeeded: analysis skipped; bundle inventoried
     finalizing --> failed: verification evidence differs
-    analyzing --> succeeded: analysis written or skipped; bundle inventoried
+    analyzing --> finalizing: requested analysis written
     analyzing --> failed: requested analysis fails
     failed --> running: resume incomplete execution
-    failed --> analyzing: resume after verified execution
+    failed --> finalizing: resume after verified execution
     succeeded --> succeeded: terminal hsb resume is non-mutating
 ```
 

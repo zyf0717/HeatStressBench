@@ -526,6 +526,7 @@ def test_run_success_resume_verify_and_closed_inventory(
     result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
     state = _state(output)
     assert state["format_version"] == 4
+    assert state["phase"] == "finalizing"
     assert state["verification"]["coverage_sha256"]
     assert all(unit["verification"]["status"] == "succeeded" for unit in state["units"].values())
     assert run_service.status(output)["units"] == {
@@ -846,7 +847,7 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
         execute_config(config)
 
     root = next((tmp_path / "result").iterdir())
-    assert run_state.read_run_state(root)["phase"] == "analyzing"
+    assert run_state.read_run_state(root)["phase"] == "finalizing"
     assert (root / "contribution/targets/meteor/versions.yaml").is_file()
     assert not (root / "bundle-manifest.json").exists()
 
@@ -856,6 +857,32 @@ def test_interrupted_unlisted_version_finalization_is_resumable(
     assert run_state.read_run_state(root)["phase"] == "succeeded"
     assert len(result["contributions"]) == 1
     assert run_lifecycle.write_bundle_manifest(root, verification="succeeded") == result["bundle"]
+
+
+def test_finalize_source_mismatch_leaves_verified_run_finalizing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    output = tmp_path / "run"
+    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    state_before = _state_bytes(output)
+    monkeypatch.setattr(
+        provenance,
+        "resolve_source_identity",
+        lambda: {**SOURCE_IDENTITY, "git_commit": "d" * 40},
+    )
+
+    with pytest.raises(RunError, match="source identity differs"):
+        run_lifecycle.finalize(output, pairwise=False)
+
+    state = _state(output)
+    assert _state_bytes(output) == state_before
+    assert state["phase"] == "finalizing"
+    assert state["execution"]["status"] == "succeeded"
+    assert state["verification"]["status"] == "succeeded"
+    assert state["analysis"]["status"] == "pending"
 
 
 def test_unlisted_cran_image_records_downloaded_source_identity(

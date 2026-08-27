@@ -117,6 +117,27 @@ writeLines(
 
 if (target == "heatstress") {
   suppressPackageStartupMessages(library(HeatStress))
+  MAX_CELL_BATCH_ROWS <- 24L
+  coordinate_key <- paste(
+    sprintf("%a", input$longitude_deg_east),
+    sprintf("%a", input$latitude_deg_north),
+    sep = "\034"
+  )
+  calculate_batch <- function(rows) {
+    wbgt.Liljegren(
+      tas = input$air_temperature_c[rows],
+      dewp = input$dew_point_c[rows],
+      wind = input$wind_speed_m_s[rows],
+      radiation = input$solar_radiation_w_m2[rows],
+      dates = timestamps[rows],
+      lon = input$longitude_deg_east[[rows[[1L]]]],
+      lat = input$latitude_deg_north[[rows[[1L]]]],
+      tolerance = 1e-4,
+      noNAs = TRUE,
+      swap = FALSE,
+      hour = TRUE
+    )
+  }
   if (component_evidence) {
     namespace <- asNamespace("HeatStress")
     humidity <- dewp2hurs(input$air_temperature_c, input$dew_point_c)
@@ -162,30 +183,39 @@ if (target == "heatstress") {
       ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
       globe <- wet <- wbgt <- rep(NA_real_, length(ordinals))
       errors <- rep(FALSE, length(ordinals))
-      for (index in seq_along(ordinals)) {
-        ordinal <- ordinals[[index]]
-        result <- tryCatch(
-          wbgt.Liljegren(
-            tas = input$air_temperature_c[[ordinal]],
-            dewp = input$dew_point_c[[ordinal]],
-            wind = input$wind_speed_m_s[[ordinal]],
-            radiation = input$solar_radiation_w_m2[[ordinal]],
-            dates = timestamps[ordinal],
-            lon = input$longitude_deg_east[[ordinal]],
-            lat = input$latitude_deg_north[[ordinal]],
-            tolerance = 1e-4,
-            noNAs = TRUE,
-            swap = FALSE,
-            hour = TRUE
-          ),
-          error = function(error) NULL
-        )
-        if (is.null(result)) {
-          errors[[index]] <- TRUE
-        } else {
-          globe[[index]] <- result$Tg[[1L]]
-          wet[[index]] <- result$Tnwb[[1L]]
-          wbgt[[index]] <- result$data[[1L]]
+      coordinate_rows <- split(ordinals, coordinate_key[ordinals])
+      cell_batches <- unlist(
+        lapply(coordinate_rows, function(rows) {
+          split(rows, ceiling(seq_along(rows) / MAX_CELL_BATCH_ROWS))
+        }),
+        recursive = FALSE,
+        use.names = FALSE
+      )
+      for (rows in cell_batches) {
+        indices <- rows - start + 1L
+        result <- tryCatch(calculate_batch(rows), error = function(error) NULL)
+        valid <- !is.null(result) &&
+          length(result$Tg) == length(rows) &&
+          length(result$Tnwb) == length(rows) &&
+          length(result$data) == length(rows)
+        if (valid) {
+          globe[indices] <- result$Tg
+          wet[indices] <- result$Tnwb
+          wbgt[indices] <- result$data
+        } else for (ordinal in rows) {
+          index <- ordinal - start + 1L
+          scalar <- tryCatch(calculate_batch(ordinal), error = function(error) NULL)
+          scalar_valid <- !is.null(scalar) &&
+            length(scalar$Tg) == 1L &&
+            length(scalar$Tnwb) == 1L &&
+            length(scalar$data) == 1L
+          if (scalar_valid) {
+            globe[[index]] <- scalar$Tg[[1L]]
+            wet[[index]] <- scalar$Tnwb[[1L]]
+            wbgt[[index]] <- scalar$data[[1L]]
+          } else {
+            errors[[index]] <- TRUE
+          }
         }
       }
       write_rows(stream, cycle, ordinals, globe, wet, wbgt, errors)

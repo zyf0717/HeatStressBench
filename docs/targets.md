@@ -86,7 +86,7 @@ to obtain all three retained values:
 
 | Target | Component provenance | Native-call strategy | Authoritative WBGT |
 | --- | --- | --- | --- |
-| HeatStress | `wbgt.Liljegren` result | One scalar call per row | Direct result |
+| HeatStress | `wbgt.Liljegren` result | One vector call per same-location batch of at most 24 rows; scalar fallback on batch error | Direct result |
 | HeatStressR | `wbgt.Liljegren` result | One vector call per cycle | Direct result |
 | HeatStress.jl | Target component result | One vector call per cycle | Direct result |
 | Liljegren C | Target component ABI | One native component call per row | Direct result |

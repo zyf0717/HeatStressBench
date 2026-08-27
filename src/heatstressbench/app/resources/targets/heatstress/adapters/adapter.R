@@ -51,45 +51,76 @@ if (any(input$pressure_hpa != 1010)) fail("pressure differs from common configur
 if (any(input$direct_fraction != 0.8)) fail("direct fraction differs from common configuration")
 
 suppressPackageStartupMessages(library(HeatStress))
+MAX_CELL_BATCH_ROWS <- 24L
+coordinate_key <- paste(
+  sprintf("%a", input$longitude_deg_east),
+  sprintf("%a", input$latitude_deg_north),
+  sep = "\034"
+)
+coordinate_rows <- split(seq_len(nrow(input)), coordinate_key)
+cell_batches <- unlist(
+  lapply(coordinate_rows, function(rows) {
+    split(rows, ceiling(seq_along(rows) / MAX_CELL_BATCH_ROWS))
+  }),
+  recursive = FALSE,
+  use.names = FALSE
+)
+calculate_batch <- function(rows) {
+  wbgt.Liljegren(
+    tas = input$air_temperature_c[rows],
+    dewp = input$dew_point_c[rows],
+    wind = input$wind_speed_m_s[rows],
+    radiation = input$solar_radiation_w_m2[rows],
+    dates = timestamps[rows],
+    lon = input$longitude_deg_east[[rows[[1L]]]],
+    lat = input$latitude_deg_north[[rows[[1L]]]],
+    tolerance = 1e-4,
+    noNAs = TRUE,
+    swap = FALSE,
+    hour = TRUE
+  )
+}
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
 compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
-  for (ordinal in seq_len(nrow(input))) {
+  statuses <- rep("target-error", nrow(input))
+  values <- rep(NA_real_, nrow(input))
+  for (rows in cell_batches) {
     compute_started <- proc.time()[["elapsed"]]
-    result <- tryCatch(
-      wbgt.Liljegren(
-        tas = input$air_temperature_c[[ordinal]],
-        dewp = input$dew_point_c[[ordinal]],
-        wind = input$wind_speed_m_s[[ordinal]],
-        radiation = input$solar_radiation_w_m2[[ordinal]],
-        dates = timestamps[ordinal],
-        lon = input$longitude_deg_east[[ordinal]],
-        lat = input$latitude_deg_north[[ordinal]],
-        tolerance = 1e-4,
-        noNAs = TRUE,
-        swap = FALSE,
-        hour = TRUE
-      ),
-      error = function(error) NULL
-    )
+    result <- tryCatch(calculate_batch(rows), error = function(error) NULL)
     compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-    if (is.null(result)) {
-      status <- "target-error"
-      value <- ""
-    } else if (is.na(result$data[[1L]])) {
-      status <- "non-convergent"
-      value <- ""
-    } else if (!is.finite(result$data[[1L]])) {
-      status <- "non-finite"
-      value <- ""
+    if (!is.null(result) && length(result$data) == length(rows)) {
+      values[rows] <- result$data
+      statuses[rows] <- ifelse(
+        is.na(result$data),
+        "non-convergent",
+        ifelse(is.finite(result$data), "ok", "non-finite")
+      )
     } else {
-      status <- "ok"
-      value <- sprintf("%.17g", result$data[[1L]])
+      for (ordinal in rows) {
+        compute_started <- proc.time()[["elapsed"]]
+        scalar <- tryCatch(calculate_batch(ordinal), error = function(error) NULL)
+        compute_duration_ns <- compute_duration_ns +
+          (proc.time()[["elapsed"]] - compute_started) * 1e9
+        if (!is.null(scalar) && length(scalar$data) == 1L) {
+          values[[ordinal]] <- scalar$data[[1L]]
+          statuses[[ordinal]] <- if (is.na(scalar$data[[1L]])) {
+            "non-convergent"
+          } else if (is.finite(scalar$data[[1L]])) {
+            "ok"
+          } else {
+            "non-finite"
+          }
+        }
+      }
     }
+  }
+  for (ordinal in seq_len(nrow(input))) {
+    value <- if (statuses[[ordinal]] == "ok") sprintf("%.17g", values[[ordinal]]) else ""
     writeLines(
-      paste(c(cycle, input$row_id[[ordinal]], ordinal, status, value), collapse = ","),
+      paste(c(cycle, input$row_id[[ordinal]], ordinal, statuses[[ordinal]], value), collapse = ","),
       stream
     )
   }
@@ -101,7 +132,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    "{\"adapter_revision\":\"heatstress-wbgt-fixed-controls-v4\",",
+    "{\"adapter_revision\":\"heatstress-wbgt-fixed-controls-v5\",",
     "\"cycles\":%d,\"compute_duration_ns\":%.0f,\"format_version\":1,",
     "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",

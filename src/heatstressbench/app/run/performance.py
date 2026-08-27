@@ -800,7 +800,7 @@ def _execute(
                 observations.append(observation)
         _write_results(root, manifest, calibration, observations, timeout)
         set_phase(root, "finalizing", section="execution", status="succeeded")
-        set_phase(root, "analyzing", section="verification", status="succeeded")
+        set_phase(root, "finalizing", section="verification", status="succeeded")
         return read_run_state(root)
     except Exception as error:
         set_phase(root, "failed", section="execution", status="failed", failure=str(error))

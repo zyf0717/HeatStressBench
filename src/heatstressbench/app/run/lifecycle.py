@@ -80,10 +80,10 @@ def finalize(root: Path, *, pairwise: bool) -> dict[str, object]:
             )
             write_bundle_manifest(root, verification="succeeded")
             raise
-        set_phase(root, "analyzing", section="analysis", status="succeeded")
+        set_phase(root, "finalizing", section="analysis", status="succeeded")
     else:
         analyses = {}
-        set_phase(root, "analyzing", section="analysis", status="skipped")
+        set_phase(root, "finalizing", section="analysis", status="skipped")
     contributions = write_candidates(root)
     bundle = write_bundle_manifest(root, verification="succeeded")
     set_phase(root, "succeeded", terminal=True)
