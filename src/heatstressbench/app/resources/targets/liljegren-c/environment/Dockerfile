@@ -7,6 +7,7 @@ COPY target-source/wbgt.c.original /build/wbgt.c.original
 COPY adapter.c /build/adapter.c
 COPY adapter-realistic.c /build/adapter-realistic.c
 COPY decomposition-adapter.c /build/decomposition-adapter.c
+COPY native-controls.h /build/native-controls.h
 
 RUN gcc -x c -std=gnu89 -O2 \
         -fno-fast-math -ffp-contract=off -fno-strict-aliasing \

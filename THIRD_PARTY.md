@@ -7,7 +7,7 @@ executed assets. Applicable license texts are under `LICENSES/`.
 The packaged catalog contains acquisition metadata, independently authored
 adapters, informational runtime records, Docker recipes, and notices for
 HeatStress 1.0.8.1, HeatStressR 2.2.1, HeatStress.jl 0.5.0, Liljegren C 1.1,
-thermofeel 2.3.0, pywbgt 3.0.7, and meteor 0.4-5/0.4-4. It contains no evaluated
+mdljts/wbgt 1.2, thermofeel 2.3.0, pywbgt 3.0.7, and meteor 0.4-5/0.4-4. It contains no evaluated
 target source, wheel, binary, or image.
 
 Host-side wind-height projection uses thermofeel 2.3.0 and earthkit-meteo

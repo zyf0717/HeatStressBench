@@ -1,0 +1,11 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "R >=2.14.1",
+  "tested": {
+    "base_image": "rocker/r-ver:4.6.1",
+    "r": "4.6.1",
+    "target_package": "wbgt",
+    "target_version": "1.2"
+  }
+}

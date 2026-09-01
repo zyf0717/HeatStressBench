@@ -5,6 +5,8 @@
 #include "adapter.c"
 #undef main
 
+#include "native-controls.h"
+
 extern int calc_solar_parameters(
     int year, int month, double day, double lat, double lon,
     double *solar, double *cza, double *fdir
@@ -42,6 +44,7 @@ static void write_components(
     size_t row_count,
     long cycles,
     int native_use,
+    double vertical_temperature_difference_c,
     int component_evidence
 )
 {
@@ -82,7 +85,8 @@ static void write_components(
                 0, 0, row->latitude_deg_north, row->longitude_deg_east,
                 row->radiation_w_m2, row->pressure_hpa, row->air_c,
                 relative_humidity, row->wind_m_s,
-                native_use ? 10.0 : 2.0, native_use ? -1.0 : 0.0, 0,
+                native_use ? 10.0 : 2.0,
+                vertical_temperature_difference_c, 0,
                 &estimated_speed, &globe, &wet, &psychrometric, &wbgt
             );
 
@@ -131,7 +135,7 @@ static void write_components(
                     cza,
                     effective_solar,
                     fdir,
-                    fmax((double) row->wind_m_s, native_use ? 0.13 : 0.1),
+                    fmax(native_use ? (double) estimated_speed : (double) row->wind_m_s, 0.13),
                     (double) row->pressure_hpa,
                     (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
                 );
@@ -149,8 +153,8 @@ static void write_components(
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fail("expected INPUT OUTPUT CYCLES MODE");
+    if (argc != 6) {
+        fail("expected INPUT OUTPUT CYCLES MODE RUN_CONFIG");
     }
     if (setlocale(LC_NUMERIC, "C") == NULL) {
         fail("cannot select C numeric locale");
@@ -161,6 +165,9 @@ int main(int argc, char **argv)
     if (!decomposition && !native_use) {
         fail("component probe requires decomposition mode");
     }
+    double vertical_temperature_difference_c = native_use
+        ? native_vertical_temperature_difference_c(argv[5])
+        : 0.0;
     const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
     int component_evidence = component_evidence_setting == NULL ||
         strcmp(component_evidence_setting, "1") == 0;
@@ -178,7 +185,8 @@ int main(int argc, char **argv)
     size_t row_count = 0;
     InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
     write_components(
-        argv[2], rows, row_count, cycles, native_use, component_evidence
+        argv[2], rows, row_count, cycles, native_use,
+        vertical_temperature_difference_c, component_evidence
     );
     free_input(rows, row_count);
     return 0;

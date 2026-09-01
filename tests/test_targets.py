@@ -37,6 +37,8 @@ def test_target_invocation_adapters_require_current_configuration_format() -> No
     assert adapters
     for adapter in adapters:
         content = adapter.read_text()
+        if 'source("/opt/mdljts-adapter-common.R")' in content:
+            content += (adapter.parent / "adapter-common.R").read_text()
         assert (
             '"format_version":3' in content
             or '\\"format_version\\":3' in content
@@ -233,6 +235,11 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit", "source_tree"}
+    assert set(targets.check("mdljts-wbgt")["recipe"]["revision"]) == {
+        "commit",
+        "source_tree",
+        "version",
+    }
     for target in ("heatstress-r", "meteor", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
     assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
@@ -247,6 +254,7 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
         "liljegren-c": "source-file-sha256",
+        "mdljts-wbgt": "git-commit",
         "meteor": "package-version",
         "pywbgt": "package-version",
         "thermofeel": "package-version",
@@ -261,6 +269,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress-r",
         "heatstress-jl",
         "liljegren-c",
+        "mdljts-wbgt",
         "meteor",
         "pywbgt",
         "thermofeel",
@@ -280,6 +289,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress-r",
         "heatstress-jl",
         "liljegren-c",
+        "mdljts-wbgt",
         "meteor",
         "pywbgt",
         "thermofeel",
@@ -297,19 +307,54 @@ def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -
     }
 
 
-def test_liljegren_c_native_adapter_uses_explicit_lapse_rate_assumption() -> None:
+def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
     adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
+    controls = (adapters / "native-controls.h").read_text()
 
-    assert "static const double VERTICAL_TEMPERATURE_DIFFERENCE_C = -0.052;" in source
-    assert "row->wind, 10.0, VERTICAL_TEMPERATURE_DIFFERENCE_C, 0," in source
-    assert "row->wind, 10.0, 0.0, 0," not in source
-    assert "HeatStressBench-supplied missing-input assumption" in source
+    assert "native_vertical_temperature_difference_c(argv[4])" in source
+    assert "row->wind, 10.0, vertical_temperature_difference_c, 0," in source
+    assert '\\"native_controls\\":{' in controls
+    assert '\\"vertical_temperature_difference_c\\":\\"' in controls
+    assert "-0.052" not in source
+    assert "-0.052" not in controls
 
     nasa = (adapters / "adapter-realistic.sh").read_text()
     era5 = (adapters / "adapter-era5.sh").read_text()
     assert "liljegren-c-nasa-power-native-v3" in nasa
     assert "liljegren-c-era5-global-native-v3" in era5
+    assert '"$3" "$4"' in nasa
+    assert '"$3" "$4"' in era5
+    assert "-0.052" not in nasa
+    assert "-0.052" not in era5
+
+
+def test_liljegren_c_native_component_helper_resolves_declared_lapse_rate_control() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    source = " ".join(
+        (resources / "decomposition-adapters/decomposition-adapter.c").read_text().split()
+    )
+    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
+
+    assert "native_use ? native_vertical_temperature_difference_c(argv[5]) : 0.0" in source
+    assert "native_use ? -1.0 : 0.0" not in source
+    assert "-0.052" not in source
+    assert '"$component_mode" "$6"' in dispatch
+
+
+def test_mdljts_public_adapter_normalizes_wrapper_output_without_reinvoking_solver() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets/mdljts-wbgt"
+    adapter = (resources / "adapters/adapter-common.R").read_text()
+    diagnostic = (resources / "adapters/diagnostic.c").read_text()
+
+    assert adapter.count("wbgt::wbgt(") == 1
+    assert "length(status) != n" in adapter
+    assert "length(value) != n" in adapter
+    assert 'rep("target-error", n)' in adapter
+    assert "result$Twbg" in adapter and "result$Tg" in adapter and "result$Tnwb" in adapter
+    assert '"/opt/mdljts-wbgt-diagnostics"' in adapter
+    assert "calc_wbgt" not in diagnostic
+    assert "calc_solar_parameters" in diagnostic
 
 
 def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
@@ -355,6 +400,22 @@ def test_split_component_targets_compose_wbgt_without_repeating_solves() -> None
     assert "adapter.calculate(arrays, timestamps)" not in thermofeel
     assert "wbgt_c = 0.1 * air_c + 0.2 * globe + 0.7 * wet" in thermofeel
     assert "thermofeel.calculate_wind_speed_2m_liljegren" in thermofeel
+
+
+def test_meteor_adapters_precompute_latitude_groups_once() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    sources = (
+        (resources / "targets/meteor/adapters/adapter.R").read_text(),
+        (resources / "decomposition-adapters/decomposition-adapter.R")
+        .read_text()
+        .split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1],
+    )
+
+    for source in sources:
+        assert "latitude_values <- unique(input$latitude_deg_north)" in source
+        assert "latitude_groups <- unname(split(" in source
+        assert "match(input$latitude_deg_north, latitude_values)" in source
+        assert "which(input$latitude_deg_north == latitude)" not in source
 
 
 def test_r_component_serializer_is_vectorized_and_bounded() -> None:
@@ -520,6 +581,7 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
         "heatstress-r": "rocker/r-ver:4.6.1",
         "heatstress-jl": "julia:1.12.6",
         "liljegren-c": "gcc:16.2.0",
+        "mdljts-wbgt": "rocker/r-ver:4.6.1",
         "meteor": "rocker/r-ver:4.6.1",
         "pywbgt": "python:3.12.14-slim",
         "thermofeel": "python:3.12.14-slim",

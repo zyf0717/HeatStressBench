@@ -11,11 +11,10 @@ grep -F '"format_version":3' "$4" >/dev/null || fail "run configuration format d
 grep -F '"operation_id":"liljegren-outdoor-wbgt-v1"' "$4" >/dev/null || fail "run operation differs"
 grep -F '"mode":"native-use"' "$4" >/dev/null || fail "run mode differs"
 grep -F '"terrain":"rural"' "$4" >/dev/null || fail "terrain control differs"
-grep -F '"vertical_temperature_difference_c":"-0.052"' "$4" >/dev/null || fail "vertical temperature control differs"
 grep -F '"vertical_temperature_difference_policy":"standard-environmental-lapse-rate-6.5k-per-km"' "$4" >/dev/null || fail "vertical temperature policy differs"
 grep -F '"wind_measurement_height_m":"10"' "$4" >/dev/null || fail "wind height control differs"
 config_sha=$(sha256sum "$4" | cut -d ' ' -f 1)
-measurement=$(/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3")
+measurement=$(/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3" "$4")
 result_rows=${measurement%%,*}
 compute_duration_ns=${measurement#*,}
 result_sha=$(sha256sum "$2/results.csv" | cut -d ' ' -f 1)

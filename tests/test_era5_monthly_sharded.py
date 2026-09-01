@@ -293,6 +293,7 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "heatstress-r": "2025-01-01T23:30:00Z",
         "heatstress-jl": "2025-01-01T23:30:00Z",
         "liljegren-c": "2025-01-01T23:30:00Z",
+        "mdljts-wbgt": "2025-01-01T23:30:00Z",
         "meteor": "2025-01-01T23:30:00Z",
         "pywbgt": "2025-01-02T00:00:00Z",
         "thermofeel": "2025-01-01T23:30:00Z",

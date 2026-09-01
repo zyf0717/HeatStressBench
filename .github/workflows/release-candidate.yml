@@ -29,7 +29,7 @@ jobs:
       - name: Generate release-candidate configurations
         shell: bash
         run: uv run python scripts/generate_release_candidate_configs.py .hsb/configs
-      - name: Validate and run all seven targets
+      - name: Validate and run all eight targets
         shell: bash
         run: |
           for config in .hsb/configs/release-*.yaml; do
