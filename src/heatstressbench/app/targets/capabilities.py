@@ -95,6 +95,7 @@ _SCALARS = {
     "wind_measurement_height_m": ("wind measurement height above surface", "m", "10"),
 }
 _LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY = "standard-environmental-lapse-rate-6.5k-per-km"
+_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C = "-0.052"
 _LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE = (
     "Standard environmental lapse-rate assumption over the height difference between "
     "10 m and 2 m; supplied because the source datasets do not provide the vertical "
@@ -120,7 +121,7 @@ _LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL = {
     "provenance": "heatstressbench-supplied-missing-input-assumption",
     "rationale": _LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE,
     "unit": "degC",
-    "value": "-0.052",
+    "value": _LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
 }
 _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "heatstress": {
@@ -141,7 +142,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
         "terrain": "rural",
-        "vertical_temperature_difference_c": "-0.052",
+        "vertical_temperature_difference_c": _LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
         "vertical_temperature_difference_policy": (_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY),
         "vertical_temperature_difference_provenance": (
             "heatstressbench-supplied-missing-input-assumption"

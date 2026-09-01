@@ -12,6 +12,7 @@ import pytest
 
 from heatstressbench.app.commands import targets as target_commands
 from heatstressbench.app.data.generator_n import generate_bundle
+from heatstressbench.app.run.units import _execution_environment
 from heatstressbench.app.targets import service as targets
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.errors import TargetError
@@ -297,19 +298,60 @@ def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -
     }
 
 
-def test_liljegren_c_native_adapter_uses_explicit_lapse_rate_assumption() -> None:
+def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
     adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
+    controls = (adapters / "native-controls.h").read_text()
 
-    assert "static const double VERTICAL_TEMPERATURE_DIFFERENCE_C = -0.052;" in source
-    assert "row->wind, 10.0, VERTICAL_TEMPERATURE_DIFFERENCE_C, 0," in source
-    assert "row->wind, 10.0, 0.0, 0," not in source
-    assert "HeatStressBench-supplied missing-input assumption" in source
+    assert "native_vertical_temperature_difference_c()" in source
+    assert "row->wind, 10.0, vertical_temperature_difference_c, 0," in source
+    assert 'getenv("HSB_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C")' in controls
+    assert "-0.052" not in source
+    assert "-0.052" not in controls
 
     nasa = (adapters / "adapter-realistic.sh").read_text()
     era5 = (adapters / "adapter-era5.sh").read_text()
     assert "liljegren-c-nasa-power-native-v3" in nasa
     assert "liljegren-c-era5-global-native-v3" in era5
+    assert '/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3"' in nasa
+    assert '/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3"' in era5
+    assert "-0.052" not in nasa
+    assert "-0.052" not in era5
+
+
+def test_liljegren_c_native_component_helper_resolves_declared_lapse_rate_control() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    source = " ".join(
+        (resources / "decomposition-adapters/decomposition-adapter.c").read_text().split()
+    )
+    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
+
+    assert "native_use ? native_vertical_temperature_difference_c() : 0.0" in source
+    assert "native_use ? -1.0 : 0.0" not in source
+    assert "-0.052" not in source
+    assert '"$component_mode"' in dispatch
+    assert '"$component_mode" "$6"' not in dispatch
+
+
+def test_liljegren_c_native_control_environment_comes_from_configuration(
+    tmp_path: Path,
+) -> None:
+    configuration = resolve_target_configuration("liljegren-c", "era5")
+    path = tmp_path / "configuration.json"
+    path.write_bytes(configuration.content)
+
+    environment = _execution_environment(
+        SimpleNamespace(
+            target="liljegren-c",
+            configuration=path,
+            environment={"HSB_WORKLOAD_PROFILE": "era5-test"},
+        )
+    )
+
+    assert environment == {
+        "HSB_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C": "-0.052",
+        "HSB_WORKLOAD_PROFILE": "era5-test",
+    }
 
 
 def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:

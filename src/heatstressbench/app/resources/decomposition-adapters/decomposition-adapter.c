@@ -5,6 +5,8 @@
 #include "adapter.c"
 #undef main
 
+#include "native-controls.h"
+
 extern int calc_solar_parameters(
     int year, int month, double day, double lat, double lon,
     double *solar, double *cza, double *fdir
@@ -42,6 +44,7 @@ static void write_components(
     size_t row_count,
     long cycles,
     int native_use,
+    double vertical_temperature_difference_c,
     int component_evidence
 )
 {
@@ -82,7 +85,8 @@ static void write_components(
                 0, 0, row->latitude_deg_north, row->longitude_deg_east,
                 row->radiation_w_m2, row->pressure_hpa, row->air_c,
                 relative_humidity, row->wind_m_s,
-                native_use ? 10.0 : 2.0, native_use ? -1.0 : 0.0, 0,
+                native_use ? 10.0 : 2.0,
+                vertical_temperature_difference_c, 0,
                 &estimated_speed, &globe, &wet, &psychrometric, &wbgt
             );
 
@@ -161,6 +165,9 @@ int main(int argc, char **argv)
     if (!decomposition && !native_use) {
         fail("component probe requires decomposition mode");
     }
+    double vertical_temperature_difference_c = native_use
+        ? native_vertical_temperature_difference_c()
+        : 0.0;
     const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
     int component_evidence = component_evidence_setting == NULL ||
         strcmp(component_evidence_setting, "1") == 0;
@@ -178,7 +185,8 @@ int main(int argc, char **argv)
     size_t row_count = 0;
     InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
     write_components(
-        argv[2], rows, row_count, cycles, native_use, component_evidence
+        argv[2], rows, row_count, cycles, native_use,
+        vertical_temperature_difference_c, component_evidence
     );
     free_input(rows, row_count);
     return 0;
