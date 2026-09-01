@@ -402,6 +402,22 @@ def test_split_component_targets_compose_wbgt_without_repeating_solves() -> None
     assert "thermofeel.calculate_wind_speed_2m_liljegren" in thermofeel
 
 
+def test_meteor_adapters_precompute_latitude_groups_once() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    sources = (
+        (resources / "targets/meteor/adapters/adapter.R").read_text(),
+        (resources / "decomposition-adapters/decomposition-adapter.R")
+        .read_text()
+        .split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1],
+    )
+
+    for source in sources:
+        assert "latitude_values <- unique(input$latitude_deg_north)" in source
+        assert "latitude_groups <- unname(split(" in source
+        assert "match(input$latitude_deg_north, latitude_values)" in source
+        assert "which(input$latitude_deg_north == latitude)" not in source
+
+
 def test_r_component_serializer_is_vectorized_and_bounded() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()

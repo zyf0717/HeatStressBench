@@ -63,10 +63,16 @@ if (any(!is.finite(humidity)) ||
 }
 humidity <- pmin(100, pmax(0, humidity))
 
+latitude_values <- unique(input$latitude_deg_north)
+latitude_groups <- unname(split(
+  seq_len(nrow(input)),
+  match(input$latitude_deg_north, latitude_values)
+))
+
 compute <- function(operation) {
   values <- rep(NA_real_, nrow(input))
-  for (latitude in unique(input$latitude_deg_north)) {
-    indices <- which(input$latitude_deg_north == latitude)
+  for (group in seq_along(latitude_groups)) {
+    indices <- latitude_groups[[group]]
     workload <- data.frame(
       date = dates[indices],
       temp = input$air_temperature_c[indices],
@@ -74,7 +80,7 @@ compute <- function(operation) {
       wind = input$wind_speed_m_s[indices],
       srad = input$solar_radiation_w_m2[indices]
     )
-    values[indices] <- operation(workload, latitude = latitude)
+    values[indices] <- operation(workload, latitude = latitude_values[[group]])
   }
   values
 }
