@@ -1,0 +1,18 @@
+{
+  "chunk_size": 4096,
+  "diagnostic_calls": 18,
+  "diagnostic_duration_ns": 855992,
+  "direct_calls": 9,
+  "direct_duration_ns": 1002428,
+  "failed_rows": 0,
+  "interval_hours": 1.0,
+  "peak_rss_kib": 97104,
+  "retries": 0,
+  "row_count": 24,
+  "splits": 0,
+  "status_counts": {
+    "ok": 24
+  },
+  "wall_duration_ns": 3274395,
+  "wind_height_m": 10
+}

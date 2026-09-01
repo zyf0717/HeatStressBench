@@ -1,0 +1,20 @@
+{
+  "chunk_size": 4096,
+  "cosine_policy": "documented-sentinel",
+  "diagnostic_calls": 18,
+  "diagnostic_duration_ns": 660086,
+  "direct_calls": 9,
+  "direct_duration_ns": 755150,
+  "direct_fraction_policy": "native",
+  "failed_rows": 0,
+  "interval_hours": 1.0,
+  "peak_rss_kib": 95996,
+  "retries": 0,
+  "row_count": 24,
+  "splits": 0,
+  "status_counts": {
+    "ok": 24
+  },
+  "wall_duration_ns": 2940003,
+  "wind_height_m": 10
+}

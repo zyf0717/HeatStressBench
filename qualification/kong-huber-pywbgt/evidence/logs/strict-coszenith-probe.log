@@ -1,0 +1,3 @@
+[1/1] Cythonizing /opt/upstream-src/coszenith.pyx
+/usr/local/lib/python3.8/site-packages/Cython/Compiler/Main.py:369: FutureWarning: Cython directive 'language_level' not set, using 2 for now (Py2). This will change in a later release! File: /opt/upstream-src/coszenith.pyx
+  tree = Parsing.p_module(s, pxd, full_module_name)

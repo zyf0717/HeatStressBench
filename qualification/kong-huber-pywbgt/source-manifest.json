@@ -1,0 +1,30 @@
+{
+  "archive_sha256": "c039b6a140bbb808bbc1e01b9a84ca8b1b62ebc530ea39d7afd300c87a151478",
+  "commit": "b40942b66184e20efbcdc267d672aed009390956",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "1349a4b6148492b44f629e64eed676612e234fe9a839e4f3b277c1482c8849f1",
+    "spdx": "CC-BY-NC-SA-4.0"
+  },
+  "repository": "https://github.com/QINQINKONG/PyWBGT",
+  "sources": [
+    {
+      "path": "src/WBGT.pyx",
+      "sha256": "e9f29001b83a0973f6b6a303fd5c0b71fcaab5c829fdf2584a2dc764eb853dff"
+    },
+    {
+      "path": "src/coszenith.pyx",
+      "sha256": "838714ae3a7a0a84bc7d1bbac1ae16bfdc4ba8b871b6018af749b2fc53892a51"
+    },
+    {
+      "path": "src/setupWBGT.py",
+      "sha256": "3f28b852911025337fdb3313f47fe9dd9c41934c5ae63025f042f31523d7c74e"
+    },
+    {
+      "path": "src/setupcoszenith.py",
+      "sha256": "1c5c61583bd8cedf1c772fdadcc3e0d53525792d30e817b9676fa9a932145ff0"
+    }
+  ],
+  "tag": "v1.0.0",
+  "tree": "5b76fe130d7f9bc690e96cafc8ee599d8efd82c5"
+}

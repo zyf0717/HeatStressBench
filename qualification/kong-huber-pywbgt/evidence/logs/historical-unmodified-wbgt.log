@@ -1,0 +1,347 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 3.91kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0
+#2 DONE 1.6s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [prepared 1/2] FROM docker.io/library/python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0
+#4 resolve docker.io/library/python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0 done
+#4 sha256:86c7a279e30496fecd928449673d3e3e4792642d9f7a6fd5bb8c6a0248f02932 0B / 2.64MB 0.2s
+#4 sha256:86c7a279e30496fecd928449673d3e3e4792642d9f7a6fd5bb8c6a0248f02932 1.05MB / 2.64MB 0.3s
+#4 sha256:7aa958b41dfba14f3e45e7d62c56fc7d17075653f451400fbff5a91958effdcc 0B / 234B 0.2s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 0B / 10.77MB 0.2s
+#4 sha256:92c59ec44e08abbd071efa42d226c5bdb8396ee193a53e02c4232296ef855372 0B / 1.08MB 0.2s
+#4 sha256:86c7a279e30496fecd928449673d3e3e4792642d9f7a6fd5bb8c6a0248f02932 2.64MB / 2.64MB 0.4s done
+#4 sha256:7aa958b41dfba14f3e45e7d62c56fc7d17075653f451400fbff5a91958effdcc 234B / 234B 0.5s done
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 0B / 31.37MB 0.2s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 1.05MB / 10.77MB 0.9s
+#4 sha256:92c59ec44e08abbd071efa42d226c5bdb8396ee193a53e02c4232296ef855372 1.08MB / 1.08MB 0.8s done
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 3.15MB / 10.77MB 1.1s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 2.10MB / 31.37MB 0.6s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 4.19MB / 10.77MB 1.2s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 4.19MB / 31.37MB 0.8s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 6.29MB / 10.77MB 1.4s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 6.29MB / 31.37MB 0.9s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 7.34MB / 10.77MB 1.5s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 8.39MB / 31.37MB 1.1s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 8.39MB / 10.77MB 1.7s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 10.49MB / 31.37MB 1.2s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 9.44MB / 10.77MB 1.8s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 12.58MB / 31.37MB 1.4s
+#4 sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 10.77MB / 10.77MB 1.9s done
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 14.68MB / 31.37MB 1.5s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 18.87MB / 31.37MB 1.7s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 22.02MB / 31.37MB 1.8s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 26.21MB / 31.37MB 2.0s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 29.36MB / 31.37MB 2.1s
+#4 sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 31.37MB / 31.37MB 2.2s done
+#4 extracting sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c
+#4 extracting sha256:f7a1c6dad28192bd417b78079d6ddc03cbca6d5ea46bba12769b235b6353c00c 0.4s done
+#4 DONE 3.0s
+
+#4 [prepared 1/2] FROM docker.io/library/python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0
+#4 extracting sha256:92c59ec44e08abbd071efa42d226c5bdb8396ee193a53e02c4232296ef855372 0.0s done
+#4 extracting sha256:08935196cb79d643967462c812670918f45fac4f72b1222b6351877ce6f07f40 0.1s done
+#4 DONE 3.1s
+
+#4 [prepared 1/2] FROM docker.io/library/python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0
+#4 extracting sha256:7aa958b41dfba14f3e45e7d62c56fc7d17075653f451400fbff5a91958effdcc done
+#4 extracting sha256:86c7a279e30496fecd928449673d3e3e4792642d9f7a6fd5bb8c6a0248f02932 0.1s done
+#4 DONE 3.2s
+
+#5 [prepared 2/2] RUN apt-get update     && apt-get install --yes --no-install-recommends gcc g++ libgomp1     && rm -rf /var/lib/apt/lists/*     && python -m pip install         "numpy==1.22.2"         "scipy==1.8.0"         "Cython==0.29.28"         "setuptools==60.9.3"         "wheel==0.37.1"     && python -c         "import hashlib,pathlib,sys,urllib.request; data=urllib.request.urlopen(sys.argv[1]).read(); actual=hashlib.sha256(data).hexdigest(); actual == sys.argv[2] or sys.exit(f'archive SHA-256 differs: {actual}'); pathlib.Path('/tmp/upstream.tar.gz').write_bytes(data)"         "https://github.com/QINQINKONG/PyWBGT/archive/b40942b66184e20efbcdc267d672aed009390956.tar.gz"         "c039b6a140bbb808bbc1e01b9a84ca8b1b62ebc530ea39d7afd300c87a151478"     && mkdir -p /opt/upstream-src /opt/upstream-license     && tar -xzf /tmp/upstream.tar.gz -C /tmp     && cp "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956/src/WBGT.pyx" /opt/upstream-src/     && cp "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956/src/coszenith.pyx" /opt/upstream-src/     && cp "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956/src/setupWBGT.py" /opt/upstream-src/     && cp "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956/src/setupcoszenith.py" /opt/upstream-src/     && cp "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956/LICENSE" /opt/upstream-license/LICENSE     && rm -rf /tmp/upstream.tar.gz "/tmp/PyWBGT-b40942b66184e20efbcdc267d672aed009390956"     && test "$(sha256sum /opt/upstream-src/WBGT.pyx | cut -d' ' -f1)" = e9f29001b83a0973f6b6a303fd5c0b71fcaab5c829fdf2584a2dc764eb853dff     && test "$(sha256sum /opt/upstream-src/coszenith.pyx | cut -d' ' -f1)" = 838714ae3a7a0a84bc7d1bbac1ae16bfdc4ba8b871b6018af749b2fc53892a51     && test "$(sha256sum /opt/upstream-src/setupWBGT.py | cut -d' ' -f1)" = 3f28b852911025337fdb3313f47fe9dd9c41934c5ae63025f042f31523d7c74e     && test "$(sha256sum /opt/upstream-src/setupcoszenith.py | cut -d' ' -f1)" = 1c5c61583bd8cedf1c772fdadcc3e0d53525792d30e817b9676fa9a932145ff0
+#5 0.110 Get:1 http://deb.debian.org/debian bullseye InRelease [75.1 kB]
+#5 0.111 Get:2 http://security.debian.org/debian-security bullseye-security InRelease [27.2 kB]
+#5 0.124 Get:3 http://deb.debian.org/debian bullseye-updates InRelease [44.0 kB]
+#5 0.175 Get:4 http://security.debian.org/debian-security bullseye-security/main amd64 Packages [475 kB]
+#5 0.227 Get:5 http://deb.debian.org/debian bullseye/main amd64 Packages [8066 kB]
+#5 0.573 Get:6 http://deb.debian.org/debian bullseye-updates/main amd64 Packages [18.8 kB]
+#5 1.176 Fetched 8706 kB in 1s (7943 kB/s)
+#5 1.176 Reading package lists...
+#5 1.434 Reading package lists...
+#5 1.698 Building dependency tree...
+#5 1.750 Reading state information...
+#5 1.817 The following additional packages will be installed:
+#5 1.817   binutils binutils-common binutils-x86-64-linux-gnu cpp cpp-10 g++-10 gcc-10
+#5 1.817   libasan6 libatomic1 libbinutils libc-dev-bin libc6 libc6-dev libcc1-0
+#5 1.817   libcrypt-dev libctf-nobfd0 libctf0 libgcc-10-dev libisl23 libitm1 liblsan0
+#5 1.818   libmpc3 libmpfr6 libnsl-dev libquadmath0 libstdc++-10-dev libtirpc-common
+#5 1.818   libtirpc-dev libtirpc3 libtsan0 libubsan1 linux-libc-dev
+#5 1.818 Suggested packages:
+#5 1.818   binutils-doc cpp-doc gcc-10-locales g++-multilib g++-10-multilib gcc-10-doc
+#5 1.818   gcc-multilib make manpages-dev autoconf automake libtool flex bison gdb
+#5 1.818   gcc-doc gcc-10-multilib glibc-doc libc-l10n locales libstdc++-10-doc
+#5 1.818 Recommended packages:
+#5 1.818   manpages manpages-dev libc-devtools libnss-nis libnss-nisplus
+#5 1.890 The following NEW packages will be installed:
+#5 1.890   binutils binutils-common binutils-x86-64-linux-gnu cpp cpp-10 g++ g++-10 gcc
+#5 1.890   gcc-10 libasan6 libatomic1 libbinutils libc-dev-bin libc6-dev libcc1-0
+#5 1.890   libcrypt-dev libctf-nobfd0 libctf0 libgcc-10-dev libgomp1 libisl23 libitm1
+#5 1.890   liblsan0 libmpc3 libmpfr6 libnsl-dev libquadmath0 libstdc++-10-dev
+#5 1.890   libtirpc-dev libtsan0 libubsan1 linux-libc-dev
+#5 1.890 The following packages will be upgraded:
+#5 1.890   libc6 libtirpc-common libtirpc3
+#5 1.912 3 upgraded, 32 newly installed, 0 to remove and 52 not upgraded.
+#5 1.912 Need to get 60.4 MB of archives.
+#5 1.912 After this operation, 220 MB of additional disk space will be used.
+#5 1.912 Get:1 http://deb.debian.org/debian bullseye/main amd64 libtirpc-common all 1.3.1-1+deb11u1 [13.5 kB]
+#5 1.912 Get:2 http://security.debian.org/debian-security bullseye-security/main amd64 libc6 amd64 2.31-13+deb11u14 [2820 kB]
+#5 1.923 Get:3 http://deb.debian.org/debian bullseye/main amd64 libtirpc3 amd64 1.3.1-1+deb11u1 [84.1 kB]
+#5 1.937 Get:4 http://deb.debian.org/debian bullseye/main amd64 binutils-common amd64 2.35.2-2 [2220 kB]
+#5 2.101 Get:5 http://security.debian.org/debian-security bullseye-security/main amd64 libc-dev-bin amd64 2.31-13+deb11u14 [277 kB]
+#5 2.126 Get:6 http://security.debian.org/debian-security bullseye-security/main amd64 linux-libc-dev amd64 5.10.262-1 [1935 kB]
+#5 2.237 Get:7 http://security.debian.org/debian-security bullseye-security/main amd64 libc6-dev amd64 2.31-13+deb11u14 [2360 kB]
+#5 2.302 Get:8 http://deb.debian.org/debian bullseye/main amd64 libbinutils amd64 2.35.2-2 [570 kB]
+#5 2.377 Get:9 http://deb.debian.org/debian bullseye/main amd64 libctf-nobfd0 amd64 2.35.2-2 [110 kB]
+#5 2.392 Get:10 http://deb.debian.org/debian bullseye/main amd64 libctf0 amd64 2.35.2-2 [53.2 kB]
+#5 2.397 Get:11 http://deb.debian.org/debian bullseye/main amd64 binutils-x86-64-linux-gnu amd64 2.35.2-2 [1809 kB]
+#5 2.699 Get:12 http://deb.debian.org/debian bullseye/main amd64 binutils amd64 2.35.2-2 [61.2 kB]
+#5 2.705 Get:13 http://deb.debian.org/debian bullseye/main amd64 libisl23 amd64 0.23-1 [676 kB]
+#5 2.812 Get:14 http://deb.debian.org/debian bullseye/main amd64 libmpfr6 amd64 4.1.0-3 [2012 kB]
+#5 3.149 Get:15 http://deb.debian.org/debian bullseye/main amd64 libmpc3 amd64 1.2.0-1 [45.0 kB]
+#5 3.155 Get:16 http://deb.debian.org/debian bullseye/main amd64 cpp-10 amd64 10.2.1-6 [8528 kB]
+#5 4.575 Get:17 http://deb.debian.org/debian bullseye/main amd64 cpp amd64 4:10.2.1-1 [19.7 kB]
+#5 4.578 Get:18 http://deb.debian.org/debian bullseye/main amd64 libcc1-0 amd64 10.2.1-6 [47.0 kB]
+#5 4.584 Get:19 http://deb.debian.org/debian bullseye/main amd64 libgomp1 amd64 10.2.1-6 [99.9 kB]
+#5 4.602 Get:20 http://deb.debian.org/debian bullseye/main amd64 libitm1 amd64 10.2.1-6 [25.8 kB]
+#5 4.606 Get:21 http://deb.debian.org/debian bullseye/main amd64 libatomic1 amd64 10.2.1-6 [9008 B]
+#5 4.608 Get:22 http://deb.debian.org/debian bullseye/main amd64 libasan6 amd64 10.2.1-6 [2065 kB]
+#5 4.716 Get:23 http://deb.debian.org/debian bullseye/main amd64 liblsan0 amd64 10.2.1-6 [828 kB]
+#5 4.832 Get:24 http://deb.debian.org/debian bullseye/main amd64 libtsan0 amd64 10.2.1-6 [2000 kB]
+#5 4.931 Get:25 http://deb.debian.org/debian bullseye/main amd64 libubsan1 amd64 10.2.1-6 [777 kB]
+#5 5.038 Get:26 http://deb.debian.org/debian bullseye/main amd64 libquadmath0 amd64 10.2.1-6 [145 kB]
+#5 5.058 Get:27 http://deb.debian.org/debian bullseye/main amd64 libgcc-10-dev amd64 10.2.1-6 [2328 kB]
+#5 5.157 Get:28 http://deb.debian.org/debian bullseye/main amd64 gcc-10 amd64 10.2.1-6 [17.0 MB]
+#5 5.879 Get:29 http://deb.debian.org/debian bullseye/main amd64 gcc amd64 4:10.2.1-1 [5192 B]
+#5 5.879 Get:30 http://deb.debian.org/debian bullseye/main amd64 libcrypt-dev amd64 1:4.4.18-4 [104 kB]
+#5 5.882 Get:31 http://deb.debian.org/debian bullseye/main amd64 libtirpc-dev amd64 1.3.1-1+deb11u1 [191 kB]
+#5 5.890 Get:32 http://deb.debian.org/debian bullseye/main amd64 libnsl-dev amd64 1.3.0-2 [66.4 kB]
+#5 5.893 Get:33 http://deb.debian.org/debian bullseye/main amd64 libstdc++-10-dev amd64 10.2.1-6 [1741 kB]
+#5 5.966 Get:34 http://deb.debian.org/debian bullseye/main amd64 g++-10 amd64 10.2.1-6 [9380 kB]
+#5 6.361 Get:35 http://deb.debian.org/debian bullseye/main amd64 g++ amd64 4:10.2.1-1 [1644 B]
+#5 6.416 debconf: delaying package configuration, since apt-utils is not installed
+#5 6.430 Fetched 60.4 MB in 4s (13.5 MB/s)
+#5 6.444 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 7023 files and directories currently installed.)
+#5 6.446 Preparing to unpack .../libc6_2.31-13+deb11u14_amd64.deb ...
+#5 6.486 debconf: unable to initialize frontend: Dialog
+#5 6.486 debconf: (TERM is not set, so the dialog frontend is not usable.)
+#5 6.486 debconf: falling back to frontend: Readline
+#5 6.486 debconf: unable to initialize frontend: Readline
+#5 6.486 debconf: (Can't locate Term/ReadLine.pm in @INC (you may need to install the Term::ReadLine module) (@INC contains: /etc/perl /usr/local/lib/x86_64-linux-gnu/perl/5.32.1 /usr/local/share/perl/5.32.1 /usr/lib/x86_64-linux-gnu/perl5/5.32 /usr/share/perl5 /usr/lib/x86_64-linux-gnu/perl-base /usr/lib/x86_64-linux-gnu/perl/5.32 /usr/share/perl/5.32 /usr/local/lib/site_perl) at /usr/share/perl5/Debconf/FrontEnd/Readline.pm line 7.)
+#5 6.486 debconf: falling back to frontend: Teletype
+#5 6.528 debconf: unable to initialize frontend: Dialog
+#5 6.528 debconf: (TERM is not set, so the dialog frontend is not usable.)
+#5 6.528 debconf: falling back to frontend: Readline
+#5 6.528 debconf: unable to initialize frontend: Readline
+#5 6.528 debconf: (Can't locate Term/ReadLine.pm in @INC (you may need to install the Term::ReadLine module) (@INC contains: /etc/perl /usr/local/lib/x86_64-linux-gnu/perl/5.32.1 /usr/local/share/perl/5.32.1 /usr/lib/x86_64-linux-gnu/perl5/5.32 /usr/share/perl5 /usr/lib/x86_64-linux-gnu/perl-base /usr/lib/x86_64-linux-gnu/perl/5.32 /usr/share/perl/5.32 /usr/local/lib/site_perl) at /usr/share/perl5/Debconf/FrontEnd/Readline.pm line 7.)
+#5 6.528 debconf: falling back to frontend: Teletype
+#5 6.550 Unpacking libc6:amd64 (2.31-13+deb11u14) over (2.31-13+deb11u2) ...
+#5 6.824 Setting up libc6:amd64 (2.31-13+deb11u14) ...
+#5 6.866 debconf: unable to initialize frontend: Dialog
+#5 6.866 debconf: (TERM is not set, so the dialog frontend is not usable.)
+#5 6.866 debconf: falling back to frontend: Readline
+#5 6.866 debconf: unable to initialize frontend: Readline
+#5 6.866 debconf: (Can't locate Term/ReadLine.pm in @INC (you may need to install the Term::ReadLine module) (@INC contains: /etc/perl /usr/local/lib/x86_64-linux-gnu/perl/5.32.1 /usr/local/share/perl/5.32.1 /usr/lib/x86_64-linux-gnu/perl5/5.32 /usr/share/perl5 /usr/lib/x86_64-linux-gnu/perl-base /usr/lib/x86_64-linux-gnu/perl/5.32 /usr/share/perl/5.32 /usr/local/lib/site_perl) at /usr/share/perl5/Debconf/FrontEnd/Readline.pm line 7.)
+#5 6.866 debconf: falling back to frontend: Teletype
+#5 7.901 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 7023 files and directories currently installed.)
+#5 7.904 Preparing to unpack .../libtirpc-common_1.3.1-1+deb11u1_all.deb ...
+#5 7.907 Unpacking libtirpc-common (1.3.1-1+deb11u1) over (1.3.1-1) ...
+#5 7.922 Setting up libtirpc-common (1.3.1-1+deb11u1) ...
+#5 7.936 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 7023 files and directories currently installed.)
+#5 7.939 Preparing to unpack .../libtirpc3_1.3.1-1+deb11u1_amd64.deb ...
+#5 7.941 Unpacking libtirpc3:amd64 (1.3.1-1+deb11u1) over (1.3.1-1) ...
+#5 7.959 Setting up libtirpc3:amd64 (1.3.1-1+deb11u1) ...
+#5 7.970 Selecting previously unselected package binutils-common:amd64.
+#5 7.970 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 7023 files and directories currently installed.)
+#5 7.971 Preparing to unpack .../00-binutils-common_2.35.2-2_amd64.deb ...
+#5 7.972 Unpacking binutils-common:amd64 (2.35.2-2) ...
+#5 8.094 Selecting previously unselected package libbinutils:amd64.
+#5 8.095 Preparing to unpack .../01-libbinutils_2.35.2-2_amd64.deb ...
+#5 8.096 Unpacking libbinutils:amd64 (2.35.2-2) ...
+#5 8.133 Selecting previously unselected package libctf-nobfd0:amd64.
+#5 8.134 Preparing to unpack .../02-libctf-nobfd0_2.35.2-2_amd64.deb ...
+#5 8.135 Unpacking libctf-nobfd0:amd64 (2.35.2-2) ...
+#5 8.152 Selecting previously unselected package libctf0:amd64.
+#5 8.152 Preparing to unpack .../03-libctf0_2.35.2-2_amd64.deb ...
+#5 8.153 Unpacking libctf0:amd64 (2.35.2-2) ...
+#5 8.166 Selecting previously unselected package binutils-x86-64-linux-gnu.
+#5 8.167 Preparing to unpack .../04-binutils-x86-64-linux-gnu_2.35.2-2_amd64.deb ...
+#5 8.168 Unpacking binutils-x86-64-linux-gnu (2.35.2-2) ...
+#5 8.273 Selecting previously unselected package binutils.
+#5 8.274 Preparing to unpack .../05-binutils_2.35.2-2_amd64.deb ...
+#5 8.275 Unpacking binutils (2.35.2-2) ...
+#5 8.290 Selecting previously unselected package libisl23:amd64.
+#5 8.291 Preparing to unpack .../06-libisl23_0.23-1_amd64.deb ...
+#5 8.292 Unpacking libisl23:amd64 (0.23-1) ...
+#5 8.334 Selecting previously unselected package libmpfr6:amd64.
+#5 8.334 Preparing to unpack .../07-libmpfr6_4.1.0-3_amd64.deb ...
+#5 8.335 Unpacking libmpfr6:amd64 (4.1.0-3) ...
+#5 8.395 Selecting previously unselected package libmpc3:amd64.
+#5 8.396 Preparing to unpack .../08-libmpc3_1.2.0-1_amd64.deb ...
+#5 8.397 Unpacking libmpc3:amd64 (1.2.0-1) ...
+#5 8.409 Selecting previously unselected package cpp-10.
+#5 8.410 Preparing to unpack .../09-cpp-10_10.2.1-6_amd64.deb ...
+#5 8.411 Unpacking cpp-10 (10.2.1-6) ...
+#5 8.809 Selecting previously unselected package cpp.
+#5 8.809 Preparing to unpack .../10-cpp_4%3a10.2.1-1_amd64.deb ...
+#5 8.810 Unpacking cpp (4:10.2.1-1) ...
+#5 8.823 Selecting previously unselected package libcc1-0:amd64.
+#5 8.824 Preparing to unpack .../11-libcc1-0_10.2.1-6_amd64.deb ...
+#5 8.825 Unpacking libcc1-0:amd64 (10.2.1-6) ...
+#5 8.839 Selecting previously unselected package libgomp1:amd64.
+#5 8.839 Preparing to unpack .../12-libgomp1_10.2.1-6_amd64.deb ...
+#5 8.840 Unpacking libgomp1:amd64 (10.2.1-6) ...
+#5 8.857 Selecting previously unselected package libitm1:amd64.
+#5 8.858 Preparing to unpack .../13-libitm1_10.2.1-6_amd64.deb ...
+#5 8.859 Unpacking libitm1:amd64 (10.2.1-6) ...
+#5 8.871 Selecting previously unselected package libatomic1:amd64.
+#5 8.872 Preparing to unpack .../14-libatomic1_10.2.1-6_amd64.deb ...
+#5 8.873 Unpacking libatomic1:amd64 (10.2.1-6) ...
+#5 8.884 Selecting previously unselected package libasan6:amd64.
+#5 8.884 Preparing to unpack .../15-libasan6_10.2.1-6_amd64.deb ...
+#5 8.885 Unpacking libasan6:amd64 (10.2.1-6) ...
+#5 9.001 Selecting previously unselected package liblsan0:amd64.
+#5 9.002 Preparing to unpack .../16-liblsan0_10.2.1-6_amd64.deb ...
+#5 9.004 Unpacking liblsan0:amd64 (10.2.1-6) ...
+#5 9.056 Selecting previously unselected package libtsan0:amd64.
+#5 9.057 Preparing to unpack .../17-libtsan0_10.2.1-6_amd64.deb ...
+#5 9.058 Unpacking libtsan0:amd64 (10.2.1-6) ...
+#5 9.170 Selecting previously unselected package libubsan1:amd64.
+#5 9.171 Preparing to unpack .../18-libubsan1_10.2.1-6_amd64.deb ...
+#5 9.172 Unpacking libubsan1:amd64 (10.2.1-6) ...
+#5 9.220 Selecting previously unselected package libquadmath0:amd64.
+#5 9.221 Preparing to unpack .../19-libquadmath0_10.2.1-6_amd64.deb ...
+#5 9.222 Unpacking libquadmath0:amd64 (10.2.1-6) ...
+#5 9.237 Selecting previously unselected package libgcc-10-dev:amd64.
+#5 9.238 Preparing to unpack .../20-libgcc-10-dev_10.2.1-6_amd64.deb ...
+#5 9.239 Unpacking libgcc-10-dev:amd64 (10.2.1-6) ...
+#5 9.350 Selecting previously unselected package gcc-10.
+#5 9.350 Preparing to unpack .../21-gcc-10_10.2.1-6_amd64.deb ...
+#5 9.351 Unpacking gcc-10 (10.2.1-6) ...
+#5 10.08 Selecting previously unselected package gcc.
+#5 10.09 Preparing to unpack .../22-gcc_4%3a10.2.1-1_amd64.deb ...
+#5 10.09 Unpacking gcc (4:10.2.1-1) ...
+#5 10.10 Selecting previously unselected package libc-dev-bin.
+#5 10.10 Preparing to unpack .../23-libc-dev-bin_2.31-13+deb11u14_amd64.deb ...
+#5 10.10 Unpacking libc-dev-bin (2.31-13+deb11u14) ...
+#5 10.12 Selecting previously unselected package linux-libc-dev:amd64.
+#5 10.12 Preparing to unpack .../24-linux-libc-dev_5.10.262-1_amd64.deb ...
+#5 10.12 Unpacking linux-libc-dev:amd64 (5.10.262-1) ...
+#5 10.19 Selecting previously unselected package libcrypt-dev:amd64.
+#5 10.19 Preparing to unpack .../25-libcrypt-dev_1%3a4.4.18-4_amd64.deb ...
+#5 10.19 Unpacking libcrypt-dev:amd64 (1:4.4.18-4) ...
+#5 10.21 Selecting previously unselected package libtirpc-dev:amd64.
+#5 10.21 Preparing to unpack .../26-libtirpc-dev_1.3.1-1+deb11u1_amd64.deb ...
+#5 10.21 Unpacking libtirpc-dev:amd64 (1.3.1-1+deb11u1) ...
+#5 10.23 Selecting previously unselected package libnsl-dev:amd64.
+#5 10.23 Preparing to unpack .../27-libnsl-dev_1.3.0-2_amd64.deb ...
+#5 10.23 Unpacking libnsl-dev:amd64 (1.3.0-2) ...
+#5 10.24 Selecting previously unselected package libc6-dev:amd64.
+#5 10.24 Preparing to unpack .../28-libc6-dev_2.31-13+deb11u14_amd64.deb ...
+#5 10.25 Unpacking libc6-dev:amd64 (2.31-13+deb11u14) ...
+#5 10.37 Selecting previously unselected package libstdc++-10-dev:amd64.
+#5 10.37 Preparing to unpack .../29-libstdc++-10-dev_10.2.1-6_amd64.deb ...
+#5 10.37 Unpacking libstdc++-10-dev:amd64 (10.2.1-6) ...
+#5 10.48 Selecting previously unselected package g++-10.
+#5 10.48 Preparing to unpack .../30-g++-10_10.2.1-6_amd64.deb ...
+#5 10.48 Unpacking g++-10 (10.2.1-6) ...
+#5 10.89 Selecting previously unselected package g++.
+#5 10.89 Preparing to unpack .../31-g++_4%3a10.2.1-1_amd64.deb ...
+#5 10.90 Unpacking g++ (4:10.2.1-1) ...
+#5 10.91 Setting up binutils-common:amd64 (2.35.2-2) ...
+#5 10.91 Setting up linux-libc-dev:amd64 (5.10.262-1) ...
+#5 10.91 Setting up libctf-nobfd0:amd64 (2.35.2-2) ...
+#5 10.92 Setting up libgomp1:amd64 (10.2.1-6) ...
+#5 10.92 Setting up libasan6:amd64 (10.2.1-6) ...
+#5 10.92 Setting up libtirpc-dev:amd64 (1.3.1-1+deb11u1) ...
+#5 10.93 Setting up libmpfr6:amd64 (4.1.0-3) ...
+#5 10.93 Setting up libquadmath0:amd64 (10.2.1-6) ...
+#5 10.93 Setting up libmpc3:amd64 (1.2.0-1) ...
+#5 10.94 Setting up libatomic1:amd64 (10.2.1-6) ...
+#5 10.94 Setting up libubsan1:amd64 (10.2.1-6) ...
+#5 10.94 Setting up libnsl-dev:amd64 (1.3.0-2) ...
+#5 10.94 Setting up libcrypt-dev:amd64 (1:4.4.18-4) ...
+#5 10.95 Setting up libbinutils:amd64 (2.35.2-2) ...
+#5 10.95 Setting up libisl23:amd64 (0.23-1) ...
+#5 10.95 Setting up libc-dev-bin (2.31-13+deb11u14) ...
+#5 10.96 Setting up libcc1-0:amd64 (10.2.1-6) ...
+#5 10.96 Setting up liblsan0:amd64 (10.2.1-6) ...
+#5 10.96 Setting up cpp-10 (10.2.1-6) ...
+#5 10.96 Setting up libitm1:amd64 (10.2.1-6) ...
+#5 10.97 Setting up libtsan0:amd64 (10.2.1-6) ...
+#5 10.97 Setting up libctf0:amd64 (2.35.2-2) ...
+#5 10.97 Setting up libgcc-10-dev:amd64 (10.2.1-6) ...
+#5 10.97 Setting up cpp (4:10.2.1-1) ...
+#5 10.98 Setting up libc6-dev:amd64 (2.31-13+deb11u14) ...
+#5 10.98 Setting up binutils-x86-64-linux-gnu (2.35.2-2) ...
+#5 10.99 Setting up libstdc++-10-dev:amd64 (10.2.1-6) ...
+#5 10.99 Setting up binutils (2.35.2-2) ...
+#5 10.99 Setting up gcc-10 (10.2.1-6) ...
+#5 10.99 Setting up g++-10 (10.2.1-6) ...
+#5 11.00 Setting up gcc (4:10.2.1-1) ...
+#5 11.00 Setting up g++ (4:10.2.1-1) ...
+#5 11.01 update-alternatives: using /usr/bin/g++ to provide /usr/bin/c++ (c++) in auto mode
+#5 11.02 Processing triggers for libc-bin (2.31-13+deb11u2) ...
+#5 12.36 Collecting numpy==1.22.2
+#5 12.62   Downloading numpy-1.22.2-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (16.8 MB)
+#5 14.12 Collecting scipy==1.8.0
+#5 14.13   Downloading scipy-1.8.0-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (41.6 MB)
+#5 18.96 Collecting Cython==0.29.28
+#5 19.19   Downloading Cython-0.29.28-cp38-cp38-manylinux_2_17_x86_64.manylinux2014_x86_64.manylinux_2_24_x86_64.whl (1.9 MB)
+#5 19.99 Collecting setuptools==60.9.3
+#5 20.23   Downloading setuptools-60.9.3-py3-none-any.whl (1.1 MB)
+#5 20.47 Requirement already satisfied: wheel==0.37.1 in /usr/local/lib/python3.8/site-packages (0.37.1)
+#5 20.54 Installing collected packages: numpy, setuptools, scipy, Cython
+#5 21.55   Attempting uninstall: setuptools
+#5 21.55     Found existing installation: setuptools 57.5.0
+#5 21.56     Uninstalling setuptools-57.5.0:
+#5 21.58       Successfully uninstalled setuptools-57.5.0
+#5 23.76 Successfully installed Cython-0.29.28 numpy-1.22.2 scipy-1.8.0 setuptools-60.9.3
+#5 23.76 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv
+#5 DONE 26.0s
+
+#6 [unmodified-wbgt 1/2] WORKDIR /opt/upstream-src
+#6 DONE 0.0s
+
+#7 [unmodified-wbgt 2/2] RUN python setupWBGT.py build_ext --inplace
+#7 159.7 Compiling WBGT.pyx because it changed.
+#7 159.7 [1/1] Cythonizing WBGT.pyx
+#7 159.8 running build_ext
+#7 159.8 building 'WBGT' extension
+#7 159.8 creating build
+#7 159.8 creating build/temp.linux-x86_64-3.8
+#7 159.8 gcc -pthread -Wno-unused-result -Wsign-compare -DNDEBUG -g -fwrapv -O3 -Wall -fPIC -DNPY_NO_DEPRECATED_API=NPY_1_7_API_VERSION -I/usr/local/lib/python3.8/site-packages/numpy/core/include -I/usr/local/include/python3.8 -c WBGT.c -o build/temp.linux-x86_64-3.8/WBGT.o -qopenmp -Ofast
+#7 159.9 gcc: error: unrecognized command-line option ‘-qopenmp’; did you mean ‘-fopenmp’?
+#7 159.9 /usr/local/lib/python3.8/site-packages/Cython/Compiler/Main.py:369: FutureWarning: Cython directive 'language_level' not set, using 2 for now (Py2). This will change in a later release! File: /opt/upstream-src/WBGT.pyx
+#7 159.9   tree = Parsing.p_module(s, pxd, full_module_name)
+#7 159.9 error: command '/usr/bin/gcc' failed with exit code 1
+#7 ERROR: process "/bin/sh -c python setupWBGT.py build_ext --inplace" did not complete successfully: exit code: 1
+------
+ > [unmodified-wbgt 2/2] RUN python setupWBGT.py build_ext --inplace:
+159.7 [1/1] Cythonizing WBGT.pyx
+159.8 running build_ext
+159.8 building 'WBGT' extension
+159.8 creating build
+159.8 creating build/temp.linux-x86_64-3.8
+159.8 gcc -pthread -Wno-unused-result -Wsign-compare -DNDEBUG -g -fwrapv -O3 -Wall -fPIC -DNPY_NO_DEPRECATED_API=NPY_1_7_API_VERSION -I/usr/local/lib/python3.8/site-packages/numpy/core/include -I/usr/local/include/python3.8 -c WBGT.c -o build/temp.linux-x86_64-3.8/WBGT.o -qopenmp -Ofast
+159.9 gcc: error: unrecognized command-line option ‘-qopenmp’; did you mean ‘-fopenmp’?
+159.9 /usr/local/lib/python3.8/site-packages/Cython/Compiler/Main.py:369: FutureWarning: Cython directive 'language_level' not set, using 2 for now (Py2). This will change in a later release! File: /opt/upstream-src/WBGT.pyx
+159.9   tree = Parsing.p_module(s, pxd, full_module_name)
+159.9 error: command '/usr/bin/gcc' failed with exit code 1
+------
+Dockerfile:49
+--------------------
+  47 |     FROM prepared AS unmodified-wbgt
+  48 |     WORKDIR /opt/upstream-src
+  49 | >>> RUN python setupWBGT.py build_ext --inplace
+  50 |     
+  51 |     FROM prepared AS unmodified-coszenith
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c python setupWBGT.py build_ext --inplace" did not complete successfully: exit code: 1
