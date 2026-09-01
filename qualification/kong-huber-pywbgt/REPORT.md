@@ -21,7 +21,8 @@ Recommendation: include
 Build class is **B**: the frozen numerical sources build reproducibly with a build-only GCC/OpenMP wrapper.
 No equation, constant, tolerance, root bracket, wind conversion, solar calculation, or array loop was edited.
 The target satisfies the supplied technical acceptance criteria and is materially distinct from Argonne, so the
-rubric result is **include**. This is a qualification recommendation only; this work does not register an HSB target.
+rubric result is **include**. Production integration was implemented only after this qualification completed;
+the evidence and decision here remain unchanged.
 
 The recommendation carries three mandatory notices:
 
@@ -254,9 +255,9 @@ native-fdir WBGT metrics:
 | heatstress | 102,723 | -0.7541 | 1.0308 | 0.1658 | 4.8373 | 7.7053 | 15.2088 |
 | heatstress-r | 102,723 | -0.0494 | 0.2697 | 0.0586 | 1.1416 | 3.6000 | 9.8425 |
 | heatstress-jl | 102,180 | 0.1872 | 0.2205 | 0.0604 | 0.8023 | 1.8435 | 10.1823 |
-| liljegren-c | 102,722 | 0.1311 | 0.1686 | 0.0315 | 0.6264 | 1.8769 | 10.3472 |
+| argonne-liljegren-c | 102,722 | 0.1311 | 0.1686 | 0.0315 | 0.6264 | 1.8769 | 10.3472 |
 | thermofeel | 102,723 | 0.0335 | 0.1117 | 0.0120 | 0.4466 | 1.4290 | 13.3848 |
-| pywbgt | 102,723 | 0.1595 | 0.2150 | 0.0526 | 0.9241 | 2.4440 | 13.8654 |
+| kwodzicki-pywbgt | 102,723 | 0.1595 | 0.2150 | 0.0526 | 0.9241 | 2.4440 | 13.8654 |
 | meteor | 102,723 | 0.3477 | 0.4625 | 0.1622 | 1.7711 | 3.0901 | 14.0381 |
 
 The corrected target remains materially distinct: Argonne WBGT, Tg, and Tnwb do not satisfy the P99 ≤0.1°C and
@@ -271,9 +272,9 @@ The original plan-mandated raw-helper WBGT metrics are retained to show the adap
 | heatstress | 102,723 | -26.6596 | 26.9187 | 4.7032 | 60.1263 | 60.6400 | 67.3854 |
 | heatstress-r | 102,723 | -25.9548 | 26.1465 | 1.0915 | 60.1034 | 60.5709 | 64.5985 |
 | heatstress-jl | 102,180 | -25.6826 | 26.0771 | 0.7669 | 60.0925 | 60.5405 | 61.7525 |
-| liljegren-c | 102,722 | -25.7740 | 26.0699 | 0.5904 | 60.0995 | 60.5531 | 65.5728 |
+| argonne-liljegren-c | 102,722 | -25.7740 | 26.0699 | 0.5904 | 60.0995 | 60.5531 | 65.5728 |
 | thermofeel | 102,723 | -25.8720 | 26.0148 | 0.4264 | 60.0991 | 60.5534 | 61.7687 |
-| pywbgt | 102,723 | -25.7460 | 26.1199 | 0.8655 | 60.1040 | 60.5500 | 61.7513 |
+| kwodzicki-pywbgt | 102,723 | -25.7460 | 26.1199 | 0.8655 | 60.1040 | 60.5500 | 61.7513 |
 | meteor | 102,723 | -25.5577 | 26.3450 | 1.7210 | 60.1207 | 60.6231 | 62.0954 |
 
 Argonne component metrics:
@@ -295,9 +296,9 @@ Verified retained manifest and `results.parquet` SHA-256 values:
 | heatstress | 2,406,423 | `6b493197e823a703290c7f0c10e6327e967b564a5ccb5d7aafee418b92cbc52f` | `dc72c7bc7cdfced39b8639a136931f2e16070b601d41d939f81ae081027c16f1` |
 | heatstress-r | 2,570,499 | `9d0224a2b5f9bf4629c5f3c6c5afd9316faab6c864c8493ae82f29b91a80dbfb` | `8ee07f31486399f0d9b6b48898bfa006c0d074cb01df5647733c4e24a1d55b6f` |
 | heatstress-jl | 2,241,235 | `ac0e33f75bf952eca2de8ae293bb7570529ab3c9312b21642f23349fd3c146c5` | `3adcd0233de3b6e04acc65db63e3ea5551ce7c1e653756337e91a39467666c88` |
-| liljegren-c | 1,680,366 | `cf9b526b93127e3b84903330ac9ba2a6c538f00611e55eb42d5e87dec37af19d` | `a1b79b1a08764b3cdb234e2931be6902f9eb7cbd81fee38d7c32d9fb71a81d97` |
+| argonne-liljegren-c | 1,680,366 | `cf9b526b93127e3b84903330ac9ba2a6c538f00611e55eb42d5e87dec37af19d` | `a1b79b1a08764b3cdb234e2931be6902f9eb7cbd81fee38d7c32d9fb71a81d97` |
 | thermofeel | 2,553,427 | `74e021593d2dc744c62c58fd723cafccf0af27e648cefcda097cf4cf2acbe6c1` | `083305b5ce155c60e2887417152829ee77f80c9f3fb8cad9f9998b7d46bfe4bc` |
-| pywbgt | 1,403,774 | `c6d9597190abb7305660043a66eb983142a542e22b7283663c05d8ad585bf293` | `fde3fcc5314b7cb904b6cbfdc78d762e8e5a96b08d5fbd260e8b1a6ac5621eb4` |
+| kwodzicki-pywbgt | 1,403,774 | `c6d9597190abb7305660043a66eb983142a542e22b7283663c05d8ad585bf293` | `fde3fcc5314b7cb904b6cbfdc78d762e8e5a96b08d5fbd260e8b1a6ac5621eb4` |
 | meteor | 2,098,853 | `21006d550d4ce95ec2d2c6a8b693a7d267dc39459fac000b61514e1e90d37167` | `a02791d2b3f0a60100e4e2beac4dcef03cd3f052971e753b4625e21cc09763a0` |
 
 ## Full-output retention
@@ -314,24 +315,28 @@ Run ID: `20260901-v1`.
 The full-screen rows remain untracked under `.hsb`; small fixtures, outputs, comparisons, manifests, and all build/run
 logs are tracked under this qualification directory.
 
-## Prospective integration (not implemented)
+## Production integration (implemented after qualification)
 
-Use unique target ID `kong-huber-pywbgt`. The recipe should fetch and hash the frozen commit, build with the historical
-pins and wrapper, and install the pinned runtime-only dependencies. It must never copy upstream `.c`/`.so` files.
+The unique target ID is `kong-huber-pywbgt`. Its recipe fetches and verifies the frozen commit/tree, builds with the
+historical pins and wrapper, and installs the pinned runtime-only dependencies. It never copies upstream `.c`/`.so`
+files.
 
-Implement an internal native-base projection with no canonical schema or public API change. Derive RH with the HSB
+The internal adapter uses the existing native-base projection with no canonical schema change. It derives RH with the HSB
 Bolton transformation; convert units; group exact locations; pass unshifted interval midpoints and `interval=1.0`;
 preserve native sub-hour truncation; ignore canonical `direct_fraction`; compute native cosines/fdir; retain raw
 `coszda` as evidence but pass `where(coszda <= 0, -0.5, coszda)` to `fdir` and the solvers; normalize contiguous
 float64 3-D shapes; use `is2mwind=False` for 10 m NASA forcing; and restore row order. Capability metadata must flag
 the demonstrated `-Ofast` true-polar limitation rather than claiming unrestricted polar-day support.
 
-Execution should isolate target process failures: retry a failed chunk once, recursively split only a repeat failure,
+Execution isolates target process failures: it retries a failed chunk once, recursively splits only a repeat failure,
 then call singleton `(1,1,1)` arrays and mark irrecoverable rows. Never substitute another implementation. Capability
 metadata should declare native-base temperature/dew point/wind/solar/pressure/timestamp/location, 10 m wind support,
 native solar geometry, one-hour timestamp truncation, float64 output, components, and CC BY-NC-SA 4.0 notice.
 
-Tests should cover source hashes, wrapper flags, imports/symbols, dtype/shape/squeeze behavior, deterministic rebuilds,
+Tests cover source identity, wrapper flags, adapter solar/wind policy, target-scoped configuration, decomposition
+evidence, catalogue coverage, and exact-location order preservation; the qualification harness retains the broader
+imports/symbols, dtype/shape/squeeze, deterministic rebuild,
 solar bounds plus polar/night regressions, wind-height dispatch, Bolton/unit projection, component composition,
-subprocess isolation, the retained fixture, and exact-location order preservation. Production integration must retain
-attribution and pass a separate redistribution/licensing review.
+subprocess-isolation, fixture, solar, and polar probes. A production-image smoke run completed all 102,723 retained
+NASA POWER rows with zero WBGT/Tg/Tnwb difference from the qualified documented-sentinel output. Attribution and the
+separate redistribution/licensing-review requirement remain mandatory.

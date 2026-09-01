@@ -33,14 +33,31 @@ _REALISTIC_GOLDENS = {
         "nasa-power",
         "thermofeel",
     ): "865213ca44c8f7d0026b2ad12654d1aa1e3b6e730e13369ed7c49c2c365b3bf4",
-    ("nasa-power", "kwodzicki-pywbgt"): "291d1a99292e817a8e0f95109af4240b66db41bdc92cb0aafd4ce353e7bf816a",
+    (
+        "nasa-power",
+        "kong-huber-pywbgt",
+    ): "98464a7bcde0c65349b1ab0d024eb3cdcc23bc9b2c90c6b85da8a389a27c65f4",
+    (
+        "nasa-power",
+        "kwodzicki-pywbgt",
+    ): "291d1a99292e817a8e0f95109af4240b66db41bdc92cb0aafd4ce353e7bf816a",
     ("era5", "heatstress"): "84618d07ca1c56682024a9992f185b6faad2bc38b929172c8e66d974c74c7405",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
     ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
-    ("era5", "argonne-liljegren-c"): "4a7c89e795f9be98e8deea6d106932f6b5e14fb1dcb358b91916f9ddb7a05be1",
+    (
+        "era5",
+        "argonne-liljegren-c",
+    ): "4a7c89e795f9be98e8deea6d106932f6b5e14fb1dcb358b91916f9ddb7a05be1",
     ("era5", "mdljts-wbgt"): "225984b82d9ff6682a9473212b75e3bd4de6fe2bc5e6b624006bf1d6a382ce54",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
-    ("era5", "kwodzicki-pywbgt"): "c6d0b11427c89afce2593b20bb3db201dc02c13e0d8c132b43896d8ecde70e1d",
+    (
+        "era5",
+        "kong-huber-pywbgt",
+    ): "7ca5ce1029fa988cded1c7b14a458b819cb34da8acda57a6c302ab5616408fdf",
+    (
+        "era5",
+        "kwodzicki-pywbgt",
+    ): "c6d0b11427c89afce2593b20bb3db201dc02c13e0d8c132b43896d8ecde70e1d",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -74,7 +91,14 @@ def test_realistic_resolution_preserves_effective_semantics(variant: str, target
 
 
 def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
-    for target in ("heatstress-r", "heatstress-jl", "argonne-liljegren-c", "mdljts-wbgt", "thermofeel"):
+    for target in (
+        "heatstress-r",
+        "heatstress-jl",
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kong-huber-pywbgt",
+        "thermofeel",
+    ):
         control = resolve_target_configuration(target, "era5").value["controls"][
             "solar_geometry_midpoint"
         ]

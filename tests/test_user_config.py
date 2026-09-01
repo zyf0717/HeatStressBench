@@ -49,6 +49,7 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
         "thermofeel",
         "kwodzicki-pywbgt",
         "meteor",
+        "kong-huber-pywbgt",
     ]
     assert all(
         value > 0
@@ -108,6 +109,7 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
         "thermofeel",
         "kwodzicki-pywbgt",
         "meteor",
+        "kong-huber-pywbgt",
     ]
 
 

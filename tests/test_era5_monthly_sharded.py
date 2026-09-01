@@ -295,11 +295,14 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "argonne-liljegren-c": "2025-01-01T23:30:00Z",
         "mdljts-wbgt": "2025-01-01T23:30:00Z",
         "meteor": "2025-01-01T23:30:00Z",
+        "kong-huber-pywbgt": "2025-01-01T23:30:00Z",
         "kwodzicki-pywbgt": "2025-01-02T00:00:00Z",
         "thermofeel": "2025-01-01T23:30:00Z",
     }
     assert first_rows["kwodzicki-pywbgt"]["source_interval_start_utc"] == "2025-01-01T23:00:00Z"
-    with materialized.targets["argonne-liljegren-c"].path.open(encoding="ascii", newline="") as stream:
+    with materialized.targets["argonne-liljegren-c"].path.open(
+        encoding="ascii", newline=""
+    ) as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 48
     assert rows[0]["row_id"].endswith("2025010200")
@@ -325,6 +328,7 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
     assert (
         materialized.targets["heatstress-r"].path
         == materialized.targets["argonne-liljegren-c"].path
+        == materialized.targets["kong-huber-pywbgt"].path
         == materialized.targets["thermofeel"].path
     )
     assert rows[0] == {
@@ -342,7 +346,9 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
     heatstress = materialize_target_shards(
         dataset, shards[0], tmp_path / "heatstress-only", ("heatstress",)
     )
-    base = materialize_target_shards(dataset, shards[0], tmp_path / "base-only", ("argonne-liljegren-c",))
+    base = materialize_target_shards(
+        dataset, shards[0], tmp_path / "base-only", ("argonne-liljegren-c",)
+    )
     assert set(heatstress.targets) == {"heatstress"}
     assert {path.name for path in (tmp_path / "heatstress-only").iterdir()} == {"heatstress.csv"}
     assert set(base.targets) == {"argonne-liljegren-c"}

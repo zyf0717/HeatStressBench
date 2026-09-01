@@ -74,6 +74,15 @@ _REALISTIC_CONTROLS = {
         "solar_radiation_w_m2",
         "wind_speed_10m_m_s",
     },
+    "kong-huber-pywbgt": {
+        "air_temperature_c",
+        "dew_point_c",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
     "kwodzicki-pywbgt": {
         "air_temperature_c",
         "dew_point_c",
@@ -153,11 +162,15 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "radiation_partition": "target-derived",
         "terrain": "rural",
         "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY),
+        "vertical_temperature_difference_policy": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
+        ),
         "vertical_temperature_difference_provenance": (
             "heatstressbench-supplied-missing-input-assumption"
         ),
-        "vertical_temperature_difference_rationale": (_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE),
+        "vertical_temperature_difference_rationale": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
+        ),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -166,11 +179,15 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "radiation_partition": "target-derived",
         "terrain": "rural",
         "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY),
+        "vertical_temperature_difference_policy": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
+        ),
         "vertical_temperature_difference_provenance": (
             "heatstressbench-supplied-missing-input-assumption"
         ),
-        "vertical_temperature_difference_rationale": (_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE),
+        "vertical_temperature_difference_rationale": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
+        ),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -180,6 +197,19 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "pressure_hpa": "1010-fixed",
         "solar_geometry": "calendar-date-latitude-1200-utc",
         "surface_albedo": "0.4-fixed",
+        "workers": "1",
+    },
+    "kong-huber-pywbgt": {
+        "averaging_period_minutes": "60",
+        "humidity_mapping": "hsb-bolton-dew-point-v1",
+        "radiation_partition": "target-derived",
+        "solver_cosine_policy": "documented-nonpositive-minus-0.5",
+        "timestamp": {
+            "effective_geometry_time": "upstream-integer-hour-truncation",
+            "source_timestamp": "interval-midpoint",
+            "supplied_target_timestamp": "interval-midpoint",
+        },
+        "wind_measurement_height_m": "10",
         "workers": "1",
     },
     "kwodzicki-pywbgt": {
@@ -206,6 +236,7 @@ _MAPPING_REVISIONS = {
         "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v3",
         "mdljts-wbgt": "mdljts-wbgt-nasa-power-native-v1",
         "meteor": "meteor-nasa-power-native-v1",
+        "kong-huber-pywbgt": "kong-huber-pywbgt-nasa-power-native-v1",
         "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v2",
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
@@ -216,6 +247,7 @@ _MAPPING_REVISIONS = {
         "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v3",
         "mdljts-wbgt": "mdljts-wbgt-era5-global-native-v1",
         "meteor": "meteor-era5-global-native-v2",
+        "kong-huber-pywbgt": "kong-huber-pywbgt-era5-global-native-v1",
         "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v2",
         "thermofeel": "thermofeel-era5-global-native-v2",
     },
@@ -227,6 +259,7 @@ _DECOMPOSITION_DIRECT = {
     "argonne-liljegren-c": {"kind": "derived", "policy": "calc_solar_parameters"},
     "mdljts-wbgt": {"kind": "derived", "policy": "calc_solar_parameters"},
     "meteor": {"kind": "fixed", "value": "0.8"},
+    "kong-huber-pywbgt": {"kind": "derived", "policy": "kong-native-fdir"},
     "kwodzicki-pywbgt": {"kind": "derived", "policy": "kwodzicki-pywbgt-clearness"},
     "thermofeel": {
         "kind": "row-varying-transformed",
@@ -299,7 +332,10 @@ def _row_effective(variant: str, control: str) -> dict[str, object]:
 
 
 def _realistic_control(variant: str, target: str, control: str) -> dict[str, object]:
-    if control == "vertical_temperature_difference_c" and target in {"argonne-liljegren-c", "mdljts-wbgt"}:
+    if control == "vertical_temperature_difference_c" and target in {
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+    }:
         effective = dict(_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL)
     elif control in _SCALARS:
         interpretation, unit, value = _SCALARS[control]

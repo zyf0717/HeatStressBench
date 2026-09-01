@@ -1,6 +1,7 @@
 # Kong & Huber PyWBGT v1.0.0 qualification harness
 
-This directory is qualification evidence, not an HSB production target. The Docker build fetches commit
+This directory remains the immutable qualification harness and evidence. The production target added after
+qualification lives under `src/heatstressbench/app/resources/targets/kong-huber-pywbgt/`. The harness Docker build fetches commit
 `b40942b66184e20efbcdc267d672aed009390956`, verifies the frozen archive and source hashes, copies only
 the two `.pyx` files and setup scripts, and builds generated C and shared objects inside the image.
 
@@ -63,4 +64,5 @@ The real-data inputs and row-level outputs are intentionally retained outside Gi
 ## Licensing
 
 Upstream is attributed to QINQINKONG/PyWBGT under CC BY-NC-SA 4.0. No upstream source or derived image
-is distributed here. Any production integration requires a separate redistribution/licensing review.
+is distributed here. The production recipe prohibits image/source redistribution and still requires a separate
+redistribution/licensing review before publication.

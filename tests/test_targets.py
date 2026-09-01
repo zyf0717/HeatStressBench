@@ -154,7 +154,9 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    result = targets.prepare("kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[])
+    result = targets.prepare(
+        "kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[]
+    )
     build = next(command for command in commands if command[:2] == ["docker", "build"])
     recipe = targets.check("kwodzicki-pywbgt")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
@@ -241,11 +243,12 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit", "source_tree"}
-    assert set(targets.check("mdljts-wbgt")["recipe"]["revision"]) == {
-        "commit",
-        "source_tree",
-        "version",
-    }
+    for target in ("mdljts-wbgt", "kong-huber-pywbgt"):
+        assert set(targets.check(target)["recipe"]["revision"]) == {
+            "commit",
+            "source_tree",
+            "version",
+        }
     for target in ("heatstress-r", "meteor", "kwodzicki-pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
     assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
@@ -262,6 +265,7 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "argonne-liljegren-c": "source-file-sha256",
         "mdljts-wbgt": "git-commit",
         "meteor": "package-version",
+        "kong-huber-pywbgt": "git-commit",
         "kwodzicki-pywbgt": "package-version",
         "thermofeel": "package-version",
     }
@@ -277,6 +281,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
+        "kong-huber-pywbgt",
         "kwodzicki-pywbgt",
         "thermofeel",
     ):
@@ -297,6 +302,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
+        "kong-huber-pywbgt",
         "kwodzicki-pywbgt",
         "thermofeel",
     ],
@@ -520,6 +526,7 @@ def test_component_composition_provenance_is_explicit() -> None:
         ("heatstress", "R"),
         ("heatstress-r", "R"),
         ("meteor", "R"),
+        ("kong-huber-pywbgt", "py"),
         ("thermofeel", "py"),
         ("kwodzicki-pywbgt", "py"),
     ],
@@ -567,14 +574,40 @@ def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition()
 
 def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets"
-    kwodzicki_pywbgt = " ".join((resources / "kwodzicki-pywbgt/adapters/adapter.py").read_text().split())
+    kwodzicki_pywbgt = " ".join(
+        (resources / "kwodzicki-pywbgt/adapters/adapter.py").read_text().split()
+    )
 
     assert "(not decomposition and np.any(direct != 0.8))" in kwodzicki_pywbgt
 
 
+def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
+    root = Path(targets.__file__).parents[1] / "resources/targets/kong-huber-pywbgt"
+    adapter = (root / "adapters/adapter.py").read_text()
+    dockerfile = (root / "environment/Dockerfile").read_text()
+    build_wrapper = (root / "environment/build_ext.py").read_text()
+
+    assert "coszenith.cosza(dates, latitude_radians, longitude_radians, 1.0)" in adapter
+    assert "coszenith.coszda(dates, latitude_radians, longitude_radians, 1.0)" in adapter
+    assert "np.where(raw_coszda <= 0.0, -0.5, raw_coszda)" in adapter
+    assert "WBGT.fdir(raw_cosza, solver_cosine, solar, dates)" in adapter
+    worker = adapter.split("def _worker", 1)[1].split("def _invoke_once", 1)[0]
+    assert 'payload["direct_fraction"]' not in worker
+    assert "False," in adapter.split("arguments = (", 1)[1].split(")", 1)[0]
+    assert "subprocess.run(" in adapter
+    assert 'stats["retries"] += 1' in adapter
+    assert 'stats["splits"] += 1' in adapter
+    assert "WBGT.pyx" in dockerfile and "coszenith.pyx" in dockerfile
+    assert "-fopenmp" in build_wrapper and "-Ofast" in build_wrapper
+    assert "-fno-finite-math-only" not in build_wrapper
+    assert "target-source/src/WBGT.c" not in dockerfile
+    assert "target-source/src/coszenith.c" not in dockerfile
+    assert "target-source/src/WBGT.so" not in dockerfile
+
+
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets"
-    for target in ("kwodzicki-pywbgt", "thermofeel"):
+    for target in ("kong-huber-pywbgt", "kwodzicki-pywbgt", "thermofeel"):
         adapter = (resources / f"{target}/adapters/adapter.py").read_text()
         assert f'config.get("target_id") != "{target}"' in adapter
         assert 'config.get("targets"' not in adapter
@@ -589,6 +622,7 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
         "argonne-liljegren-c": "gcc:16.2.0",
         "mdljts-wbgt": "rocker/r-ver:4.6.1",
         "meteor": "rocker/r-ver:4.6.1",
+        "kong-huber-pywbgt": "python:3.8.12-slim-bullseye",
         "kwodzicki-pywbgt": "python:3.12.14-slim",
         "thermofeel": "python:3.12.14-slim",
     }

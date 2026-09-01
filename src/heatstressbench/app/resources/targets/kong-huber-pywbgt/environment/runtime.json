@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "linux/amd64; CPython 3.8 ABI; OpenMP",
+  "tested": {
+    "base_image": "python:3.8.12-slim-bullseye@sha256:a2d8844be9a3d5df8cd64c11bba476156cbfe5991db643c83e88ae383c15b5d0",
+    "cftime": "1.6.0",
+    "cython": "0.29.28",
+    "gcc": "10.2.1",
+    "libgomp": "10.2.1-6",
+    "numpy": "1.22.2",
+    "python": "3.8.12",
+    "scipy": "1.8.0",
+    "setuptools": "60.9.3",
+    "wheel": "0.37.1",
+    "xarray": "2022.3.0"
+  }
+}

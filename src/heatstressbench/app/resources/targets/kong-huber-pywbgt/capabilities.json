@@ -1,0 +1,79 @@
+{
+  "controls": {
+    "averaging_period_hours": {
+      "mapping": "coszenith.cosza/coszda interval",
+      "mode": "fixed",
+      "value": "1"
+    },
+    "direct_fraction_policy": {
+      "mapping": "serialized field verified and ignored; WBGT.fdir derives fdir from native solar geometry",
+      "mode": "fixed",
+      "value": "verified-ignored-target-derived"
+    },
+    "humidity_method": {
+      "mapping": "HSB Bolton dew-point transformation supplied as RH percent",
+      "mode": "fixed",
+      "value": "hsb-bolton-dew-point-v1"
+    },
+    "pressure_hpa": {
+      "mapping": "hPa converted to Pa for WBGT public functions",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "solar_zenith_and_partition_method": {
+      "mapping": "coszenith.cosza, coszenith.coszda, then WBGT.fdir",
+      "mode": "fixed",
+      "value": "kong-native-solar-chain"
+    },
+    "solver_cosine_policy": {
+      "mapping": "upstream notebook where(coszda <= 0, -0.5, coszda)",
+      "mode": "fixed",
+      "value": "documented-nonpositive-minus-0.5"
+    },
+    "timestamp_policy": {
+      "mapping": "UTC interval midpoint passed unchanged; upstream truncates sub-hour precision",
+      "mode": "configurable",
+      "value": "utc-midpoint-upstream-hour-truncation"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "WBGT functions is2mwind=False",
+      "mode": "fixed",
+      "value": "10"
+    },
+    "workers": {
+      "mapping": "single adapter supervisor; isolated target subprocesses; OpenMP/BLAS threads fixed to one",
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "execution": {"projection": "base"},
+  "format_version": 1,
+  "implementation_observations": {
+    "build": "untouched Cython sources compiled by an HSB-owned setup wrapper changing only -qopenmp to -fopenmp",
+    "direct_fraction": "input is ignored after validation; target-native WBGT.fdir is authoritative",
+    "failure_isolation": "each exact-location chunk runs in a subprocess, is retried once, recursively split after repeated failure, and singleton failures remain non-convergent",
+    "numeric_precision": "contiguous float64 arrays shaped (rows,1,1)",
+    "polar_day_defect": "preserved upstream -Ofast behavior can defeat coszenith's NaN polar-day branch; HSB does not patch, reject, clip, or replace it",
+    "timestamp_precision": "coszenith truncates sub-hour timestamps to integer hours",
+    "wbgt_composition": "WBGT_Liljegren and 0.7*Tnwb + 0.2*Tg + 0.1*Ta agree under the qualified interface"
+  },
+  "input": {
+    "batching": "exact latitude/longitude groups, bounded chunks, original order restored",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa",
+      "direct_fraction"
+    ],
+    "timestamp_precision": "UTC seconds; sub-hour precision is intentionally not compensated"
+  },
+  "mapping_revision": "kong-huber-pywbgt-v1.0.0-native-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "b40942b66184e20efbcdc267d672aed009390956",
+  "target_id": "kong-huber-pywbgt"
+}

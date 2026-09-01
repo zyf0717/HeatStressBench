@@ -1,0 +1,46 @@
+{
+  "acquisition": {
+    "mode": "git-exact-commit",
+    "repository": "QINQINKONG/PyWBGT",
+    "retention": "local-work-only",
+    "url": "https://github.com/QINQINKONG/PyWBGT.git"
+  },
+  "citations": [
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    },
+    {
+      "title": "Kong and Huber PyWBGT v1.0.0",
+      "url": "https://github.com/QINQINKONG/PyWBGT/tree/v1.0.0"
+    }
+  ],
+  "display_name": "Kong-Huber PyWBGT v1.0.0",
+  "format_version": 1,
+  "id": "kong-huber-pywbgt",
+  "license": {
+    "concluded": "CC-BY-NC-SA-4.0",
+    "declared": "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "order": 9,
+  "provenance": {
+    "canonical_repository": "https://github.com/QINQINKONG/PyWBGT",
+    "publisher": "Qinqin Kong and Matthew Huber"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbol": "WBGT.WBGT_Liljegren",
+    "url": "https://github.com/QINQINKONG/PyWBGT/tree/v1.0.0"
+  },
+  "repository": {
+    "canonical": true,
+    "owner": "QINQINKONG",
+    "url": "https://github.com/QINQINKONG/PyWBGT"
+  },
+  "runtime": {
+    "abi": "CPython 3.8 and OpenMP",
+    "resolution": "historical-qualified"
+  }
+}

@@ -19,6 +19,7 @@ def test_resource_index_is_complete() -> None:
         "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
+        "kong-huber-pywbgt",
         "kwodzicki-pywbgt",
         "thermofeel",
     }

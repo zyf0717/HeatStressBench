@@ -1,6 +1,6 @@
 # HeatStressBench
 
-HeatStressBench is a local application for executing and comparing eight outdoor
+HeatStressBench is a local application for executing and comparing nine outdoor
 Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
 versions, target-effective scientific controls, images, execution, verification,
 and optional pairwise analysis from one strict YAML file.
@@ -47,7 +47,7 @@ hsb run run.yaml
 ```
 
 `hsb init` produces a concise comparison configuration using a small generated
-dataset, all eight default target versions, WBGT, and pairwise analysis. Edit `dataset`,
+dataset, all nine default target versions, WBGT, and pairwise analysis. Edit `dataset`,
 `targets`, and `run.output_root` as needed.
 
 Relative input and output paths are resolved from the YAML file. The generated

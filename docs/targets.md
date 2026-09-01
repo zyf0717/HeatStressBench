@@ -1,7 +1,8 @@
 # Targets
 
-The initial release packages eight WBGT targets: HeatStress, HeatStressR,
-HeatStress.jl, Argonne C, mdljts/wbgt, thermofeel, kwodzicki-pywbgt, and the CRAN package meteor.
+The release packages nine WBGT targets: HeatStress, HeatStressR, HeatStress.jl,
+Argonne C, mdljts/wbgt, thermofeel, Kwodzicki pywbgt, Kong-Huber PyWBGT, and the
+CRAN package meteor.
 `hsb init` writes explicit default versions so a saved config cannot silently
 follow catalogue updates.
 
@@ -75,8 +76,9 @@ HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
 YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
 from canonical 10 m wind with Thermofeel's public Liljegren conversion and
 earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
-Argonne C, thermofeel, and kwodzicki-pywbgt keep their built-in height treatment and always
-receive 10 m wind. mdljts/wbgt uses its public 2 m wind setting for generated, CSV,
+Argonne C, thermofeel, Kwodzicki pywbgt, and Kong-Huber PyWBGT keep their built-in
+height treatment and always receive 10 m wind. mdljts/wbgt uses its public 2 m wind
+setting for generated, CSV,
 and decomposition data; NASA POWER and ERA5 use its native 10 m setting with the
 declared vertical-temperature adjustment.
 
@@ -95,11 +97,23 @@ to obtain all three retained values:
 | mdljts/wbgt 1.2 | Public `wbgt::wbgt` result | One vector call per cycle | Direct result |
 | thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per cycle | Direct result |
+| Kong-Huber PyWBGT v1.0.0 | Public `WBGT_Liljegren`, `Tg_Liljegren`, and `Tnwb_Liljegren` functions | One isolated call set per exact-location chunk; retry/split/singleton isolation after a process failure | Direct result, checked against target-defined composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 
 Thermofeel's internal access is confined to the purpose adapter, bound to the
 catalogued 2.3.0 source identity, and covered by exact equivalence tests against
 `calculate_wbgt_liljegren`. Performance continues to call that public WBGT API.
+
+Kong-Huber PyWBGT uses the exact v1.0.0 Git commit and untouched `.pyx` files.
+Its HSB-owned setup wrapper changes only Intel `-qopenmp` to GCC `-fopenmp` and
+retains upstream `-Ofast`. The adapter derives RH with the HSB Bolton transform,
+groups exact locations, calls the target's `cosza`, `coszda`, and `fdir` APIs,
+applies the upstream notebook's non-positive-cosine sentinel, and passes
+`is2mwind=False`. Sub-hour timestamps are passed unchanged even though the target
+truncates them to integer hours. The known `-Ofast` polar-day failure remains target
+behavior: HSB does not patch it, replace geometry, reject polar rows, or use a
+fallback implementation. Upstream is CC BY-NC-SA 4.0; target images and derived
+extensions require separate licensing review and are not approved for redistribution.
 
 Normal runs build or reuse matching images automatically. `hsb target ...` is a
 secondary diagnostic interface for inspecting recipes and isolated adapters.

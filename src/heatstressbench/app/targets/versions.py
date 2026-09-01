@@ -64,7 +64,7 @@ def portable_source_identity(recipe: dict[str, Any]) -> dict[str, str]:
             raise TargetError("target portable source identity is invalid")
         return value
 
-    if mode == "r-github-exact-commit":
+    if mode in {"git-exact-commit", "r-github-exact-commit"}:
         return {
             "commit": required(revision, "commit", SHA1),
             "kind": "git-tree",

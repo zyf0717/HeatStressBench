@@ -44,6 +44,7 @@ _DECOMPOSITION_ADAPTER_SUFFIX = {
     "argonne-liljegren-c": "c",
     "mdljts-wbgt": "R",
     "meteor": "R",
+    "kong-huber-pywbgt": "py",
     "kwodzicki-pywbgt": "py",
     "thermofeel": "py",
 }
