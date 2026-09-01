@@ -9,11 +9,8 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import time
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -34,7 +31,7 @@ NUMERIC_FIELDS = [name for name in HEADER[1:] if name != "timestamp_utc"]
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z\Z")
 TARGET_COMMIT = "b40942b66184e20efbcdc267d672aed009390956"
 TARGET_VERSION = "1.0.0"
-CHUNK_ROWS = 16384
+MAX_BLOCK_ROWS = 262_144
 THREAD_ENVIRONMENT = {
     "MKL_NUM_THREADS": "1",
     "OMP_NUM_THREADS": "1",
@@ -113,8 +110,9 @@ def bolton_relative_humidity(air_c: np.ndarray, dew_c: np.ndarray) -> np.ndarray
     return np.clip(100.0 * numerator / denominator, 0.0, 100.0)
 
 
-def _cube(values: np.ndarray) -> np.ndarray:
-    return np.ascontiguousarray(values, dtype=np.float64).reshape((-1, 1, 1))
+def _cube(values: np.ndarray, partition_axis: str) -> np.ndarray:
+    shape = (-1, 1, 1) if partition_axis == "location" else (1, 1, -1)
+    return np.ascontiguousarray(values, dtype=np.float64).reshape(shape)
 
 
 def _effective_wind(wind: np.ndarray, cosine: np.ndarray, solar: np.ndarray) -> np.ndarray:
@@ -154,22 +152,41 @@ def _saturation_pressure_pa(temperature_k: np.ndarray, pressure_pa: np.ndarray) 
     return np.where(temperature_k > 273.15, water, ice)
 
 
-def _worker(input_path: Path, output_path: Path, include_components: bool) -> None:
+def _calculate_block(
+    arrays: dict[str, np.ndarray],
+    timestamps: np.ndarray,
+    indices: np.ndarray,
+    partition_axis: str,
+    include_components: bool,
+):
     import coszenith
     import WBGT
 
-    with np.load(str(input_path), allow_pickle=False) as payload:
-        air_c = payload["air_c"]
-        dew_c = payload["dew_c"]
-        wind = payload["wind"]
-        solar_1d = payload["solar"]
-        pressure_hpa = payload["pressure_hpa"]
-        dates = payload["timestamp_s"].astype("datetime64[s]")
-        latitude = float(payload["latitude"][0])
-        longitude = float(payload["longitude"][0])
-
-    latitude_radians = np.ascontiguousarray([[math.radians(latitude)]], dtype=np.float64)
-    longitude_radians = np.ascontiguousarray([[math.radians(longitude)]], dtype=np.float64)
+    air_c = arrays["air_temperature_c"][indices]
+    dew_c = arrays["dew_point_c"][indices]
+    wind = arrays["wind_speed_m_s"][indices]
+    solar_1d = arrays["solar_radiation_w_m2"][indices]
+    pressure_hpa = arrays["pressure_hpa"][indices]
+    if partition_axis == "location":
+        dates = timestamps[indices]
+        latitude_radians = np.ascontiguousarray(
+            [[math.radians(float(arrays["latitude_deg_north"][indices[0]]))]],
+            dtype=np.float64,
+        )
+        longitude_radians = np.ascontiguousarray(
+            [[math.radians(float(arrays["longitude_deg_east"][indices[0]]))]],
+            dtype=np.float64,
+        )
+    else:
+        dates = timestamps[indices[:1]]
+        latitude_radians = np.ascontiguousarray(
+            np.radians(arrays["latitude_deg_north"][indices]).reshape((1, -1)),
+            dtype=np.float64,
+        )
+        longitude_radians = np.ascontiguousarray(
+            np.radians(arrays["longitude_deg_east"][indices]).reshape((1, -1)),
+            dtype=np.float64,
+        )
     raw_cosza = np.ascontiguousarray(
         coszenith.cosza(dates, latitude_radians, longitude_radians, 1.0), dtype=np.float64
     )
@@ -177,11 +194,11 @@ def _worker(input_path: Path, output_path: Path, include_components: bool) -> No
         coszenith.coszda(dates, latitude_radians, longitude_radians, 1.0), dtype=np.float64
     )
     solver_cosine = np.ascontiguousarray(np.where(raw_coszda <= 0.0, -0.5, raw_coszda))
-    air_k = _cube(air_c + 273.15)
-    humidity = _cube(bolton_relative_humidity(air_c, dew_c))
-    pressure_pa = _cube(pressure_hpa * 100.0)
-    wind_cube = _cube(wind)
-    solar = _cube(solar_1d)
+    air_k = _cube(air_c + 273.15, partition_axis)
+    humidity = _cube(bolton_relative_humidity(air_c, dew_c), partition_axis)
+    pressure_pa = _cube(pressure_hpa * 100.0, partition_axis)
+    wind_cube = _cube(wind, partition_axis)
+    solar = _cube(solar_1d, partition_axis)
     direct_fraction = np.ascontiguousarray(
         WBGT.fdir(raw_cosza, solver_cosine, solar, dates), dtype=np.float64
     )
@@ -197,8 +214,7 @@ def _worker(input_path: Path, output_path: Path, include_components: bool) -> No
     )
     direct_k = np.asarray(WBGT.WBGT_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     if not include_components:
-        np.savez(str(output_path), direct_c=direct_k - 273.15)
-        return
+        return (direct_k - 273.15,)
     globe_k = np.asarray(WBGT.Tg_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     wet_k = np.asarray(WBGT.Tnwb_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     composed_k = 0.7 * wet_k + 0.2 * globe_k + 0.1 * air_k.reshape(-1)
@@ -211,171 +227,110 @@ def _worker(input_path: Path, output_path: Path, include_components: bool) -> No
         humidity_1d / 100.0 * _saturation_pressure_pa(air_k.reshape(-1), pressure_pa_1d) / 100.0
     )
     effective_wind = _effective_wind(wind, solver_cosine.reshape(-1), solar_1d)
-    np.savez(
-        str(output_path),
-        direct_c=direct_k - 273.15,
-        globe_c=globe_k - 273.15,
-        wet_c=wet_k - 273.15,
-        humidity=humidity_1d,
-        air_vapour_pressure_hpa=air_vapour_pressure_hpa,
-        cosine=raw_coszda.reshape(-1),
-        solar=solar_1d,
-        direct_fraction=direct_fraction.reshape(-1),
-        effective_wind=effective_wind,
-        pressure_hpa=pressure_hpa,
-        atmospheric_emissivity=0.575 * np.power(air_vapour_pressure_hpa, 0.143),
-        wet_saturation_hpa=_saturation_pressure_pa(wet_k, pressure_pa_1d) / 100.0,
+    return (
+        direct_k - 273.15,
+        globe_k - 273.15,
+        wet_k - 273.15,
+        humidity_1d,
+        air_vapour_pressure_hpa,
+        raw_coszda.reshape(-1),
+        solar_1d,
+        direct_fraction.reshape(-1),
+        effective_wind,
+        pressure_hpa,
+        0.575 * np.power(air_vapour_pressure_hpa, 0.143),
+        _saturation_pressure_pa(wet_k, pressure_pa_1d) / 100.0,
     )
 
 
-def _invoke_once(arrays, timestamps, indices, directory: Path, include_components: bool):
-    input_path = directory / "input.npz"
-    output_path = directory / "output.npz"
-    np.savez(
-        str(input_path),
-        air_c=arrays["air_temperature_c"][indices],
-        dew_c=arrays["dew_point_c"][indices],
-        wind=arrays["wind_speed_m_s"][indices],
-        solar=arrays["solar_radiation_w_m2"][indices],
-        pressure_hpa=arrays["pressure_hpa"][indices],
-        timestamp_s=timestamps[indices].astype("datetime64[s]").astype(np.int64),
-        latitude=arrays["latitude_deg_north"][indices[:1]],
-        longitude=arrays["longitude_deg_east"][indices[:1]],
-    )
-    completed = subprocess.run(
-        [
-            sys.executable,
-            __file__,
-            "--worker-components" if include_components else "--worker-direct",
-            str(input_path),
-            str(output_path),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if completed.returncode != 0 or not output_path.is_file():
-        return None
-    names = ("direct_c",)
-    if include_components:
-        names += (
-            "globe_c",
-            "wet_c",
-            "humidity",
-            "air_vapour_pressure_hpa",
-            "cosine",
-            "solar",
-            "direct_fraction",
-            "effective_wind",
-            "pressure_hpa",
-            "atmospheric_emissivity",
-            "wet_saturation_hpa",
+def _partition_plan(arrays, timestamps, valid):
+    valid_indices = np.flatnonzero(valid)
+    if valid_indices.size == 0:
+        return "location", valid_indices, np.asarray([0], dtype=np.int64)
+    latitude = arrays["latitude_deg_north"][valid_indices]
+    longitude = arrays["longitude_deg_east"][valid_indices]
+    coordinates = np.empty(valid_indices.size, dtype=[("latitude", "<f8"), ("longitude", "<f8")])
+    coordinates["latitude"] = latitude
+    coordinates["longitude"] = longitude
+    _, location_counts = np.unique(coordinates, return_counts=True)
+    _, timestamp_counts = np.unique(timestamps[valid_indices], return_counts=True)
+    location_calls = int(np.sum((location_counts + MAX_BLOCK_ROWS - 1) // MAX_BLOCK_ROWS))
+    timestamp_calls = int(np.sum((timestamp_counts + MAX_BLOCK_ROWS - 1) // MAX_BLOCK_ROWS))
+    if (location_calls, location_counts.size) <= (timestamp_calls, timestamp_counts.size):
+        partition_axis = "location"
+        order = np.lexsort((longitude, latitude))
+        ordered = valid_indices[order]
+        ordered_latitude = arrays["latitude_deg_north"][ordered]
+        ordered_longitude = arrays["longitude_deg_east"][ordered]
+        same_group = (ordered_latitude[1:] == ordered_latitude[:-1]) & (
+            ordered_longitude[1:] == ordered_longitude[:-1]
         )
-    try:
-        with np.load(str(output_path), allow_pickle=False) as payload:
-            values = tuple(np.asarray(payload[name], dtype=np.float64) for name in names)
-    except (OSError, ValueError, KeyError):
-        return None
-    if any(value.shape != indices.shape for value in values):
-        return None
-    return values
-
-
-def _isolate(
-    arrays, timestamps, indices, workspace: Path, outputs, stats, include_components: bool
-) -> None:
-    with tempfile.TemporaryDirectory(prefix="kong-worker-", dir=str(workspace)) as temporary:
-        result = _invoke_once(arrays, timestamps, indices, Path(temporary), include_components)
-        stats["calls"] += 1
-        if result is None:
-            stats["retries"] += 1
-            result = _invoke_once(arrays, timestamps, indices, Path(temporary), include_components)
-            stats["calls"] += 1
-    if result is not None:
-        for target, values in zip(outputs, result):  # noqa: B905 - target supports Python 3.8
-            target[indices] = values
-        return
-    if indices.size == 1:
-        stats["failed_rows"] += 1
-        return
-    stats["splits"] += 1
-    midpoint = indices.size // 2
-    _isolate(
-        arrays,
-        timestamps,
-        indices[:midpoint],
-        workspace,
-        outputs,
-        stats,
-        include_components,
+    else:
+        partition_axis = "timestamp"
+        order = np.argsort(timestamps[valid_indices], kind="stable")
+        ordered = valid_indices[order]
+        ordered_timestamps = timestamps[ordered]
+        same_group = ordered_timestamps[1:] == ordered_timestamps[:-1]
+    boundaries = np.concatenate(
+        (
+            np.asarray([0], dtype=np.int64),
+            np.flatnonzero(~same_group).astype(np.int64) + 1,
+            np.asarray([ordered.size], dtype=np.int64),
+        )
     )
-    _isolate(
-        arrays,
-        timestamps,
-        indices[midpoint:],
-        workspace,
-        outputs,
-        stats,
-        include_components,
-    )
+    return partition_axis, ordered, boundaries
 
 
-def _calculate_outputs(arrays, timestamps, workspace: Path, include_components: bool):
+def _calculate_outputs(arrays, timestamps, include_components: bool):
     size = timestamps.size
     output_count = 12 if include_components else 1
     outputs = [np.full(size, np.nan, dtype=np.float64) for _ in range(output_count)]
     valid = _valid_rows(arrays)
+    partition_axis, ordered, boundaries = _partition_plan(arrays, timestamps, valid)
     stats = {
         "calls": 0,
         "failed_rows": int((~valid).sum()),
-        "retries": 0,
-        "splits": 0,
+        "groups": int(boundaries.size - 1),
+        "partition_axis": partition_axis,
     }
-    groups = defaultdict(list)
-    for ordinal in np.flatnonzero(valid):
-        groups[
-            (
-                float(arrays["latitude_deg_north"][ordinal]),
-                float(arrays["longitude_deg_east"][ordinal]),
+    for boundary_index in range(boundaries.size - 1):
+        lower = boundaries[boundary_index]
+        upper = boundaries[boundary_index + 1]
+        group = ordered[lower:upper]
+        for start in range(0, group.size, MAX_BLOCK_ROWS):
+            indices = group[start : start + MAX_BLOCK_ROWS]
+            values = _calculate_block(
+                arrays, timestamps, indices, partition_axis, include_components
             )
-        ].append(int(ordinal))
-    for members in groups.values():
-        indices = np.asarray(members, dtype=np.int64)
-        for start in range(0, indices.size, CHUNK_ROWS):
-            _isolate(
-                arrays,
-                timestamps,
-                indices[start : start + CHUNK_ROWS],
-                workspace,
-                outputs,
-                stats,
-                include_components,
-            )
+            stats["calls"] += 1
+            for target, value in zip(outputs, values):  # noqa: B905 - Python 3.8 target
+                if value.shape != indices.shape:
+                    raise RuntimeError("target output shape differs")
+                target[indices] = value
     return outputs, stats
 
 
 def calculate_components(arrays, timestamps, workspace: Path | None = None):
-    if workspace is None:
-        workspace = Path(os.environ.get("TMPDIR", "/tmp"))
-    outputs, stats = _calculate_outputs(arrays, timestamps, workspace, True)
+    del workspace
+    outputs, stats = _calculate_outputs(arrays, timestamps, True)
     direct, globe, wet = outputs[:3]
     evidence = tuple(outputs[3:])
     return globe, wet, direct, evidence, stats
 
 
 def calculate(arrays, timestamps, workspace: Path | None = None):
-    if workspace is None:
-        workspace = Path(os.environ.get("TMPDIR", "/tmp"))
-    outputs, stats = _calculate_outputs(arrays, timestamps, workspace, False)
+    del workspace
+    outputs, stats = _calculate_outputs(arrays, timestamps, False)
     return outputs[0], stats
 
 
 def _adapter_revision() -> str:
     profile = os.environ.get("HSB_WORKLOAD_PROFILE", "")
     if profile.startswith("nasa-power-"):
-        return "kong-huber-pywbgt-nasa-power-native-v1"
+        return "kong-huber-pywbgt-nasa-power-native-v2"
     if profile.startswith("era5-"):
-        return "kong-huber-pywbgt-era5-global-native-v1"
-    return "kong-huber-pywbgt-v1.0.0-native-v1"
+        return "kong-huber-pywbgt-era5-global-native-v2"
+    return "kong-huber-pywbgt-v1.0.0-native-v2"
 
 
 def main(arguments: list[str]) -> None:
@@ -407,7 +362,8 @@ def main(arguments: list[str]) -> None:
     row_ids, arrays, timestamps = load(input_path)
     results_path = output_dir / "results.csv"
     compute_duration_ns = 0
-    aggregate = {"calls": 0, "failed_rows": 0, "retries": 0, "splits": 0}
+    aggregate = {"calls": 0, "failed_rows": 0, "groups": 0}
+    partition_axis = None
     try:
         with results_path.open("w", encoding="ascii", newline="\n") as stream:
             stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
@@ -417,6 +373,10 @@ def main(arguments: list[str]) -> None:
                 compute_duration_ns += time.perf_counter_ns() - started_ns
                 for name in aggregate:
                     aggregate[name] += stats[name]
+                if partition_axis is None:
+                    partition_axis = stats["partition_axis"]
+                elif partition_axis != stats["partition_axis"]:
+                    raise RuntimeError("target partition plan differs between cycles")
                 for ordinal, pair in enumerate(
                     zip(row_ids, values),  # noqa: B905 - target supports Python 3.8
                     1,
@@ -439,14 +399,14 @@ def main(arguments: list[str]) -> None:
         "failed_rows": aggregate["failed_rows"],
         "format_version": 1,
         "image_id": image_id,
+        "native_calls": aggregate["calls"],
         "operation_id": "liljegren-outdoor-wbgt-v1",
+        "partition_axis": partition_axis,
+        "partition_groups": aggregate["groups"],
         "result_rows": len(row_ids) * cycles,
         "results_sha256": hashlib.sha256(results_content).hexdigest(),
         "run_configuration_sha256": hashlib.sha256(config_content).hexdigest(),
         "runtime": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
-        "subprocess_calls": aggregate["calls"],
-        "subprocess_retries": aggregate["retries"],
-        "subprocess_splits": aggregate["splits"],
         "target_commit": TARGET_COMMIT,
         "target_id": "kong-huber-pywbgt",
         "target_version": TARGET_VERSION,
@@ -459,7 +419,4 @@ def main(arguments: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] in {"--worker-components", "--worker-direct"}:
-        _worker(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[1] == "--worker-components")
-    else:
-        main(sys.argv[1:])
+    main(sys.argv[1:])

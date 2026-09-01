@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import copy
 import csv
+import importlib.util
 import json
 import subprocess
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from heatstressbench.app.commands import targets as target_commands
@@ -591,18 +593,57 @@ def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
     assert "coszenith.coszda(dates, latitude_radians, longitude_radians, 1.0)" in adapter
     assert "np.where(raw_coszda <= 0.0, -0.5, raw_coszda)" in adapter
     assert "WBGT.fdir(raw_cosza, solver_cosine, solar, dates)" in adapter
-    worker = adapter.split("def _worker", 1)[1].split("def _invoke_once", 1)[0]
-    assert 'payload["direct_fraction"]' not in worker
+    native_block = adapter.split("def _calculate_block", 1)[1].split("def _partition_plan", 1)[0]
+    assert 'arrays["direct_fraction"]' not in native_block
     assert "False," in adapter.split("arguments = (", 1)[1].split(")", 1)[0]
-    assert "subprocess.run(" in adapter
-    assert 'stats["retries"] += 1' in adapter
-    assert 'stats["splits"] += 1' in adapter
+    assert "subprocess.run(" not in adapter
+    assert "np.savez(" not in adapter
+    assert 'partition_axis = "location"' in adapter
+    assert 'partition_axis = "timestamp"' in adapter
+    assert "(location_calls, location_counts.size) <=" in adapter
+    assert "MAX_BLOCK_ROWS = 262_144" in adapter
     assert "WBGT.pyx" in dockerfile and "coszenith.pyx" in dockerfile
     assert "-fopenmp" in build_wrapper and "-Ofast" in build_wrapper
     assert "-fno-finite-math-only" not in build_wrapper
     assert "target-source/src/WBGT.c" not in dockerfile
     assert "target-source/src/coszenith.c" not in dockerfile
     assert "target-source/src/WBGT.so" not in dockerfile
+
+
+def test_kong_huber_adapter_selects_minimum_native_call_partition() -> None:
+    path = (
+        Path(targets.__file__).parents[1]
+        / "resources/targets/kong-huber-pywbgt/adapters/adapter.py"
+    )
+    spec = importlib.util.spec_from_file_location("kong_huber_adapter", path)
+    assert spec is not None and spec.loader is not None
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    size = 4
+    arrays = {
+        "air_temperature_c": np.full(size, 30.0),
+        "dew_point_c": np.full(size, 20.0),
+        "wind_speed_m_s": np.full(size, 2.0),
+        "solar_radiation_w_m2": np.full(size, 500.0),
+        "longitude_deg_east": np.arange(size, dtype=np.float64),
+        "latitude_deg_north": np.arange(size, dtype=np.float64),
+        "pressure_hpa": np.full(size, 1010.0),
+        "direct_fraction": np.full(size, 0.5),
+    }
+    valid = adapter._valid_rows(arrays)
+    one_timestamp = np.full(size, np.datetime64("2025-03-20T12:30:00", "s"))
+    partition, ordered, boundaries = adapter._partition_plan(arrays, one_timestamp, valid)
+    assert partition == "timestamp"
+    assert sorted(ordered.tolist()) == list(range(size))
+    assert boundaries.tolist() == [0, size]
+
+    arrays["longitude_deg_east"].fill(0.0)
+    arrays["latitude_deg_north"].fill(0.0)
+    distinct_timestamps = one_timestamp + np.arange(size).astype("timedelta64[h]")
+    partition, ordered, boundaries = adapter._partition_plan(arrays, distinct_timestamps, valid)
+    assert partition == "location"
+    assert sorted(ordered.tolist()) == list(range(size))
+    assert boundaries.tolist() == [0, size]
 
 
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:

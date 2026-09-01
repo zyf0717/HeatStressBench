@@ -6,7 +6,7 @@ versions:
       version: 1.0.0
       commit: b40942b66184e20efbcdc267d672aed009390956
       source_tree: 5b76fe130d7f9bc690e96cafc8ee599d8efd82c5
-    adapter_profile: kong-huber-pywbgt-v1.0.0-native-v1
+    adapter_profile: kong-huber-pywbgt-v1.0.0-native-v2
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power]
       purposes: [comparison, decomposition, performance]

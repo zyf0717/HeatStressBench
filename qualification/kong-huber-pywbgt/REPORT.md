@@ -322,16 +322,26 @@ historical pins and wrapper, and installs the pinned runtime-only dependencies. 
 files.
 
 The internal adapter uses the existing native-base projection with no canonical schema change. It derives RH with the HSB
-Bolton transformation; convert units; group exact locations; pass unshifted interval midpoints and `interval=1.0`;
+Bolton transformation; converts units; partitions by exact location or exact timestamp, whichever requires fewer bounded
+native calls; passes unshifted interval midpoints and `interval=1.0`;
 preserve native sub-hour truncation; ignore canonical `direct_fraction`; compute native cosines/fdir; retain raw
 `coszda` as evidence but pass `where(coszda <= 0, -0.5, coszda)` to `fdir` and the solvers; normalize contiguous
 float64 3-D shapes; use `is2mwind=False` for 10 m NASA forcing; and restore row order. Capability metadata must flag
 the demonstrated `-Ofast` true-polar limitation rather than claiming unrestricted polar-day support.
 
-Execution isolates target process failures: it retries a failed chunk once, recursively splits only a repeat failure,
-then call singleton `(1,1,1)` arrays and mark irrecoverable rows. Never substitute another implementation. Capability
-metadata should declare native-base temperature/dew point/wind/solar/pressure/timestamp/location, 10 m wind support,
-native solar geometry, one-hour timestamp truncation, float64 output, components, and CC BY-NC-SA 4.0 notice.
+The qualification exercised retry/split subprocess isolation, but production execution now uses the HSB shard container
+as its failure boundary. Validated rows run directly in one interpreter, partitioned by whichever exact axis minimizes
+bounded native-array calls (location or timestamp), with original-order restoration. This removes
+per-block interpreter and NPZ overhead without changing any numerical input, native call, or output. Capability metadata
+declares native-base temperature/dew point/wind/solar/pressure/timestamp/location, 10 m wind support, native solar
+geometry, one-hour timestamp truncation, float64 output, components, and CC BY-NC-SA 4.0 notice.
+
+Post-qualification adapter-v2 verification retained byte-identical 24-row fixture results across the old subprocess and
+new in-process paths. A 1,000,000-row NASA-shaped benchmark completed five measured rounds with all rows `ok`: mean
+native compute fell from 39.822451196 s to 18.907839374 s (2.106x), and throughput rose from 25,111 to 52,888 rows/s.
+An ERA5-shaped synthetic shard of 43,981 cells by 24 timestamps completed as 24 timestamp-vector native calls in 1.566 s
+with all 1,055,544 rows finite. This synthetic scalability probe does not qualify ERA5 forcing; ERA5 remains explicitly
+untested in `versions.yaml` and retains the normal `TARGET_COMBINATION_UNTESTED` warning.
 
 Tests cover source identity, wrapper flags, adapter solar/wind policy, target-scoped configuration, decomposition
 evidence, catalogue coverage, and exact-location order preservation; the qualification harness retains the broader

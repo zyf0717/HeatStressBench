@@ -41,7 +41,7 @@
       "value": "10"
     },
     "workers": {
-      "mapping": "single adapter supervisor; isolated target subprocesses; OpenMP/BLAS threads fixed to one",
+      "mapping": "single in-process adapter; shard container failure boundary; OpenMP/BLAS threads fixed to one",
       "mode": "fixed",
       "value": "1"
     }
@@ -51,14 +51,14 @@
   "implementation_observations": {
     "build": "untouched Cython sources compiled by an HSB-owned setup wrapper changing only -qopenmp to -fopenmp",
     "direct_fraction": "input is ignored after validation; target-native WBGT.fdir is authoritative",
-    "failure_isolation": "each exact-location chunk runs in a subprocess, is retried once, recursively split after repeated failure, and singleton failures remain non-convergent",
-    "numeric_precision": "contiguous float64 arrays shaped (rows,1,1)",
+    "execution_isolation": "the HSB shard container is the failure boundary; validated blocks execute directly in one interpreter",
+    "numeric_precision": "contiguous float64 arrays shaped (rows,1,1) for location partitions or (1,1,rows) for timestamp partitions",
     "polar_day_defect": "preserved upstream -Ofast behavior can defeat coszenith's NaN polar-day branch; HSB does not patch, reject, clip, or replace it",
     "timestamp_precision": "coszenith truncates sub-hour timestamps to integer hours",
     "wbgt_composition": "WBGT_Liljegren and 0.7*Tnwb + 0.2*Tg + 0.1*Ta agree under the qualified interface"
   },
   "input": {
-    "batching": "exact latitude/longitude groups, bounded chunks, original order restored",
+    "batching": "adaptive minimum-native-call exact-location or exact-timestamp groups, bounded native-array blocks, original order restored",
     "fields": [
       "air_temperature_c",
       "dew_point_c",
@@ -72,7 +72,7 @@
     ],
     "timestamp_precision": "UTC seconds; sub-hour precision is intentionally not compensated"
   },
-  "mapping_revision": "kong-huber-pywbgt-v1.0.0-native-v1",
+  "mapping_revision": "kong-huber-pywbgt-v1.0.0-native-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "b40942b66184e20efbcdc267d672aed009390956",
   "target_id": "kong-huber-pywbgt"
