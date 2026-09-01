@@ -1,8 +1,8 @@
 # Targets
 
-The release packages nine WBGT targets: HeatStress, HeatStressR, HeatStress.jl,
-Argonne C, mdljts/wbgt, thermofeel, Kwodzicki pywbgt, Kong-Huber PyWBGT, and the
-CRAN package meteor.
+The release packages nine WBGT targets: Argonne C, mdljts/wbgt, Kwodzicki
+pywbgt, thermofeel, Kong-Huber PyWBGT, the CRAN package meteor, HeatStress,
+HeatStressR, and HeatStress.jl.
 `hsb init` writes explicit default versions so a saved config cannot silently
 follow catalogue updates.
 

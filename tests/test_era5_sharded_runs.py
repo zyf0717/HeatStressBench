@@ -393,7 +393,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
         _fake_process(calls=calls, workloads=workloads),
     )
     output = tmp_path / "run"
-    selected = TARGETS[1:]
+    selected = tuple(target for target in TARGETS if target != "heatstress")
 
     result = runs.start(
         prepare_dataset(dataset),

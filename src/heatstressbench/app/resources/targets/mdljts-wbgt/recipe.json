@@ -25,7 +25,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
-  "order": 5,
+  "order": 2,
   "provenance": {
     "derived_from_target": "argonne-liljegren-c",
     "lineage": "argonne-liljegren",

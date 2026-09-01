@@ -41,15 +41,15 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     assert resolved.purpose == "comparison"
     assert resolved.pairwise is True
     assert [target.id for target in resolved.enabled_targets] == [
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kwodzicki-pywbgt",
+        "thermofeel",
+        "kong-huber-pywbgt",
+        "meteor",
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "argonne-liljegren-c",
-        "mdljts-wbgt",
-        "thermofeel",
-        "kwodzicki-pywbgt",
-        "meteor",
-        "kong-huber-pywbgt",
     ]
     assert all(
         value > 0
@@ -101,15 +101,15 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     assert result["operation"] == "liljegren-outdoor-wbgt-v1"
     assert result["run"]["workers"] == 7
     assert [target["id"] for target in result["targets"]] == [
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kwodzicki-pywbgt",
+        "thermofeel",
+        "kong-huber-pywbgt",
+        "meteor",
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "argonne-liljegren-c",
-        "mdljts-wbgt",
-        "thermofeel",
-        "kwodzicki-pywbgt",
-        "meteor",
-        "kong-huber-pywbgt",
     ]
 
 

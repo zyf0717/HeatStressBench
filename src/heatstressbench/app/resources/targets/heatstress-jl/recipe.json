@@ -23,7 +23,7 @@
     "declared": "MIT",
     "redistribute_image": false
   },
-  "order": 3,
+  "order": 9,
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [

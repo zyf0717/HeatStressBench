@@ -24,7 +24,7 @@
     "declared": "file LICENSE",
     "redistribute_image": false
   },
-  "order": 1,
+  "order": 7,
   "provenance": {
     "fork": false,
     "fork_base_for": "https://github.com/zyf0717/HeatStressR",

@@ -24,7 +24,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
-  "order": 9,
+  "order": 5,
   "provenance": {
     "canonical_repository": "https://github.com/QINQINKONG/PyWBGT",
     "publisher": "Qinqin Kong and Matthew Huber"
