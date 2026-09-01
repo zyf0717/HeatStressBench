@@ -15,9 +15,9 @@
       "url": "https://pypi.org/project/pywbgt/3.0.7/"
     }
   ],
-  "display_name": "pywbgt 3.0.7",
+  "display_name": "Kwodzicki pywbgt 3.0.7",
   "format_version": 1,
-  "id": "pywbgt",
+  "id": "kwodzicki-pywbgt",
   "license": {
     "component": "LicenseRef-Argonne-WBGT-1.1",
     "concluded": "GPL-3.0-only AND LicenseRef-Argonne-WBGT-1.1",

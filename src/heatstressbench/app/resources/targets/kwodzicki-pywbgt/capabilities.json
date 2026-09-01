@@ -48,7 +48,7 @@
     "solar_zenith_and_partition_method": {
       "mapping": "pywbgt pvlib SPA and Liljegren clearness path",
       "mode": "fixed",
-      "value": "pywbgt-pvlib-spa-liljegren-clearness"
+      "value": "kwodzicki-pywbgt-pvlib-spa-liljegren-clearness"
     },
     "timestamp_policy": {
       "mapping": "NumPy datetime64 values at exact UTC hours",
@@ -76,7 +76,7 @@
       "value": "1"
     }
   },
-  "execution": {"projection": "pywbgt"},
+  "execution": {"projection": "kwodzicki-pywbgt"},
   "format_version": 1,
   "implementation_observations": {
     "direct_fraction": "derived internally from normalized GHI and target solar geometry",
@@ -99,8 +99,8 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "pywbgt-3.0.7-liljegren-v1",
+  "mapping_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v1",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
-  "target_id": "pywbgt"
+  "target_id": "kwodzicki-pywbgt"
 }

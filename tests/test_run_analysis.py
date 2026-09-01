@@ -62,7 +62,7 @@ def _write_state(root: Path, run_id: str, units: dict[str, dict[str, object]]) -
             {
                 "failure": None,
                 "manifest_type": "run-state",
-                "manifest_version": "6.0",
+                "manifest_version": "7.0",
                 "projection": {},
                 "shard_id": shard_id,
                 "target_id": target_id,
@@ -76,10 +76,10 @@ OFFSETS = {
     "heatstress": 0.0,
     "heatstress-r": 0.5,
     "heatstress-jl": 0.25,
-    "liljegren-c": 1.0,
+    "argonne-liljegren-c": 1.0,
     "mdljts-wbgt": 0.75,
     "thermofeel": -0.5,
-    "pywbgt": 1.5,
+    "kwodzicki-pywbgt": 1.5,
     "meteor": 2.0,
 }
 
@@ -127,11 +127,11 @@ def _write_result(
     statuses = ["ok"] * len(expanded)
     values: list[float | None] = [float(index) + OFFSETS[target] for index in expanded]
     for cycle in range(cycles):
-        if target == "liljegren-c" and 1 in indices:
+        if target == "argonne-liljegren-c" and 1 in indices:
             local = cycle * len(indices) + indices.index(1)
             statuses[local] = "non-convergent"
             values[local] = None
-        if target == "pywbgt" and 2 in indices:
+        if target == "kwodzicki-pywbgt" and 2 in indices:
             local = cycle * len(indices) + indices.index(2)
             statuses[local] = "non-convergent"
             values[local] = None
@@ -216,7 +216,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "6.0",
+                "manifest_version": "7.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "comparison",
@@ -258,11 +258,11 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     target = analysis.frames["target_summary"].set_index(["target", "component"])
     assert target.loc[("heatstress", "wbgt"), "total_rows"] == 12
     assert target.loc[("heatstress", "wbgt"), "mean_value_c"] == pytest.approx(5.5)
-    assert target.loc[("liljegren-c", "wbgt"), "ok_rows"] == 11
-    assert target.loc[("pywbgt", "wbgt"), "non_ok_rows"] == 1
+    assert target.loc[("argonne-liljegren-c", "wbgt"), "ok_rows"] == 11
+    assert target.loc[("kwodzicki-pywbgt", "wbgt"), "non_ok_rows"] == 1
     assert target.loc[("heatstress", "wbgt"), "operational_execution_seconds"] == 3.0
 
-    comparison = _pair(analysis, "heatstress", "liljegren-c")
+    comparison = _pair(analysis, "heatstress", "argonne-liljegren-c")
     assert comparison["total_rows"] == 12
     assert comparison["mutually_ok_rows"] == 11
     assert comparison["mean_delta_a_minus_b_c"] == pytest.approx(-1.0)
@@ -272,8 +272,8 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
 
     overlap = analysis.frames["pairwise_status_counts"]
     overlap = overlap[
-        (overlap.target_a == "liljegren-c")
-        & (overlap.target_b == "pywbgt")
+        (overlap.target_a == "argonne-liljegren-c")
+        & (overlap.target_b == "kwodzicki-pywbgt")
         & (overlap.component == "wbgt")
     ].set_index(["target_a_status", "target_b_status"])
     assert overlap.loc[("ok", "ok"), "count"] == 10
@@ -283,7 +283,7 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     outliers = analysis.frames["pairwise_outliers"]
     outliers = outliers[
         (outliers.target_a == "heatstress")
-        & (outliers.target_b == "liljegren-c")
+        & (outliers.target_b == "argonne-liljegren-c")
         & (outliers.component == "wbgt")
     ]
     assert outliers["rank"].tolist() == list(range(1, 11))
@@ -305,8 +305,8 @@ def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
     analysis = analyze_run(_run(tmp_path, cycles=2))
     target = analysis.frames["target_summary"].set_index(["target", "component"])
     assert target.loc[("heatstress", "wbgt"), "total_rows"] == 24
-    assert target.loc[("liljegren-c", "wbgt"), "ok_rows"] == 22
-    comparison = _pair(analysis, "liljegren-c", "pywbgt")
+    assert target.loc[("argonne-liljegren-c", "wbgt"), "ok_rows"] == 22
+    comparison = _pair(analysis, "argonne-liljegren-c", "kwodzicki-pywbgt")
     assert comparison["total_rows"] == 24
     assert comparison["mutually_ok_rows"] == 20
 
@@ -523,7 +523,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "6.0",
+                "manifest_version": "7.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "decomposition",
                 "reproduction": {

@@ -693,7 +693,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "6.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "7.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -1184,7 +1184,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         purpose="decomposition",
     )
 
-    assert result["manifest_version"] == "6.0"
+    assert result["manifest_version"] == "7.0"
     assert result["purpose"] == "decomposition"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
@@ -1391,7 +1391,7 @@ def test_verify_ignores_changed_upstream_identity_but_audit_reports_it(
 
     def changed(target: str) -> dict[str, object]:
         checked = original(target)
-        if target == "pywbgt":
+        if target == "kwodzicki-pywbgt":
             checked["upstream"] = {"kind": "package-version", "name": "pywbgt", "value": "9.9.9"}
         return checked
 
@@ -1492,7 +1492,7 @@ def test_run_result_identity_preserves_non_success_status(tmp_path: Path) -> Non
         "results_sha256": hashlib.sha256(results).hexdigest(),
         "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
         "run_configuration_sha256": configuration_digest,
-        "target_id": "pywbgt",
+        "target_id": "kwodzicki-pywbgt",
     }
     (output / "result-manifest.json").write_bytes(canonical_json(manifest))
     identity = result_store("csv").verify(output, workload=workload, cycles=1)
@@ -1508,12 +1508,12 @@ def test_adapter_output_rejects_controller_manifest_as_adapter_report(tmp_path: 
         ",".join(RESULT_HEADER) + "\n1,row-1,1,ok,30,ok,30,ok,30\n",
         encoding="ascii",
     )
-    (output / "result-manifest.json").write_bytes(canonical_json({"target_id": "pywbgt"}))
+    (output / "result-manifest.json").write_bytes(canonical_json({"target_id": "kwodzicki-pywbgt"}))
 
     with pytest.raises(RunError, match="adapter report is unavailable"):
         bind_adapter_output(
             output,
-            target="pywbgt",
+            target="kwodzicki-pywbgt",
             cycles=1,
             configuration_sha256="b" * 64,
             image_id="sha256:" + "a" * 64,

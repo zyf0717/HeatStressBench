@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""In-target decomposition adapter for thermofeel and pywbgt."""
+"""In-target decomposition adapter for thermofeel and kwodzicki-pywbgt."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def _thermofeel(input_path: Path, component_evidence: bool):
     return row_ids, globe, wet, wbgt, precomponents
 
 
-def _pywbgt(input_path: Path, component_evidence: bool):
+def _kwodzicki_pywbgt(input_path: Path, component_evidence: bool):
     import pywbgt
     from metpy.units import units
 
@@ -201,7 +201,7 @@ def _pywbgt(input_path: Path, component_evidence: bool):
         returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
         returned = np.isfinite(returned_solar)
         if not np.allclose(solar[returned], returned_solar[returned], rtol=0.0, atol=1e-4):
-            raise RuntimeError("pywbgt solar preprocessing replay differs")
+            raise RuntimeError("kwodzicki-pywbgt solar preprocessing replay differs")
         humidity_fraction = np.asarray(
             relative_humidity_from_dewpoint(
                 units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
@@ -234,7 +234,7 @@ def main() -> None:
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("cycles", type=int)
-    parser.add_argument("target", choices=("thermofeel", "pywbgt"))
+    parser.add_argument("target", choices=("thermofeel", "kwodzicki-pywbgt"))
     arguments = parser.parse_args()
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
@@ -242,7 +242,7 @@ def main() -> None:
     layout = os.environ.get("HSB_RESULT_LAYOUT")
     if layout not in {"comparison", "evidence"} or (layout == "evidence") != component_evidence:
         raise RuntimeError("result layout and evidence setting differ")
-    calculate = _thermofeel if arguments.target == "thermofeel" else _pywbgt
+    calculate = _thermofeel if arguments.target == "thermofeel" else _kwodzicki_pywbgt
     row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input, component_evidence)
     with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
         writer = csv.writer(stream, lineterminator="\n")

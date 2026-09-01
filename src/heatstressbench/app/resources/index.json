@@ -13,10 +13,10 @@
     "heatstress": "targets/heatstress/recipe.json",
     "heatstress-jl": "targets/heatstress-jl/recipe.json",
     "heatstress-r": "targets/heatstress-r/recipe.json",
-    "liljegren-c": "targets/liljegren-c/recipe.json",
+    "argonne-liljegren-c": "targets/argonne-liljegren-c/recipe.json",
     "mdljts-wbgt": "targets/mdljts-wbgt/recipe.json",
     "meteor": "targets/meteor/recipe.json",
-    "pywbgt": "targets/pywbgt/recipe.json",
+    "kwodzicki-pywbgt": "targets/kwodzicki-pywbgt/recipe.json",
     "thermofeel": "targets/thermofeel/recipe.json"
   }
 }

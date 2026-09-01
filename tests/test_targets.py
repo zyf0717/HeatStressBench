@@ -14,8 +14,14 @@ from heatstressbench.app.commands import targets as target_commands
 from heatstressbench.app.data.generator_n import generate_bundle
 from heatstressbench.app.targets import service as targets
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
-from heatstressbench.errors import TargetError
+from heatstressbench.errors import RecordError, TargetError
 from heatstressbench.framework.execution import Measurement
+
+
+@pytest.mark.parametrize("legacy_id", ("liljegren-c", "pywbgt"))
+def test_legacy_target_ids_are_rejected(legacy_id: str) -> None:
+    with pytest.raises(RecordError, match="unknown packaged target"):
+        targets.check(legacy_id)
 
 
 @pytest.mark.parametrize("variant", ["generated", "decomposition", "nasa-power", "era5"])
@@ -148,9 +154,9 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    result = targets.prepare("pywbgt", source=None, image="hsb/pywbgt:test", build_args=[])
+    result = targets.prepare("kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[])
     build = next(command for command in commands if command[:2] == ["docker", "build"])
-    recipe = targets.check("pywbgt")["recipe"]
+    recipe = targets.check("kwodzicki-pywbgt")["recipe"]
     assert f"TARGET_PACKAGE={recipe['acquisition']['package']}" in build
     assert f"TARGET_VERSION={recipe['revision']['version']}" in build
     assert f"TARGET_SOURCE_SHA256={recipe['acquisition']['source_sha256']}" in build
@@ -158,7 +164,7 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     assert not any("TARGET_COMMIT=" in argument for argument in build)
     assert not any("TARGET_SHA256=" in argument for argument in build)
     assert not any("PYTHON_IMAGE=" in argument for argument in build)
-    assert f"{targets.TARGET_LABEL}=pywbgt" in build
+    assert f"{targets.TARGET_LABEL}=kwodzicki-pywbgt" in build
     assert f"{targets.IMAGE_KIND_LABEL}=normal" in build
     assert result["image_id"] == "sha256:" + "a" * 64
 
@@ -193,9 +199,9 @@ def test_user_build_arguments_cannot_override_target_identity(monkeypatch) -> No
     )
     with pytest.raises(TargetError, match="must not override target identity"):
         targets.prepare(
-            "pywbgt",
+            "kwodzicki-pywbgt",
             source=None,
-            image="hsb/pywbgt:test",
+            image="hsb/kwodzicki-pywbgt:test",
             build_args=["TARGET_SOURCE_SHA256=" + "0" * 64],
         )
 
@@ -240,7 +246,7 @@ def test_package_targets_have_one_upstream_pin() -> None:
         "source_tree",
         "version",
     }
-    for target in ("heatstress-r", "meteor", "pywbgt", "thermofeel"):
+    for target in ("heatstress-r", "meteor", "kwodzicki-pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
     assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
         "git_tree_sha1",
@@ -253,10 +259,10 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "heatstress": "git-commit",
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
-        "liljegren-c": "source-file-sha256",
+        "argonne-liljegren-c": "source-file-sha256",
         "mdljts-wbgt": "git-commit",
         "meteor": "package-version",
-        "pywbgt": "package-version",
+        "kwodzicki-pywbgt": "package-version",
         "thermofeel": "package-version",
     }
     assert {target: targets.check(target)["upstream"]["kind"] for target in expected} == expected
@@ -268,10 +274,10 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "liljegren-c",
+        "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
-        "pywbgt",
+        "kwodzicki-pywbgt",
         "thermofeel",
     ):
         environment = targets_root / target / "environment"
@@ -288,10 +294,10 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "liljegren-c",
+        "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
-        "pywbgt",
+        "kwodzicki-pywbgt",
         "thermofeel",
     ],
 )
@@ -307,8 +313,8 @@ def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -
     }
 
 
-def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
-    adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
+def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
+    adapters = Path(targets.__file__).parents[1] / "resources/targets/argonne-liljegren-c/adapters"
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
     controls = (adapters / "native-controls.h").read_text()
 
@@ -321,15 +327,15 @@ def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> No
 
     nasa = (adapters / "adapter-realistic.sh").read_text()
     era5 = (adapters / "adapter-era5.sh").read_text()
-    assert "liljegren-c-nasa-power-native-v3" in nasa
-    assert "liljegren-c-era5-global-native-v3" in era5
+    assert "argonne-liljegren-c-nasa-power-native-v3" in nasa
+    assert "argonne-liljegren-c-era5-global-native-v3" in era5
     assert '"$3" "$4"' in nasa
     assert '"$3" "$4"' in era5
     assert "-0.052" not in nasa
     assert "-0.052" not in era5
 
 
-def test_liljegren_c_native_component_helper_resolves_declared_lapse_rate_control() -> None:
+def test_argonne_liljegren_c_native_component_helper_resolves_declared_lapse_rate_control() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     source = " ".join(
         (resources / "decomposition-adapters/decomposition-adapter.c").read_text().split()
@@ -357,8 +363,8 @@ def test_mdljts_public_adapter_normalizes_wrapper_output_without_reinvoking_solv
     assert "calc_solar_parameters" in diagnostic
 
 
-def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
-    adapters = Path(targets.__file__).parents[1] / "resources/targets/liljegren-c/adapters"
+def test_argonne_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
+    adapters = Path(targets.__file__).parents[1] / "resources/targets/argonne-liljegren-c/adapters"
     source = " ".join((adapters / "adapter.c").read_text().split())
 
     assert "char *row_id;" in source
@@ -392,7 +398,7 @@ def test_split_component_targets_compose_wbgt_without_repeating_solves() -> None
     python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
 
     meteor = r_adapter.split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1]
-    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split("def _pywbgt", 1)[0]
+    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split("def _kwodzicki_pywbgt", 1)[0]
     assert "compute(meteor::WBGT)" not in meteor
     assert meteor.count("compute(meteor::Tg)") == 1
     assert meteor.count("compute(meteor::Tnwb)") == 1
@@ -515,7 +521,7 @@ def test_component_composition_provenance_is_explicit() -> None:
         ("heatstress-r", "R"),
         ("meteor", "R"),
         ("thermofeel", "py"),
-        ("pywbgt", "py"),
+        ("kwodzicki-pywbgt", "py"),
     ],
 )
 def test_changed_shared_adapters_are_bound_into_image_identity(target: str, suffix: str) -> None:
@@ -561,14 +567,14 @@ def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition()
 
 def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets"
-    pywbgt = " ".join((resources / "pywbgt/adapters/adapter.py").read_text().split())
+    kwodzicki_pywbgt = " ".join((resources / "kwodzicki-pywbgt/adapters/adapter.py").read_text().split())
 
-    assert "(not decomposition and np.any(direct != 0.8))" in pywbgt
+    assert "(not decomposition and np.any(direct != 0.8))" in kwodzicki_pywbgt
 
 
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets"
-    for target in ("pywbgt", "thermofeel"):
+    for target in ("kwodzicki-pywbgt", "thermofeel"):
         adapter = (resources / f"{target}/adapters/adapter.py").read_text()
         assert f'config.get("target_id") != "{target}"' in adapter
         assert 'config.get("targets"' not in adapter
@@ -580,10 +586,10 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
         "heatstress": "rocker/r-ver:4.6.1",
         "heatstress-r": "rocker/r-ver:4.6.1",
         "heatstress-jl": "julia:1.12.6",
-        "liljegren-c": "gcc:16.2.0",
+        "argonne-liljegren-c": "gcc:16.2.0",
         "mdljts-wbgt": "rocker/r-ver:4.6.1",
         "meteor": "rocker/r-ver:4.6.1",
-        "pywbgt": "python:3.12.14-slim",
+        "kwodzicki-pywbgt": "python:3.12.14-slim",
         "thermofeel": "python:3.12.14-slim",
     }
     for target, base in expected.items():

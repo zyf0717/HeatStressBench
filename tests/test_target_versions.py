@@ -70,7 +70,7 @@ def test_unlisted_package_version_is_optimistically_resolved() -> None:
 @pytest.mark.parametrize(
     ("target", "version"),
     [
-        ("pywbgt", "1!2.0"),
+        ("kwodzicki-pywbgt", "1!2.0"),
         ("heatstress-jl", "0.4.0-rc1+build.2"),
         ("meteor", "0.4-6"),
     ],
@@ -82,8 +82,8 @@ def test_unlisted_package_version_uses_ecosystem_syntax(target: str, version: st
 @pytest.mark.parametrize(
     ("target", "version"),
     [
-        ("pywbgt", "3.0.7+"),
-        ("pywbgt", "3..0"),
+        ("kwodzicki-pywbgt", "3.0.7+"),
+        ("kwodzicki-pywbgt", "3..0"),
         ("heatstress-jl", "0.4"),
         ("heatstress-jl", "1!2.0"),
         ("meteor", "3.0+"),

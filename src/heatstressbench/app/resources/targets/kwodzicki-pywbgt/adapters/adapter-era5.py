@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""NASA POWER native-use adapter for pywbgt 3.0.7."""
+"""Global ERA5 native-use adapter for kwodzicki-pywbgt 3.0.7."""
 
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def main(arguments: list[str]) -> None:
         cycles < 1
         or config.get("format_version") != 3
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
-        or config.get("target_id") != "pywbgt"
+        or config.get("target_id") != "kwodzicki-pywbgt"
         or config.get("mode") != "native-use"
         or not output_dir.is_dir()
     ):
@@ -139,7 +139,7 @@ def main(arguments: list[str]) -> None:
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()
     manifest = {
-        "adapter_revision": "pywbgt-nasa-power-native-v3",
+        "adapter_revision": "kwodzicki-pywbgt-era5-global-native-v2",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,
@@ -149,7 +149,7 @@ def main(arguments: list[str]) -> None:
         "results_sha256": digest,
         "run_configuration_sha256": hashlib.sha256(config_content).hexdigest(),
         "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
-        "target_id": "pywbgt",
+        "target_id": "kwodzicki-pywbgt",
         "target_version": importlib.metadata.version("pywbgt"),
         "timestamp_policy": {
             "averaging_period_minutes": 60,

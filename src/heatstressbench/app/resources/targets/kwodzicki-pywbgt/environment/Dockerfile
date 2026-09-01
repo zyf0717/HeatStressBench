@@ -19,7 +19,7 @@ RUN apt-get update \
 FROM ${PYTHON_IMAGE}
 
 ARG TARGET_VERSION
-LABEL org.opencontainers.image.title="HeatStressBench pywbgt 3.0.7 target"
+LABEL org.opencontainers.image.title="HeatStressBench Kwodzicki pywbgt 3.0.7 target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
 COPY --from=build /opt/venv /opt/venv

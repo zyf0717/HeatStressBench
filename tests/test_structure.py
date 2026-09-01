@@ -16,10 +16,10 @@ def test_resource_index_is_complete() -> None:
         "heatstress",
         "heatstress-jl",
         "heatstress-r",
-        "liljegren-c",
+        "argonne-liljegren-c",
         "mdljts-wbgt",
         "meteor",
-        "pywbgt",
+        "kwodzicki-pywbgt",
         "thermofeel",
     }
     assert set(ids("presets")) == {

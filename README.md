@@ -85,7 +85,7 @@ outputs retain their producer-assigned permissions; recorded hashes, not read-on
 mode bits, provide tamper evidence. The exact input YAML bytes are retained as
 `input.yaml`.
 
-The stable v1 public surface is the documented `hsb` CLI, schema-6.0 YAML, and
+The stable v1 public surface is the documented `hsb` CLI, schema-7.0 YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
 `heatstressbench.framework` are internal and may change without compatibility
 guarantees.
@@ -100,7 +100,7 @@ write-once execution manifest.
 
 ## Configuration
 
-The generated schema `6.0` file selects:
+The generated schema `7.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
@@ -127,7 +127,7 @@ component surface available; both preserve the target's expression and operation
 order. Target recipes and capability records identify which strategy applies.
 
 Input YAML, resolved run manifests, and unit records require contract version
-`6.0` exactly. Other versions are rejected without migration or read-only
+`7.0` exactly. Other versions are rejected without migration or read-only
 fallback and require the HeatStressBench revision that created them. Mutable
 runtime state likewise requires `state.sqlite` format 4 exactly.
 
