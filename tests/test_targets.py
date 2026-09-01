@@ -366,6 +366,9 @@ def test_mdljts_public_adapter_normalizes_wrapper_output_without_reinvoking_solv
     assert "length(value) != n" in adapter
     assert 'rep("target-error", n)' in adapter
     assert "result$Twbg" in adapter and "result$Tg" in adapter and "result$Tnwb" in adapter
+    assert "relative_humidity < -1e-9" in adapter
+    assert "relative_humidity > 100 + 1e-9" in adapter
+    assert "pmin(pmax(relative_humidity, 0), 100)" in adapter
     assert '"/opt/mdljts-wbgt-diagnostics"' in adapter
     assert "calc_wbgt" not in diagnostic
     assert "calc_solar_parameters" in diagnostic

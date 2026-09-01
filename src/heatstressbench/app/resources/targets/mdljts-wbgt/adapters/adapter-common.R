@@ -64,9 +64,11 @@ mdljts_read_input <- function(path, native_use) {
     mdljts_fail("input domain differs")
   }
   relative_humidity <- 100 * mdljts_esat(input$dew_point_c) / mdljts_esat(input$air_temperature_c)
-  if (any(!is.finite(relative_humidity)) || any(relative_humidity < 0 | relative_humidity > 100)) {
+  if (any(!is.finite(relative_humidity)) ||
+      any(relative_humidity < -1e-9 | relative_humidity > 100 + 1e-9)) {
     mdljts_fail("derived relative humidity differs")
   }
+  relative_humidity <- pmin(pmax(relative_humidity, 0), 100)
   list(
     input = input,
     timestamps = timestamps,
