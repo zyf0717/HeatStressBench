@@ -27,6 +27,10 @@ _REALISTIC_GOLDENS = {
     ): "c7719ab98c9150924237d10fc096148929d345a11b5b2532ce9a625e01e4d3c8",
     (
         "nasa-power",
+        "mdljts-wbgt",
+    ): "160723e5f6b414a425270b8a23fc0856dbd3ad19efca83b8022fb335da10d282",
+    (
+        "nasa-power",
         "thermofeel",
     ): "865213ca44c8f7d0026b2ad12654d1aa1e3b6e730e13369ed7c49c2c365b3bf4",
     ("nasa-power", "pywbgt"): "955b276dd63ff5802e84512ed25ff8a567c617f9bf42aa5ee5acaba02bfc52b5",
@@ -34,6 +38,7 @@ _REALISTIC_GOLDENS = {
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
     ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
     ("era5", "liljegren-c"): "82ceb9dbbe194c195b4f19edcd740d24e96f473623812bed7b6b0be031beacd8",
+    ("era5", "mdljts-wbgt"): "225984b82d9ff6682a9473212b75e3bd4de6fe2bc5e6b624006bf1d6a382ce54",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
     ("era5", "pywbgt"): "26c662d84f875ef3e37284f85340f3176cd3da4aeb5be703ff01213d9d33b164",
 }
@@ -69,7 +74,7 @@ def test_realistic_resolution_preserves_effective_semantics(variant: str, target
 
 
 def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
-    for target in ("heatstress-r", "heatstress-jl", "liljegren-c", "thermofeel"):
+    for target in ("heatstress-r", "heatstress-jl", "liljegren-c", "mdljts-wbgt", "thermofeel"):
         control = resolve_target_configuration(target, "era5").value["controls"][
             "solar_geometry_midpoint"
         ]

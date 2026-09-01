@@ -14,7 +14,7 @@ grep -F '"terrain":"rural"' "$4" >/dev/null || fail "terrain control differs"
 grep -F '"vertical_temperature_difference_policy":"standard-environmental-lapse-rate-6.5k-per-km"' "$4" >/dev/null || fail "vertical temperature policy differs"
 grep -F '"wind_measurement_height_m":"10"' "$4" >/dev/null || fail "wind height control differs"
 config_sha=$(sha256sum "$4" | cut -d ' ' -f 1)
-measurement=$(/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3")
+measurement=$(/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3" "$4")
 result_rows=${measurement%%,*}
 compute_duration_ns=${measurement#*,}
 result_sha=$(sha256sum "$2/results.csv" | cut -d ' ' -f 1)

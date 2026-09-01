@@ -12,7 +12,6 @@ import pytest
 
 from heatstressbench.app.commands import targets as target_commands
 from heatstressbench.app.data.generator_n import generate_bundle
-from heatstressbench.app.run.units import _execution_environment
 from heatstressbench.app.targets import service as targets
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.errors import TargetError
@@ -38,6 +37,8 @@ def test_target_invocation_adapters_require_current_configuration_format() -> No
     assert adapters
     for adapter in adapters:
         content = adapter.read_text()
+        if 'source("/opt/mdljts-adapter-common.R")' in content:
+            content += (adapter.parent / "adapter-common.R").read_text()
         assert (
             '"format_version":3' in content
             or '\\"format_version\\":3' in content
@@ -234,6 +235,11 @@ def test_r_repository_prepare_passes_only_package_version(monkeypatch) -> None:
 def test_package_targets_have_one_upstream_pin() -> None:
     for target in ("heatstress",):
         assert set(targets.check(target)["recipe"]["revision"]) == {"commit", "source_tree"}
+    assert set(targets.check("mdljts-wbgt")["recipe"]["revision"]) == {
+        "commit",
+        "source_tree",
+        "version",
+    }
     for target in ("heatstress-r", "meteor", "pywbgt", "thermofeel"):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
     assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
@@ -248,6 +254,7 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
         "liljegren-c": "source-file-sha256",
+        "mdljts-wbgt": "git-commit",
         "meteor": "package-version",
         "pywbgt": "package-version",
         "thermofeel": "package-version",
@@ -262,6 +269,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress-r",
         "heatstress-jl",
         "liljegren-c",
+        "mdljts-wbgt",
         "meteor",
         "pywbgt",
         "thermofeel",
@@ -281,6 +289,7 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
         "heatstress-r",
         "heatstress-jl",
         "liljegren-c",
+        "mdljts-wbgt",
         "meteor",
         "pywbgt",
         "thermofeel",
@@ -303,9 +312,10 @@ def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> No
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
     controls = (adapters / "native-controls.h").read_text()
 
-    assert "native_vertical_temperature_difference_c()" in source
+    assert "native_vertical_temperature_difference_c(argv[4])" in source
     assert "row->wind, 10.0, vertical_temperature_difference_c, 0," in source
-    assert 'getenv("HSB_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C")' in controls
+    assert '\\"native_controls\\":{' in controls
+    assert '\\"vertical_temperature_difference_c\\":\\"' in controls
     assert "-0.052" not in source
     assert "-0.052" not in controls
 
@@ -313,8 +323,8 @@ def test_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> No
     era5 = (adapters / "adapter-era5.sh").read_text()
     assert "liljegren-c-nasa-power-native-v3" in nasa
     assert "liljegren-c-era5-global-native-v3" in era5
-    assert '/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3"' in nasa
-    assert '/opt/liljegren-c-realistic "$1" "$2/results.csv" "$3"' in era5
+    assert '"$3" "$4"' in nasa
+    assert '"$3" "$4"' in era5
     assert "-0.052" not in nasa
     assert "-0.052" not in era5
 
@@ -326,32 +336,25 @@ def test_liljegren_c_native_component_helper_resolves_declared_lapse_rate_contro
     )
     dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
 
-    assert "native_use ? native_vertical_temperature_difference_c() : 0.0" in source
+    assert "native_use ? native_vertical_temperature_difference_c(argv[5]) : 0.0" in source
     assert "native_use ? -1.0 : 0.0" not in source
     assert "-0.052" not in source
-    assert '"$component_mode"' in dispatch
-    assert '"$component_mode" "$6"' not in dispatch
+    assert '"$component_mode" "$6"' in dispatch
 
 
-def test_liljegren_c_native_control_environment_comes_from_configuration(
-    tmp_path: Path,
-) -> None:
-    configuration = resolve_target_configuration("liljegren-c", "era5")
-    path = tmp_path / "configuration.json"
-    path.write_bytes(configuration.content)
+def test_mdljts_public_adapter_normalizes_wrapper_output_without_reinvoking_solver() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources/targets/mdljts-wbgt"
+    adapter = (resources / "adapters/adapter-common.R").read_text()
+    diagnostic = (resources / "adapters/diagnostic.c").read_text()
 
-    environment = _execution_environment(
-        SimpleNamespace(
-            target="liljegren-c",
-            configuration=path,
-            environment={"HSB_WORKLOAD_PROFILE": "era5-test"},
-        )
-    )
-
-    assert environment == {
-        "HSB_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C": "-0.052",
-        "HSB_WORKLOAD_PROFILE": "era5-test",
-    }
+    assert adapter.count("wbgt::wbgt(") == 1
+    assert "length(status) != n" in adapter
+    assert "length(value) != n" in adapter
+    assert 'rep("target-error", n)' in adapter
+    assert "result$Twbg" in adapter and "result$Tg" in adapter and "result$Tnwb" in adapter
+    assert '"/opt/mdljts-wbgt-diagnostics"' in adapter
+    assert "calc_wbgt" not in diagnostic
+    assert "calc_solar_parameters" in diagnostic
 
 
 def test_liljegren_c_decomposition_preserves_projected_row_ids() -> None:
@@ -562,6 +565,7 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
         "heatstress-r": "rocker/r-ver:4.6.1",
         "heatstress-jl": "julia:1.12.6",
         "liljegren-c": "gcc:16.2.0",
+        "mdljts-wbgt": "rocker/r-ver:4.6.1",
         "meteor": "rocker/r-ver:4.6.1",
         "pywbgt": "python:3.12.14-slim",
         "thermofeel": "python:3.12.14-slim",

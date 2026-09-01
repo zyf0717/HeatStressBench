@@ -21,7 +21,7 @@ result_layout <- Sys.getenv("HSB_RESULT_LAYOUT", "")
 if (!result_layout %in% c("comparison", "evidence") ||
     (result_layout == "evidence") != component_evidence) fail("result layout and evidence setting differ")
 if (is.na(cycles) || cycles <= 0L) fail("cycles must be a positive integer")
-if (!target %in% c("heatstress", "heatstress-r", "meteor")) fail("unsupported target")
+if (!target %in% c("heatstress", "heatstress-r", "mdljts-wbgt", "meteor")) fail("unsupported target")
 
 expected <- c(
   "row_id", "air_temperature_c", "dew_point_c", "wind_speed_m_s",
@@ -90,6 +90,35 @@ write_cycle <- function(stream, cycle, globe, wet, wbgt, errors = FALSE) {
       stream, cycle, ordinals,
       globe[ordinals], wet[ordinals], wbgt[ordinals], errors[ordinals]
     )
+  }
+}
+
+write_mdljts_cycle <- function(stream, cycle, input, result, diagnostics = NULL) {
+  starts <- seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)
+  fields_of_component <- function(component, ordinals) {
+    fields <- rep("", length(ordinals))
+    ok <- component$status[ordinals] == "ok"
+    fields[ok] <- sprintf("%.17g", component$value[ordinals][ok])
+    list(component$status[ordinals], fields)
+  }
+  for (start in starts) {
+    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
+    wbgt <- fields_of_component(result$wbgt, ordinals)
+    globe <- fields_of_component(result$tg, ordinals)
+    wet <- fields_of_component(result$tnwb, ordinals)
+    columns <- list(
+      rep(cycle, length(ordinals)), input$row_id[ordinals], ordinals,
+      wbgt[[1L]], wbgt[[2L]], globe[[1L]], globe[[2L]], wet[[1L]], wet[[2L]]
+    )
+    if (component_evidence) {
+      columns <- c(columns, lapply(diagnostics[ordinals, , drop = FALSE], function(values) {
+        fields <- rep("", length(values))
+        present <- is.finite(values)
+        fields[present] <- sprintf("%.17g", values[present])
+        fields
+      }))
+    }
+    writeLines(do.call(paste, c(columns, sep = ",")), stream)
   }
 }
 
@@ -287,6 +316,15 @@ if (target == "heatstress") {
       direct_fraction = input$direct_fraction
     )
     write_cycle(stream, cycle, result$Tg, result$Tnwb, result$data)
+  }
+} else if (target == "mdljts-wbgt") {
+  source("/opt/mdljts-adapter-common.R")
+  config_text <- mdljts_config_text(args[[5L]], native_use)
+  workload <- mdljts_read_input(input_path, native_use)
+  for (cycle in seq_len(cycles)) {
+    result <- mdljts_call(workload, native_use, config_text)
+    diagnostics <- if (component_evidence) mdljts_diagnostics(workload, result) else NULL
+    write_mdljts_cycle(stream, cycle, workload$input, result, diagnostics)
   }
 } else {
   suppressPackageStartupMessages(library(meteor))

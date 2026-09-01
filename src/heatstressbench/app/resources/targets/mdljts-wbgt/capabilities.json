@@ -1,0 +1,31 @@
+{
+  "controls": {
+    "averaging_period_minutes": {"mapping": "wbgt::wbgt avg", "mode": "fixed", "value": "0"},
+    "gmt_offset_hours": {"mapping": "wbgt::wbgt gmt", "mode": "fixed", "value": "0"},
+    "pressure_hpa": {"mapping": "wbgt::wbgt pres", "mode": "configurable", "value": "1010"},
+    "timestamp_policy": {"mapping": "UTC calendar fields", "mode": "configurable", "value": "utc-hour"},
+    "wind_measurement_height_m": {"mapping": "wbgt::wbgt zspeed", "mode": "fixed", "value": "2"},
+    "workers": {"mode": "fixed", "value": "1"}
+  },
+  "execution": {"projection": "base"},
+  "format_version": 1,
+  "implementation_observations": {
+    "arithmetic": "double precision",
+    "convergence": "0.02 with MAX_ITER=500",
+    "direct_fraction": "derived internally by calc_solar_parameters",
+    "globe_diameter_m": "0.0508",
+    "humidity_mapping": "100 * esat(Tdew + 273.15, 0) / esat(Tair + 273.15, 0)",
+    "minimum_wind_speed_m_s": "0.13",
+    "surface_albedo": "0.45"
+  },
+  "input": {
+    "batching": "one public wbgt() call per materialized shard and cycle",
+    "fields": ["air_temperature_c", "dew_point_c", "wind_speed_m_s", "solar_radiation_w_m2", "timestamp_utc", "longitude_deg_east", "latitude_deg_north", "pressure_hpa"],
+    "ignored_transport_fields": ["direct_fraction"],
+    "timestamp_precision": "integer UTC hour"
+  },
+  "mapping_revision": "mdljts-wbgt-r-public-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
+  "target_id": "mdljts-wbgt"
+}

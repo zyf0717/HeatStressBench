@@ -17,6 +17,7 @@ def test_resource_index_is_complete() -> None:
         "heatstress-jl",
         "heatstress-r",
         "liljegren-c",
+        "mdljts-wbgt",
         "meteor",
         "pywbgt",
         "thermofeel",
@@ -160,6 +161,8 @@ def test_adapters_validate_operation_without_fixed_configuration_digest() -> Non
         if path.suffix == ".c":
             continue
         content = path.read_text(encoding="utf-8")
+        if 'source("/opt/mdljts-adapter-common.R")' in content:
+            content += (path.parent / "adapter-common.R").read_text(encoding="utf-8")
         assert "EXPECTED_CONFIG" not in content
         assert "liljegren-outdoor-wbgt-v1" in content
 
@@ -170,6 +173,8 @@ def test_adapter_reports_bind_immutable_image_identity() -> None:
         if path.suffix == ".c":
             continue
         content = path.read_text(encoding="utf-8")
+        if 'source("/opt/mdljts-adapter-common.R")' in content:
+            content += (path.parent / "adapter-common.R").read_text(encoding="utf-8")
         assert "adapter-report" in content, path
         assert "HSB_IMAGE_ID" in content, path
         assert "image_id" in content, path

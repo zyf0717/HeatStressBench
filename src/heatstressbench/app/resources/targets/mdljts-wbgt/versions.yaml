@@ -1,0 +1,12 @@
+schema_version: 3
+default: cd672a8
+versions:
+  cd672a8:
+    revision:
+      commit: cd672a886880b67f3f27bdbf75038d8f7ff0bac2
+      source_tree: 3f4bcd0a7f2b9e458b3fa4b299d9909644fdb599
+      version: "1.2"
+    adapter_profile: mdljts-wbgt-r-public-v1
+    tested:
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, performance]

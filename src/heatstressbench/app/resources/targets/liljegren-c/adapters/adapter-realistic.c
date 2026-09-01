@@ -128,11 +128,11 @@ static unsigned long long elapsed_ns(struct timespec started, struct timespec fi
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) fail("expected INPUT RESULTS CYCLES");
+    if (argc != 5) fail("expected INPUT RESULTS CYCLES RUN_CONFIG");
     if (!setlocale(LC_NUMERIC, "C")) fail("locale differs");
     long cycles = cycle_count(argv[3]);
     double vertical_temperature_difference_c =
-        native_vertical_temperature_difference_c();
+        native_vertical_temperature_difference_c(argv[4]);
     size_t count = 0;
     Row *rows = read_rows(argv[1], &count);
     FILE *stream = fopen(argv[2], "w");

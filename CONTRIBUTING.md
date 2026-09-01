@@ -169,7 +169,7 @@ When updating a target:
 1. Resolve the exact source artifact from its canonical registry or repository.
 2. Record its portable hash/tree identity and adapter profile in `versions.yaml`.
 3. Verify the source inside the image build before installation.
-4. Run catalogue/provenance tests and all seven-target Generator-N and
+4. Run catalogue/provenance tests and all eight-target Generator-N and
    decomposition qualification on each claimed architecture.
 5. Generate `hsb targets --json` for release evidence; never maintain a second
    target lockfile manually.

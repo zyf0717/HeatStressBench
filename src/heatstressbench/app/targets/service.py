@@ -42,6 +42,7 @@ _DECOMPOSITION_ADAPTER_SUFFIX = {
     "heatstress-r": "R",
     "heatstress-jl": "jl",
     "liljegren-c": "c",
+    "mdljts-wbgt": "R",
     "meteor": "R",
     "pywbgt": "py",
     "thermofeel": "py",

@@ -14,6 +14,7 @@
     "heatstress-jl": "targets/heatstress-jl/recipe.json",
     "heatstress-r": "targets/heatstress-r/recipe.json",
     "liljegren-c": "targets/liljegren-c/recipe.json",
+    "mdljts-wbgt": "targets/mdljts-wbgt/recipe.json",
     "meteor": "targets/meteor/recipe.json",
     "pywbgt": "targets/pywbgt/recipe.json",
     "thermofeel": "targets/thermofeel/recipe.json"

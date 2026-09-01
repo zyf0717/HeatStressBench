@@ -1,0 +1,48 @@
+{
+  "acquisition": {
+    "mode": "r-github-exact-commit",
+    "package": "wbgt",
+    "repository": "mdljts/wbgt",
+    "retention": "local-work-only",
+    "url": "https://github.com/mdljts/wbgt"
+  },
+  "citations": [
+    {
+      "title": "wbgt R package",
+      "url": "https://github.com/mdljts/wbgt/tree/cd672a886880b67f3f27bdbf75038d8f7ff0bac2"
+    },
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    }
+  ],
+  "display_name": "wbgt 1.2 (mdljts)",
+  "format_version": 1,
+  "id": "mdljts-wbgt",
+  "license": {
+    "concluded": "MIT AND LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "declared": "MIT package wrapper plus embedded UChicago Argonne source notice",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "order": 5,
+  "provenance": {
+    "derived_from_target": "liljegren-c",
+    "lineage": "argonne-liljegren",
+    "port": "R/C double-precision port with MAX_ITER=500",
+    "upstream_authors": ["Max Lieblich", "June Spector"]
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbols": ["wbgt::wbgt"],
+    "url": "https://github.com/mdljts/wbgt/blob/cd672a886880b67f3f27bdbf75038d8f7ff0bac2/R/wrapper.R"
+  },
+  "repository": {
+    "canonical": "https://github.com/mdljts/wbgt",
+    "owner": "mdljts"
+  },
+  "runtime": {
+    "compatibility": "R >=2.14.1",
+    "resolution": "runtime-resolved"
+  }
+}

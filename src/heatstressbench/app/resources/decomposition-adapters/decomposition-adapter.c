@@ -135,7 +135,7 @@ static void write_components(
                     cza,
                     effective_solar,
                     fdir,
-                    fmax((double) row->wind_m_s, native_use ? 0.13 : 0.1),
+                    fmax(native_use ? (double) estimated_speed : (double) row->wind_m_s, 0.13),
                     (double) row->pressure_hpa,
                     (double) emis_atm(row->air_c + 273.15f, relative_humidity / 100.0f)
                 );
@@ -153,8 +153,8 @@ static void write_components(
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fail("expected INPUT OUTPUT CYCLES MODE");
+    if (argc != 6) {
+        fail("expected INPUT OUTPUT CYCLES MODE RUN_CONFIG");
     }
     if (setlocale(LC_NUMERIC, "C") == NULL) {
         fail("cannot select C numeric locale");
@@ -166,7 +166,7 @@ int main(int argc, char **argv)
         fail("component probe requires decomposition mode");
     }
     double vertical_temperature_difference_c = native_use
-        ? native_vertical_temperature_difference_c()
+        ? native_vertical_temperature_difference_c(argv[5])
         : 0.0;
     const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
     int component_evidence = component_evidence_setting == NULL ||
