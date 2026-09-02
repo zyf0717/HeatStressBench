@@ -102,10 +102,13 @@ to obtain all three retained values:
 
 HeatStress performance calls its exported `dewp2hurs`, `calZenith`, `fTg`, and
 `fTnwb` functions directly and applies the package-defined composition. Solar
-geometry is evaluated once per unique timestamp and latitude in each measured
-cycle; the frozen target's `calZenith` accepts longitude but fixes its time
-offset to zero, so longitude does not affect the result. Image-build equivalence
-checks require bit-identical results against scalar `wbgt.Liljegren` calls.
+geometry is evaluated once per unique timestamp and latitude in each 49,152-row
+window (2,048 24-hour cells when all rows are present); the frozen target's
+`calZenith` accepts longitude but fixes its time offset to zero, so longitude
+does not affect the result. Windowed preprocessing and immediate serialization
+bound adapter working memory for million-row ERA5 shards. Image-build
+equivalence checks require bit-identical results against scalar
+`wbgt.Liljegren` calls.
 
 Thermofeel's internal access is confined to the purpose adapter, bound to the
 catalogued 2.3.0 source identity, and covered by exact equivalence tests against

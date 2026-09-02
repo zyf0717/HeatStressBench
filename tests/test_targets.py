@@ -455,7 +455,6 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
     adapters = [
         resources / target / "adapters" / name
         for target, names in {
-            "heatstress": ("adapter.R", "adapter-realistic.R", "adapter-era5.R"),
             "heatstress-r": ("adapter-common.R", "adapter-realistic.R", "adapter-era5.R"),
             "meteor": ("adapter.R",),
         }.items()
@@ -471,6 +470,16 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
             'paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ",")'
             in source
         )
+
+    heatstress_adapters = [
+        (resources / "heatstress/adapters" / name).read_text()
+        for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
+    ]
+    for source in heatstress_adapters:
+        assert "by = PERFORMANCE_CHUNK_ROWS" in source
+        assert "prepare_heatstress_performance(input," in source
+        assert 'fields[ok] <- sprintf("%.17g", values[ok])' in source
+        assert 'paste(cycle, input$row_id[rows], rows, statuses, fields, sep = ",")' in source
 
 
 def test_heatstress_performance_adapters_use_exported_component_kernel() -> None:
@@ -490,6 +499,9 @@ def test_heatstress_performance_adapters_use_exported_component_kernel() -> None
         assert "calculate_heatstress_performance(input," in source
         assert "wbgt.Liljegren(" not in source
         assert "MAX_CELL_BATCH_ROWS" not in source
+        assert "by = PERFORMANCE_CHUNK_ROWS" in source
+    assert "PERFORMANCE_CHUNK_ROWS <- 49152L" in kernel
+    assert "rows = seq_len(nrow(input))" in kernel
     assert "humidity <- dewp2hurs(air, dew)" in kernel
     assert "calZenith(" in kernel
     assert kernel.count("fTg(") == 1

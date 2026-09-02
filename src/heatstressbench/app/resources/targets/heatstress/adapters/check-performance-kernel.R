@@ -47,6 +47,29 @@ stopifnot(
   geometry_calls == 8L
 )
 
+chunked_data <- rep(NA_real_, nrow(input))
+chunked_errors <- rep(FALSE, nrow(input))
+chunked_geometry_evaluations <- 0L
+geometry_calls <- 0L
+for (start in seq.int(1L, nrow(input), by = 7L)) {
+  rows <- seq.int(start, min(start + 6L, nrow(input)))
+  chunk <- calculate_heatstress_performance(
+    input,
+    timestamps,
+    prepare_heatstress_performance(input, timestamps, rows)
+  )
+  chunked_data[rows] <- chunk$data
+  chunked_errors[rows] <- chunk$errors
+  chunked_geometry_evaluations <-
+    chunked_geometry_evaluations + chunk$geometry_evaluations
+}
+stopifnot(
+  identical(expected, chunked_data),
+  identical(chunked_errors, rep(FALSE, nrow(input))),
+  chunked_geometry_evaluations == 24L,
+  geometry_calls == 24L
+)
+
 edge_input <- data.frame(
   air_temperature_c = c(25, NA, 25, 25, 25, 25, 25),
   dew_point_c = c(20, 20, 20, 20, 25.00001, 27, 20),

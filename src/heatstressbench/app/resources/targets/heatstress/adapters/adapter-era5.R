@@ -23,28 +23,27 @@ times <- as.POSIXct(input$timestamp_utc, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UT
 if (anyNA(times) || any(format(times, "%M:%S", tz = "UTC") != "00:00") || any(input$pressure_hpa != 1010) || any(input$direct_fraction != 0.8)) fail("fixed input capability differs")
 suppressPackageStartupMessages(library(HeatStress))
 source("/opt/performance-kernel.R", local = TRUE)
-performance_plan <- prepare_heatstress_performance(input, times)
 results_path <- file.path(args[[2L]], "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
-SERIALIZATION_CHUNK_ROWS <- 50000L
 compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
-  compute_started <- proc.time()[["elapsed"]]
-  result <- calculate_heatstress_performance(input, times, performance_plan)
-  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-  values <- result$data
-  statuses <- ifelse(is.na(values), "non-convergent", ifelse(is.finite(values), "ok", "non-finite"))
-  statuses[result$errors] <- "target-error"
-  for (start in seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)) {
-    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
-    fields <- rep("", length(ordinals))
-    ok <- statuses[ordinals] == "ok"
-    fields[ok] <- sprintf("%.17g", values[ordinals][ok])
-    writeLines(paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ","), stream)
+  for (start in seq.int(1L, nrow(input), by = PERFORMANCE_CHUNK_ROWS)) {
+    rows <- seq.int(start, min(start + PERFORMANCE_CHUNK_ROWS - 1L, nrow(input)))
+    performance_plan <- prepare_heatstress_performance(input, times, rows)
+    compute_started <- proc.time()[["elapsed"]]
+    result <- calculate_heatstress_performance(input, times, performance_plan)
+    compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
+    values <- result$data
+    statuses <- ifelse(is.na(values), "non-convergent", ifelse(is.finite(values), "ok", "non-finite"))
+    statuses[result$errors] <- "target-error"
+    fields <- rep("", length(rows))
+    ok <- statuses == "ok"
+    fields[ok] <- sprintf("%.17g", values[ok])
+    writeLines(paste(cycle, input$row_id[rows], rows, statuses, fields, sep = ","), stream)
   }
 }
 close(stream)
 digest <- strsplit(system2("sha256sum", results_path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
-manifest <- sprintf('{"adapter_revision":"heatstress-era5-global-native-v4","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', compute_duration_ns, cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
+manifest <- sprintf('{"adapter_revision":"heatstress-era5-global-native-v5","compute_duration_ns":%.0f,"cycles":%d,"format_version":1,"image_id":"%s","operation_id":"liljegren-outdoor-wbgt-v1","result_rows":%d,"results_sha256":"%s","run_configuration_sha256":"%s","target_commit":"f77a263ba6820a79b7092518ff4376c787ac45b2","target_id":"heatstress","target_version":"%s"}\n', compute_duration_ns, cycles, image_id, nrow(input) * cycles, digest, config_digest, as.character(utils::packageVersion("HeatStress")))
 writeChar(manifest, file.path(args[[2L]], "adapter-report.json"), eos = NULL, useBytes = TRUE)

@@ -1,20 +1,27 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-prepare_heatstress_performance <- function(input, timestamps) {
+PERFORMANCE_CHUNK_ROWS <- 49152L
+
+prepare_heatstress_performance <- function(
+  input,
+  timestamps,
+  rows = seq_len(nrow(input))
+) {
   coordinate_ok <-
-    is.finite(input$longitude_deg_east) &
-    input$longitude_deg_east >= -180 &
-    input$longitude_deg_east <= 180 &
-    is.finite(input$latitude_deg_north) &
-    input$latitude_deg_north >= -90 &
-    input$latitude_deg_north <= 90
+    is.finite(input$longitude_deg_east[rows]) &
+    input$longitude_deg_east[rows] >= -180 &
+    input$longitude_deg_east[rows] <= 180 &
+    is.finite(input$latitude_deg_north[rows]) &
+    input$latitude_deg_north[rows] >= -90 &
+    input$latitude_deg_north[rows] <= 90
   weather_present <- !is.na(
-    input$air_temperature_c +
-    input$dew_point_c +
-    input$wind_speed_m_s +
-    input$solar_radiation_w_m2
+    input$air_temperature_c[rows] +
+    input$dew_point_c[rows] +
+    input$wind_speed_m_s[rows] +
+    input$solar_radiation_w_m2[rows]
   )
-  active_rows <- which(coordinate_ok & weather_present)
+  active_positions <- which(coordinate_ok & weather_present)
+  active_rows <- rows[active_positions]
   geometry_key <- paste(
     sprintf("%.0f", as.numeric(timestamps[active_rows])),
     sprintf("%a", input$latitude_deg_north[active_rows]),
@@ -23,29 +30,31 @@ prepare_heatstress_performance <- function(input, timestamps) {
   unique_key <- !duplicated(geometry_key)
   geometry_keys <- geometry_key[unique_key]
   list(
-    active_rows = active_rows,
+    rows = rows,
+    active_positions = active_positions,
     coordinate_ok = coordinate_ok,
     geometry_index = match(geometry_key, geometry_keys),
-    representative_rows = active_rows[unique_key]
+    representative_positions = active_positions[unique_key]
   )
 }
 
 calculate_heatstress_performance <- function(input, timestamps, plan) {
-  row_count <- nrow(input)
-  air <- input$air_temperature_c
-  dew <- input$dew_point_c
-  wind <- input$wind_speed_m_s
-  radiation <- input$solar_radiation_w_m2
+  rows <- plan$rows
+  air <- input$air_temperature_c[rows]
+  dew <- input$dew_point_c[rows]
+  wind <- input$wind_speed_m_s[rows]
+  radiation <- input$solar_radiation_w_m2[rows]
   wind[wind < 0] <- 0
   radiation[radiation < 0] <- 0
   above_air <- (dew - air) > 1e-4
   dew[which(above_air)] <- air[which(above_air)]
   humidity <- dewp2hurs(air, dew)
 
-  geometry <- rep(NA_real_, length(plan$representative_rows))
+  geometry <- rep(NA_real_, length(plan$representative_positions))
   geometry_errors <- rep(FALSE, length(geometry))
-  for (index in seq_along(plan$representative_rows)) {
-    row <- plan$representative_rows[[index]]
+  for (index in seq_along(plan$representative_positions)) {
+    position <- plan$representative_positions[[index]]
+    row <- rows[[position]]
     angle <- tryCatch(
       calZenith(
         timestamps[row],
@@ -62,34 +71,34 @@ calculate_heatstress_performance <- function(input, timestamps, plan) {
     }
   }
 
-  globe <- rep(NA_real_, row_count)
-  wet <- rep(NA_real_, row_count)
+  globe <- rep(NA_real_, length(rows))
+  wet <- rep(NA_real_, length(rows))
   errors <- !plan$coordinate_ok
-  for (index in seq_along(plan$active_rows)) {
-    row <- plan$active_rows[[index]]
+  for (index in seq_along(plan$active_positions)) {
+    position <- plan$active_positions[[index]]
     geometry_index <- plan$geometry_index[[index]]
     if (geometry_errors[[geometry_index]]) {
-      errors[[row]] <- TRUE
+      errors[[position]] <- TRUE
       next
     }
     result <- tryCatch(
       c(
         globe = fTg(
-          air[[row]], humidity[[row]], 1010, wind[[row]], 0.1,
-          radiation[[row]], 0.8, geometry[[geometry_index]], tolerance = 1e-4
+          air[[position]], humidity[[position]], 1010, wind[[position]], 0.1,
+          radiation[[position]], 0.8, geometry[[geometry_index]], tolerance = 1e-4
         ),
         wet = fTnwb(
-          air[[row]], dew[[row]], humidity[[row]], 1010, wind[[row]], 0.1,
-          radiation[[row]], 0.8, geometry[[geometry_index]], tolerance = 1e-4
+          air[[position]], dew[[position]], humidity[[position]], 1010, wind[[position]], 0.1,
+          radiation[[position]], 0.8, geometry[[geometry_index]], tolerance = 1e-4
         )
       ),
       error = function(error) NULL
     )
     if (!is.null(result) && length(result) == 2L) {
-      globe[[row]] <- result[["globe"]]
-      wet[[row]] <- result[["wet"]]
+      globe[[position]] <- result[["globe"]]
+      wet[[position]] <- result[["wet"]]
     } else {
-      errors[[row]] <- TRUE
+      errors[[position]] <- TRUE
     }
   }
   list(

@@ -52,32 +52,28 @@ if (any(input$direct_fraction != 0.8)) fail("direct fraction differs from common
 
 suppressPackageStartupMessages(library(HeatStress))
 source("/opt/performance-kernel.R", local = TRUE)
-performance_plan <- prepare_heatstress_performance(input, timestamps)
 results_path <- file.path(output_dir, "results.csv")
 stream <- file(results_path, open = "wt", encoding = "UTF-8")
 writeLines("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c", stream)
-SERIALIZATION_CHUNK_ROWS <- 50000L
 compute_duration_ns <- 0
 for (cycle in seq_len(cycles)) {
-  compute_started <- proc.time()[["elapsed"]]
-  result <- calculate_heatstress_performance(input, timestamps, performance_plan)
-  compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
-  values <- result$data
-  statuses <- ifelse(
-    is.na(values),
-    "non-convergent",
-    ifelse(is.finite(values), "ok", "non-finite")
-  )
-  statuses[result$errors] <- "target-error"
-  for (start in seq.int(1L, nrow(input), by = SERIALIZATION_CHUNK_ROWS)) {
-    ordinals <- seq.int(start, min(start + SERIALIZATION_CHUNK_ROWS - 1L, nrow(input)))
-    fields <- rep("", length(ordinals))
-    ok <- statuses[ordinals] == "ok"
-    fields[ok] <- sprintf("%.17g", values[ordinals][ok])
-    writeLines(
-      paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ","),
-      stream
+  for (start in seq.int(1L, nrow(input), by = PERFORMANCE_CHUNK_ROWS)) {
+    rows <- seq.int(start, min(start + PERFORMANCE_CHUNK_ROWS - 1L, nrow(input)))
+    performance_plan <- prepare_heatstress_performance(input, timestamps, rows)
+    compute_started <- proc.time()[["elapsed"]]
+    result <- calculate_heatstress_performance(input, timestamps, performance_plan)
+    compute_duration_ns <- compute_duration_ns + (proc.time()[["elapsed"]] - compute_started) * 1e9
+    values <- result$data
+    statuses <- ifelse(
+      is.na(values),
+      "non-convergent",
+      ifelse(is.finite(values), "ok", "non-finite")
     )
+    statuses[result$errors] <- "target-error"
+    fields <- rep("", length(rows))
+    ok <- statuses == "ok"
+    fields[ok] <- sprintf("%.17g", values[ok])
+    writeLines(paste(cycle, input$row_id[rows], rows, statuses, fields, sep = ","), stream)
   }
 }
 close(stream)
@@ -87,7 +83,7 @@ digest <- strsplit(
 )[[1L]][[1L]]
 manifest <- sprintf(
   paste0(
-    "{\"adapter_revision\":\"heatstress-wbgt-fixed-controls-v6\",",
+    "{\"adapter_revision\":\"heatstress-wbgt-fixed-controls-v7\",",
     "\"cycles\":%d,\"compute_duration_ns\":%.0f,\"format_version\":1,",
     "\"image_id\":\"%s\",",
     "\"operation_id\":\"liljegren-outdoor-wbgt-v1\",",

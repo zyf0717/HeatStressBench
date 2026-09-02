@@ -58,7 +58,7 @@
   "execution": {"projection": "heatstress"},
   "format_version": 1,
   "input": {
-    "batching": "comparison/decomposition use same-location batches of at most 24 rows; performance uses exported scalar component solvers with solar geometry cached by timestamp and latitude",
+    "batching": "comparison/decomposition use same-location batches of at most 24 rows; performance uses 49,152-row windows and exported scalar component solvers with solar geometry cached by timestamp and latitude within each window",
     "fields": [
       "air_temperature_c",
       "dew_point_c",
