@@ -230,7 +230,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
 }
 _MAPPING_REVISIONS = {
     "nasa-power": {
-        "heatstress": "heatstress-nasa-power-native-v2",
+        "heatstress": "heatstress-nasa-power-native-v3",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
         "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v2",
         "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v3",
@@ -241,7 +241,7 @@ _MAPPING_REVISIONS = {
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
     "era5": {
-        "heatstress": "heatstress-era5-global-native-v2",
+        "heatstress": "heatstress-era5-global-native-v3",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
         "heatstress-jl": "heatstress-jl-era5-global-wind-height-v3",
         "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v3",

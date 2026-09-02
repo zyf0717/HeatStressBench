@@ -30,6 +30,14 @@
     "fork_base_for": "https://github.com/zyf0717/HeatStressR",
     "original_author": "Ana Casanueva"
   },
+  "performance_interface": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "expression": "0.7 * Tnwb + 0.2 * Tg + 0.1 * air_temperature_c",
+    "package": "HeatStress",
+    "stability": "exported",
+    "symbols": ["dewp2hurs", "calZenith", "fTg", "fTnwb"],
+    "version": "f77a263ba6820a79b7092518ff4376c787ac45b2"
+  },
   "public_interface": {
     "operation": "liljegren-outdoor-wbgt-v1",
     "urls": [

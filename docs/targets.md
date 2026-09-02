@@ -100,6 +100,13 @@ to obtain all three retained values:
 | Kong-Huber PyWBGT v1.0.0 | Public `Tg_Liljegren` and `Tnwb_Liljegren` functions | One Tg and one Tnwb call per bounded exact-location or exact-timestamp partition | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 
+HeatStress performance calls its exported `dewp2hurs`, `calZenith`, `fTg`, and
+`fTnwb` functions directly and applies the package-defined composition. Solar
+geometry is evaluated once per unique timestamp and latitude in each measured
+cycle; the frozen target's `calZenith` accepts longitude but fixes its time
+offset to zero, so longitude does not affect the result. Image-build equivalence
+checks require bit-identical results against scalar `wbgt.Liljegren` calls.
+
 Thermofeel's internal access is confined to the purpose adapter, bound to the
 catalogued 2.3.0 source identity, and covered by exact equivalence tests against
 `calculate_wbgt_liljegren`. Performance continues to call that public WBGT API.

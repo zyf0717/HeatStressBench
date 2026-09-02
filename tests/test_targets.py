@@ -473,28 +473,53 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
         )
 
 
-def test_heatstress_adapters_use_bounded_cell_vectors_with_scalar_fallback() -> None:
+def test_heatstress_performance_adapters_use_exported_component_kernel() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     adapters = resources / "targets/heatstress/adapters"
     sources = [
         (adapters / name).read_text()
         for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
     ]
+    kernel = (adapters / "performance-kernel.R").read_text()
+    recipe = json.loads((resources / "targets/heatstress/recipe.json").read_bytes())
+    dockerfile = (resources / "targets/heatstress/environment/Dockerfile").read_text()
+
+    for source in sources:
+        assert 'source("/opt/performance-kernel.R", local = TRUE)' in source
+        assert "prepare_heatstress_performance(input," in source
+        assert "calculate_heatstress_performance(input," in source
+        assert "wbgt.Liljegren(" not in source
+        assert "MAX_CELL_BATCH_ROWS" not in source
+    assert "humidity <- dewp2hurs(air, dew)" in kernel
+    assert "calZenith(" in kernel
+    assert kernel.count("fTg(") == 1
+    assert kernel.count("fTnwb(") == 1
+    assert "0.7 * wet + 0.2 * globe + 0.1 * air" in kernel
+    assert 'sprintf("%a", input$latitude_deg_north[active_rows])' in kernel
+    assert "input$longitude_deg_east[active_rows]" not in kernel
+    assert recipe["performance_interface"]["symbols"] == [
+        "dewp2hurs",
+        "calZenith",
+        "fTg",
+        "fTnwb",
+    ]
+    assert "Rscript --vanilla /opt/check-performance-kernel.R" in dockerfile
+
+
+def test_heatstress_component_adapter_retains_bounded_public_call_fallback() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
     decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
     heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
         '} else if (target == "heatstress-r") {', 1
     )[0]
 
-    for source in (*sources, heatstress_decomposition):
-        assert "MAX_CELL_BATCH_ROWS <- 24L" in source
-        assert 'sprintf("%a", input$longitude_deg_east)' in source
-        assert 'sprintf("%a", input$latitude_deg_north)' in source
-        assert "for (rows in cell_batches)" in source
-        assert "calculate_batch(rows)" in source
-        assert "calculate_batch(ordinal)" in source
-        assert "rows[[1L]]" in source
-    for source in sources:
-        assert 'statuses <- rep("target-error", nrow(input))' in source
+    assert "MAX_CELL_BATCH_ROWS <- 24L" in heatstress_decomposition
+    assert 'sprintf("%a", input$longitude_deg_east)' in heatstress_decomposition
+    assert 'sprintf("%a", input$latitude_deg_north)' in heatstress_decomposition
+    assert "for (rows in cell_batches)" in heatstress_decomposition
+    assert "calculate_batch(rows)" in heatstress_decomposition
+    assert "calculate_batch(ordinal)" in heatstress_decomposition
+    assert "rows[[1L]]" in heatstress_decomposition
 
 
 def test_target_images_enforce_component_composition_equivalence() -> None:
