@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "Reproducible comparison of outdoor wet-bulb globe temperature implementations"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
-license = "Apache-2.0 AND GPL-3.0-only"
-license-files = ["LICENSES/*"]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "HeatStressBench contributors" }]
 maintainers = [{ name = "Yifei Zheng" }]
 keywords = ["heat stress", "WBGT", "benchmark", "reproducibility"]
@@ -65,9 +65,10 @@ dev = [
 [tool.hatch.build.targets.sdist]
 include = [
   "src/heatstressbench",
-  "LICENSES",
+  "LICENSE",
   "CITATION.cff",
   "CONTRIBUTING.md",
+  "RELICENSING.md",
   "README.md",
   "RELEASING.md",
   "SECURITY.md",

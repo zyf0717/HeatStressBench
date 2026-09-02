@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 
 suppressPackageStartupMessages(library(HeatStress))
 source("/opt/component-kernel.R", local = TRUE)
