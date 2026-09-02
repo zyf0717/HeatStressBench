@@ -263,10 +263,10 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     assert target.loc[("kwodzicki-pywbgt", "wbgt"), "non_ok_rows"] == 1
     assert target.loc[("heatstress", "wbgt"), "operational_execution_seconds"] == 3.0
 
-    comparison = _pair(analysis, "heatstress", "argonne-liljegren-c")
+    comparison = _pair(analysis, "argonne-liljegren-c", "heatstress")
     assert comparison["total_rows"] == 12
     assert comparison["mutually_ok_rows"] == 11
-    assert comparison["mean_delta_a_minus_b_c"] == pytest.approx(-1.0)
+    assert comparison["mean_delta_a_minus_b_c"] == pytest.approx(1.0)
     assert comparison["mean_absolute_delta_c"] == pytest.approx(1.0)
     assert comparison["rmse_c"] == pytest.approx(1.0)
     assert comparison["within_1_0_c_count"] == 11
@@ -283,8 +283,8 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
 
     outliers = analysis.frames["pairwise_outliers"]
     outliers = outliers[
-        (outliers.target_a == "heatstress")
-        & (outliers.target_b == "argonne-liljegren-c")
+        (outliers.target_a == "argonne-liljegren-c")
+        & (outliers.target_b == "heatstress")
         & (outliers.component == "wbgt")
     ]
     assert outliers["rank"].tolist() == list(range(1, 11))

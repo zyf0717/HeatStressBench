@@ -121,7 +121,11 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
 ) -> None:
     config = tmp_path / "performance.yaml"
     generated = template_yaml().replace("enabled: true", "enabled: false")
-    generated = generated.replace("enabled: false", "enabled: true", 1)
+    heatstress = generated.index("  - id: heatstress\n")
+    enabled = generated.index("    enabled: false", heatstress)
+    generated = generated[:enabled] + generated[enabled:].replace(
+        "    enabled: false", "    enabled: true", 1
+    )
     config.write_text(
         generated.replace("purpose: comparison", "purpose: performance")
         .replace("output_root: .hsb/runs", "output_root: performance-run")

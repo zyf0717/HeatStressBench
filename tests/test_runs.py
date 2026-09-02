@@ -1124,10 +1124,13 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
     config = tmp_path / "run.yaml"
     content = template_yaml().replace("enabled: true", "enabled: false")
-    content = (
-        content.replace("enabled: false", "enabled: true", 1)
-        .replace("  output_root: .hsb/runs", "  output_root: resumable")
-        .replace("  pairwise: true", "  pairwise: false")
+    heatstress = content.index("  - id: heatstress\n")
+    enabled = content.index("    enabled: false", heatstress)
+    content = content[:enabled] + content[enabled:].replace(
+        "    enabled: false", "    enabled: true", 1
+    )
+    content = content.replace("  output_root: .hsb/runs", "  output_root: resumable").replace(
+        "  pairwise: true", "  pairwise: false"
     )
     config.write_text(content, encoding="utf-8")
     failures = {"heatstress"}
@@ -1224,13 +1227,14 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
     monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
     output = tmp_path / "run"
     images = _images()
+    selected_targets = ("heatstress", "heatstress-r")
     runs.start(
         prepare_dataset(dataset),
         output,
-        {target: images[target] for target in TARGETS[:2]},
+        {target: images[target] for target in selected_targets},
         cycles=1,
         timeout=5,
-        target_order=TARGETS[:2],
+        target_order=selected_targets,
         purpose="decomposition",
     )
     run_lifecycle.finalize(output, pairwise=False)
@@ -1449,7 +1453,8 @@ def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
 
     monkeypatch.setattr(run_recovery, "inspect_image", inspect)
     runs.resume(output)
-    assert inspected == ["sha256:" + f"{3:064x}"]
+    heatstress_jl_image = TARGETS.index("heatstress-jl") + 1
+    assert inspected == ["sha256:" + f"{heatstress_jl_image:064x}"]
 
 
 def test_canonical_projection_is_deterministic_and_normalizes_fixed_controls(
