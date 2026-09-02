@@ -8,9 +8,7 @@ authors:
 repository-code: "https://github.com/zyf0717/HeatStressBench"
 url: "https://github.com/zyf0717/HeatStressBench"
 version: 1.0.0.dev0
-license:
-  - Apache-2.0
-  - GPL-3.0-only
+license: Apache-2.0
 keywords:
   - wet-bulb globe temperature
   - heat stress

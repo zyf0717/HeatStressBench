@@ -1,8 +1,9 @@
 # Third-party material
 
-The Python framework and application are Apache-2.0. Target-specific
-HeatStress and HeatStressR R adapters are GPL-3.0-only and remain separately
-executed assets. Applicable license texts are under `LICENSES/`.
+HeatStressBench-authored source code, including target adapters, is licensed
+under Apache-2.0. Evaluated target implementations retain their respective
+upstream licenses and are acquired and executed separately. HeatStressBench
+does not redistribute target source code, binaries, or container images.
 
 The packaged catalog contains acquisition metadata, independently authored
 adapters, informational runtime records, Docker recipes, and notices for
