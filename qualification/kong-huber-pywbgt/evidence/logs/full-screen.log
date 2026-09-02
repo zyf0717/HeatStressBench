@@ -1,2 +1,0 @@
-/opt/qualification/adapter.py:88: DeprecationWarning: parsing timezone aware datetimes is deprecated; this will raise an error in the future
-  dates = np.asarray([record["timestamp_utc"] for record in records], dtype="datetime64[s]")

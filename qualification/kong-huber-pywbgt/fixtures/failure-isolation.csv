@@ -1,8 +1,0 @@
-row_id,air_temperature_c,dew_point_c,wind_speed_m_s,solar_radiation_w_m2,timestamp_utc,longitude_deg_east,latitude_deg_north,pressure_hpa,direct_fraction
-failure-001,30,20,2,500,2025-03-20T12:30:00Z,0,0,1010,0.5
-failure-002,nan,20,2,500,2025-03-20T12:30:00Z,0,0,1010,0.5
-failure-003,30,31,2,500,2025-03-20T12:30:00Z,0,0,1010,0.5
-failure-004,30,-80,0,0,2025-03-20T00:30:00Z,0,0,700,0
-failure-005,45,44.999,0.000001,1200,2025-03-20T12:30:00Z,0,0,1050,0.9
-failure-006,5,-20,20,1,2025-03-20T06:30:00Z,0,70,850,0
-failure-007,35,20,3,0,2025-03-20T23:30:00Z,0,40,1010,0

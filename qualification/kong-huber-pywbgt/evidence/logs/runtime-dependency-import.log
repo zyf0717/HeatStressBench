@@ -1,6 +1,0 @@
-WBGT import ok
-Traceback (most recent call last):
-  File "<string>", line 1, in <module>
-  File "coszenith.pyx", line 16, in init coszenith
-    import xarray as xr
-ModuleNotFoundError: No module named 'xarray'
