@@ -24,8 +24,9 @@ def worker(indices: list[int], destination: Path) -> None:
     import WBGT
 
     columns = tuple(
-        np.ascontiguousarray([CASES[index][column] for index in indices], dtype=np.float64)
-        .reshape((-1, 1, 1))
+        np.ascontiguousarray([CASES[index][column] for index in indices], dtype=np.float64).reshape(
+            (-1, 1, 1)
+        )
         for column in range(7)
     )
     values = np.asarray(WBGT.WBGT_Liljegren(*columns, False)).reshape(-1)

@@ -101,16 +101,12 @@ def wind_probe() -> dict[str, object]:
     cosine = np.full(shape, 0.8)
     supplied_2m = float(
         np.asarray(
-            WBGT.WBGT_Liljegren(
-                tas, humidity, pressure, wind, solar, direct, cosine, True
-            )
+            WBGT.WBGT_Liljegren(tas, humidity, pressure, wind, solar, direct, cosine, True)
         ).reshape(-1)[0]
     )
     converted_10m = float(
         np.asarray(
-            WBGT.WBGT_Liljegren(
-                tas, humidity, pressure, wind, solar, direct, cosine, False
-            )
+            WBGT.WBGT_Liljegren(tas, humidity, pressure, wind, solar, direct, cosine, False)
         ).reshape(-1)[0]
     )
     return {

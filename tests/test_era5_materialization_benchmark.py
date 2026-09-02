@@ -56,7 +56,10 @@ class FakeAdapter:
     ) -> MaterializedShard:
         del dataset, shard, targets, wind_heights
         output.mkdir(parents=True)
-        paths = {name: output / f"{name}.csv" for name in ("heatstress", "base", "julia", "kwodzicki-pywbgt")}
+        paths = {
+            name: output / f"{name}.csv"
+            for name in ("heatstress", "base", "julia", "kwodzicki-pywbgt")
+        }
         targets = {
             "heatstress": "heatstress",
             "heatstress-r": "base",

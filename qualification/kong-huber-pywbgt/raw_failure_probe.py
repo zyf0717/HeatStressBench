@@ -21,9 +21,7 @@ def main() -> None:
     record: dict[str, object]
     try:
         result = np.asarray(
-            WBGT.WBGT_Liljegren(
-                tas, humidity, pressure, wind, solar, direct, cosine, False
-            )
+            WBGT.WBGT_Liljegren(tas, humidity, pressure, wind, solar, direct, cosine, False)
         )
         record = {
             "exception": None,

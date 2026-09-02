@@ -61,7 +61,10 @@ def materialize(dataset: Path, output: Path, retained: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="ascii"))
     workload_record = manifest["artifacts"]["workload"]
     workload = dataset / workload_record["path"]
-    if workload.stat().st_size != workload_record["bytes"] or digest(workload) != workload_record["sha256"]:
+    if (
+        workload.stat().st_size != workload_record["bytes"]
+        or digest(workload) != workload_record["sha256"]
+    ):
         raise SystemExit("NASA POWER normalized workload digest differs")
     partitions = [item for item in manifest["partitions"] if item["id"] == "2025"]
     if len(partitions) != 1:
@@ -91,7 +94,10 @@ def materialize(dataset: Path, output: Path, retained: Path) -> None:
     retained_manifest = json.loads(
         (retained / "liljegren-c" / "result-manifest.json").read_text(encoding="ascii")
     )
-    if projected.row_count != 102723 or projected.input_sha256 != retained_manifest["workload_sha256"]:
+    if (
+        projected.row_count != 102723
+        or projected.input_sha256 != retained_manifest["workload_sha256"]
+    ):
         raise SystemExit("materialized forcing does not match retained comparator forcing")
     evidence = {
         "candidate_rows": partition["candidate_rows"],
@@ -112,9 +118,7 @@ def _rh(frame: pd.DataFrame) -> pd.Series:
     dew = frame.dew_point_c.to_numpy(dtype=np.float64)
     return pd.Series(
         np.clip(
-            100.0
-            * np.exp(17.67 * dew / (dew + 243.5))
-            / np.exp(17.67 * air / (air + 243.5)),
+            100.0 * np.exp(17.67 * dew / (dew + 243.5)) / np.exp(17.67 * air / (air + 243.5)),
             0.0,
             100.0,
         ),
@@ -125,7 +129,11 @@ def _rh(frame: pd.DataFrame) -> pd.Series:
 def sample(workload: Path, row_map: Path, output: Path, metadata: Path) -> None:
     frame = pd.read_csv(workload)
     mapping = pd.read_csv(row_map)
-    if len(frame) != 102723 or len(mapping) != len(frame) or not frame.row_id.equals(mapping.projected_row_id):
+    if (
+        len(frame) != 102723
+        or len(mapping) != len(frame)
+        or not frame.row_id.equals(mapping.projected_row_id)
+    ):
         raise SystemExit("NASA POWER workload and row map differ")
     frame["location_id"] = mapping.location_id
     frame["relative_humidity_percent"] = _rh(frame)
@@ -138,16 +146,16 @@ def sample(workload: Path, row_map: Path, output: Path, metadata: Path) -> None:
             ("relative_humidity_percent", "humidity_bin"),
             ("wind_speed_m_s", "wind_bin"),
         ):
-            categorized[target] = pd.qcut(
-                categorized[source].rank(method="first"), 3, labels=False
-            )
+            categorized[target] = pd.qcut(categorized[source].rank(method="first"), 3, labels=False)
         solar = categorized.solar_radiation_w_m2
         categorized["solar_bin"] = np.select(
             [solar <= 0.0, solar <= 200.0, solar <= 600.0], [0, 1, 2], default=3
         )
-        representatives = categorized.sort_values("row_id").groupby(
-            ["temperature_bin", "humidity_bin", "wind_bin", "solar_bin"], sort=True
-        ).head(1)
+        representatives = (
+            categorized.sort_values("row_id")
+            .groupby(["temperature_bin", "humidity_bin", "wind_bin", "solar_bin"], sort=True)
+            .head(1)
+        )
         indices = set(int(index) for index in representatives.index)
         indices.add(int(group.pressure_hpa.idxmin()))
         indices.add(int(group.pressure_hpa.idxmax()))
@@ -221,7 +229,13 @@ def compare(kong_path: Path, retained: Path, output: Path) -> None:
     flat_rows = []
     for target_name in TARGETS:
         comparator = _verify_retained(retained / target_name)
-        merged = kong.merge(comparator, on="row_id", how="outer", validate="one_to_one", suffixes=("_kong", "_comparator"))
+        merged = kong.merge(
+            comparator,
+            on="row_id",
+            how="outer",
+            validate="one_to_one",
+            suffixes=("_kong", "_comparator"),
+        )
         if len(merged) != 102723:
             raise SystemExit(f"retained row identities differ: {target_name}")
         component_metrics = {}

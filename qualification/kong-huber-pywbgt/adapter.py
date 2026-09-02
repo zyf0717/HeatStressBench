@@ -148,7 +148,9 @@ def _calculate_chunk(
         tg_c = float(globe[ordinal] - 273.15)
         tnwb_c = float(wet[ordinal] - 273.15)
         wbgt_c = float(direct[ordinal] - 273.15)
-        composed_c = float(0.7 * wet[ordinal] + 0.2 * globe[ordinal] + 0.1 * tas[ordinal, 0, 0] - 273.15)
+        composed_c = float(
+            0.7 * wet[ordinal] + 0.2 * globe[ordinal] + 0.1 * tas[ordinal, 0, 0] - 273.15
+        )
         finite = all(
             math.isfinite(value)
             for value in (
@@ -326,12 +328,8 @@ def main() -> None:
     parser.add_argument("--interval-hours", type=float, default=1.0)
     parser.add_argument("--wind-height-m", type=int, choices=(2, 10), default=10)
     parser.add_argument("--chunk-size", type=int, default=4096)
-    parser.add_argument(
-        "--cosine-policy", choices=("raw", "documented-sentinel"), default="raw"
-    )
-    parser.add_argument(
-        "--direct-fraction-policy", choices=("native", "input"), default="native"
-    )
+    parser.add_argument("--cosine-policy", choices=("raw", "documented-sentinel"), default="raw")
+    parser.add_argument("--direct-fraction-policy", choices=("native", "input"), default="native")
     arguments = parser.parse_args()
     if arguments.interval_hours <= 0 or arguments.chunk_size < 1:
         raise SystemExit("interval and chunk size must be positive")
