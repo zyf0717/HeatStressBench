@@ -97,7 +97,7 @@ to obtain all three retained values:
 | mdljts/wbgt 1.2 | Public `wbgt::wbgt` result | One vector call per cycle | Direct result |
 | thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per cycle | Direct result |
-| Kong-Huber PyWBGT v1.0.0 | Public `WBGT_Liljegren`, `Tg_Liljegren`, and `Tnwb_Liljegren` functions | One isolated call set per exact-location chunk; retry/split/singleton isolation after a process failure | Direct result, checked against target-defined composition |
+| Kong-Huber PyWBGT v1.0.0 | Public `Tg_Liljegren` and `Tnwb_Liljegren` functions | One Tg and one Tnwb call per bounded exact-location or exact-timestamp partition | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 
 Thermofeel's internal access is confined to the purpose adapter, bound to the

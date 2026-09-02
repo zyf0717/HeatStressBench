@@ -55,7 +55,8 @@
     "numeric_precision": "contiguous float64 arrays shaped (rows,1,1) for location partitions or (1,1,rows) for timestamp partitions",
     "polar_day_defect": "preserved upstream -Ofast behavior can defeat coszenith's NaN polar-day branch; HSB does not patch, reject, clip, or replace it",
     "timestamp_precision": "coszenith truncates sub-hour timestamps to integer hours",
-    "wbgt_composition": "WBGT_Liljegren and 0.7*Tnwb + 0.2*Tg + 0.1*Ta agree under the qualified interface"
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "wbgt_composition": "comparison and decomposition compose 0.7*Tnwb + 0.2*Tg + 0.1*Ta from one public component call each; performance uses WBGT_Liljegren"
   },
   "input": {
     "batching": "adaptive minimum-native-call exact-location or exact-timestamp groups, bounded native-array blocks, original order restored",
@@ -72,7 +73,7 @@
     ],
     "timestamp_precision": "UTC seconds; sub-hour precision is intentionally not compensated"
   },
-  "mapping_revision": "kong-huber-pywbgt-v1.0.0-native-v2",
+  "mapping_revision": "kong-huber-pywbgt-v1.0.0-native-v3",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "b40942b66184e20efbcdc267d672aed009390956",
   "target_id": "kong-huber-pywbgt"

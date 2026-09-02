@@ -5,6 +5,7 @@ import csv
 import importlib.util
 import json
 import subprocess
+import sys
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -513,7 +514,7 @@ def test_target_images_enforce_component_composition_equivalence() -> None:
 
 def test_component_composition_provenance_is_explicit() -> None:
     root = Path(targets.__file__).parents[1] / "resources/targets"
-    for target in ("meteor", "thermofeel"):
+    for target in ("kong-huber-pywbgt", "meteor", "thermofeel"):
         checked = targets.check(target)
         comparison = checked["recipe"]["comparison_interface"]
         capability = json.loads((root / target / "capabilities.json").read_bytes())
@@ -647,6 +648,65 @@ def test_kong_huber_adapter_selects_minimum_native_call_partition() -> None:
     assert partition == "location"
     assert sorted(ordered.tolist()) == list(range(size))
     assert boundaries.tolist() == [0, size]
+
+
+def test_kong_huber_component_path_avoids_redundant_direct_solve(monkeypatch) -> None:
+    path = (
+        Path(targets.__file__).parents[1]
+        / "resources/targets/kong-huber-pywbgt/adapters/adapter.py"
+    )
+    spec = importlib.util.spec_from_file_location("kong_huber_component_adapter", path)
+    assert spec is not None and spec.loader is not None
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+
+    calls = {"direct": 0, "globe": 0, "wet": 0}
+
+    def direct(*arguments):
+        calls["direct"] += 1
+        return np.full_like(arguments[0], 302.315)
+
+    def globe(*arguments):
+        calls["globe"] += 1
+        return np.full_like(arguments[0], 310.0)
+
+    def wet(*arguments):
+        calls["wet"] += 1
+        return np.full_like(arguments[0], 300.0)
+
+    target = SimpleNamespace(
+        WBGT_Liljegren=direct,
+        Tg_Liljegren=globe,
+        Tnwb_Liljegren=wet,
+        fdir=lambda cosza, cosine, solar, dates: np.full_like(solar, 0.5),
+    )
+    geometry = SimpleNamespace(
+        cosza=lambda dates, latitude, longitude, interval: np.ones((1, 1, 2)),
+        coszda=lambda dates, latitude, longitude, interval: np.ones((1, 1, 2)),
+    )
+    monkeypatch.setitem(sys.modules, "WBGT", target)
+    monkeypatch.setitem(sys.modules, "coszenith", geometry)
+
+    arrays = {
+        "air_temperature_c": np.full(2, 30.0),
+        "dew_point_c": np.full(2, 20.0),
+        "wind_speed_m_s": np.full(2, 2.0),
+        "solar_radiation_w_m2": np.full(2, 500.0),
+        "longitude_deg_east": np.asarray([0.0, 1.0]),
+        "latitude_deg_north": np.asarray([0.0, 1.0]),
+        "pressure_hpa": np.full(2, 1010.0),
+        "direct_fraction": np.full(2, 0.5),
+    }
+    timestamps = np.full(2, np.datetime64("2025-03-20T12:30:00", "s"))
+    indices = np.arange(2)
+
+    components = adapter._calculate_block(arrays, timestamps, indices, "timestamp", True)
+    assert calls == {"direct": 0, "globe": 1, "wet": 1}
+    assert np.allclose(components[0], 29.165)
+
+    direct_only = adapter._calculate_block(arrays, timestamps, indices, "timestamp", False)
+    assert calls == {"direct": 1, "globe": 1, "wet": 1}
+    assert np.allclose(direct_only[0], 29.165)
 
 
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:

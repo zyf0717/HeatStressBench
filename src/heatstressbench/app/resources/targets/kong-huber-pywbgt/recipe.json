@@ -15,6 +15,14 @@
       "url": "https://github.com/QINQINKONG/PyWBGT/tree/v1.0.0"
     }
   ],
+  "comparison_interface": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "expression": "0.7 * Tnwb + 0.2 * Tg + 0.1 * air_temperature_c",
+    "module": "WBGT",
+    "stability": "public",
+    "symbols": ["Tg_Liljegren", "Tnwb_Liljegren"],
+    "version": "1.0.0"
+  },
   "display_name": "Kong-Huber PyWBGT v1.0.0",
   "format_version": 1,
   "id": "kong-huber-pywbgt",

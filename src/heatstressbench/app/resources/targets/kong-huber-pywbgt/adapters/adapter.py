@@ -212,14 +212,12 @@ def _calculate_block(
         solver_cosine,
         False,
     )
-    direct_k = np.asarray(WBGT.WBGT_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     if not include_components:
+        direct_k = np.asarray(WBGT.WBGT_Liljegren(*arguments), dtype=np.float64).reshape(-1)
         return (direct_k - 273.15,)
     globe_k = np.asarray(WBGT.Tg_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     wet_k = np.asarray(WBGT.Tnwb_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     composed_k = 0.7 * wet_k + 0.2 * globe_k + 0.1 * air_k.reshape(-1)
-    if not np.allclose(direct_k, composed_k, rtol=1e-12, atol=1e-10, equal_nan=True):
-        raise RuntimeError("target direct and component WBGT differ")
 
     humidity_1d = humidity.reshape(-1)
     pressure_pa_1d = pressure_pa.reshape(-1)
@@ -228,7 +226,7 @@ def _calculate_block(
     )
     effective_wind = _effective_wind(wind, solver_cosine.reshape(-1), solar_1d)
     return (
-        direct_k - 273.15,
+        composed_k - 273.15,
         globe_k - 273.15,
         wet_k - 273.15,
         humidity_1d,
@@ -313,9 +311,9 @@ def _calculate_outputs(arrays, timestamps, include_components: bool):
 def calculate_components(arrays, timestamps, workspace: Path | None = None):
     del workspace
     outputs, stats = _calculate_outputs(arrays, timestamps, True)
-    direct, globe, wet = outputs[:3]
+    wbgt, globe, wet = outputs[:3]
     evidence = tuple(outputs[3:])
-    return globe, wet, direct, evidence, stats
+    return globe, wet, wbgt, evidence, stats
 
 
 def calculate(arrays, timestamps, workspace: Path | None = None):
@@ -327,10 +325,10 @@ def calculate(arrays, timestamps, workspace: Path | None = None):
 def _adapter_revision() -> str:
     profile = os.environ.get("HSB_WORKLOAD_PROFILE", "")
     if profile.startswith("nasa-power-"):
-        return "kong-huber-pywbgt-nasa-power-native-v2"
+        return "kong-huber-pywbgt-nasa-power-native-v3"
     if profile.startswith("era5-"):
-        return "kong-huber-pywbgt-era5-global-native-v2"
-    return "kong-huber-pywbgt-v1.0.0-native-v2"
+        return "kong-huber-pywbgt-era5-global-native-v3"
+    return "kong-huber-pywbgt-v1.0.0-native-v3"
 
 
 def main(arguments: list[str]) -> None:

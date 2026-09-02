@@ -36,7 +36,7 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "kong-huber-pywbgt",
-    ): "ffe32ae90d23f7bb3a6e46afd79363b13cbab95e7c01843dc026de51da3236fa",
+    ): "113a2767d284688db5a1c989bb4f738f0d1cf8cfa5cdc177a965df084a33d152",
     (
         "nasa-power",
         "kwodzicki-pywbgt",
@@ -53,7 +53,7 @@ _REALISTIC_GOLDENS = {
     (
         "era5",
         "kong-huber-pywbgt",
-    ): "0464b6c69275a8e414bb912c9e9ddc07901c164f2d02d4d12a90eb04bb03d01b",
+    ): "f4bfef80cfff625d52da3afca2ef1b7a90aec10ba3f6576af75979c0fc00d96a",
     (
         "era5",
         "kwodzicki-pywbgt",

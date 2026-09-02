@@ -337,7 +337,9 @@ declares native-base temperature/dew point/wind/solar/pressure/timestamp/locatio
 geometry, one-hour timestamp truncation, float64 output, components, and CC BY-NC-SA 4.0 notice.
 
 Post-qualification adapter-v2 verification retained byte-identical 24-row fixture results across the old subprocess and
-new in-process paths. A 1,000,000-row NASA-shaped benchmark completed five measured rounds with all rows `ok`: mean
+new in-process paths. Adapter v3 additionally removes the redundant direct-WBGT call from comparison and decomposition:
+those purposes call Tg and Tnwb once and use the exact target-defined composition, while performance retains the public
+`WBGT_Liljegren` path. A 1,000,000-row NASA-shaped benchmark completed five measured rounds with all rows `ok`: mean
 native compute fell from 39.822451196 s to 18.907839374 s (2.106x), and throughput rose from 25,111 to 52,888 rows/s.
 An ERA5-shaped synthetic shard of 43,981 cells by 24 timestamps completed as 24 timestamp-vector native calls in 1.566 s
 with all 1,055,544 rows finite. This synthetic scalability probe does not qualify ERA5 forcing; ERA5 remains explicitly
