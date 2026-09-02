@@ -1,4 +1,4 @@
-"""Run-purpose, invocation, and artifact contracts for run-contract 7.0."""
+"""Run-purpose, invocation, and artifact contracts for run-contract 8.0."""
 
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ DECOMPOSITION_EVIDENCE_HEADER = (
 )
 
 COMPARISON_RESULT_SCHEMA_ID = "hsb-wbgt-comparison-results-csv-v3"
+COMPARISON_PARQUET_FLOAT32_SCHEMA_ID = "hsb-wbgt-comparison-results-parquet-float32-v1"
+COMPARISON_PARQUET_FLOAT64_SCHEMA_ID = "hsb-wbgt-comparison-results-parquet-float64-v1"
 DECOMPOSITION_EVIDENCE_SCHEMA_ID = "hsb-wbgt-decomposition-evidence-csv-v3"
 PERFORMANCE_REPORT_SCHEMA_ID = "hsb-wbgt-performance-report-json-v1"
 PERFORMANCE_TRANSPORT_SCHEMA_ID = "hsb-wbgt-performance-transport-csv-v1"

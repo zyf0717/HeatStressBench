@@ -13,6 +13,7 @@ from heatstressbench.app.contracts import (
     purpose_contract,
 )
 from heatstressbench.app.data.sharded import PreparedDataset, effective_wind_heights
+from heatstressbench.app.parquet import result_schema_id as parquet_result_schema_id
 from heatstressbench.app.provenance import (
     capture_dirty_patch,
     capture_source_identity,
@@ -46,6 +47,7 @@ def prepare(
     maximum_workers: int,
     maximum_materializers: int,
     diagnostics: bool,
+    parquet: object | None,
     target_order: tuple[str, ...],
     wind_heights: dict[str, int] | None = None,
     input_bytes: bytes | None,
@@ -101,7 +103,7 @@ def prepare(
     try:
         shards = execution_shards(adapter, dataset, maximum_rows_per_shard)
         output_format = adapter.result_format
-        result_store(output_format, shard_count=len(shards))
+        store = result_store(output_format, shard_count=len(shards), parquet=parquet)
     except Exception as error:
         if isinstance(error, RunError):
             raise
@@ -187,7 +189,12 @@ def prepare(
                 "diagnostics": diagnostics,
                 "maximum_rows_per_shard": maximum_rows_per_shard,
                 "result_format": output_format,
-                "result_schema_id": contract.artifact_schema_id,
+                "result_schema_id": (
+                    parquet_result_schema_id(str(store.options["float_type"]))
+                    if store.id == "parquet" and store.options is not None
+                    else contract.artifact_schema_id
+                ),
+                "parquet": dict(store.options) if store.id == "parquet" else None,
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(target_order),
                 "wind_height_m": resolved_wind_heights,

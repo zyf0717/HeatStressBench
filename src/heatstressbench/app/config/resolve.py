@@ -12,6 +12,7 @@ from typing import Any
 from heatstressbench.app.catalog import ids, load
 from heatstressbench.app.config.model import (
     DatasetConfig,
+    ParquetConfig,
     PerformanceConfig,
     ResolvedConfig,
     SchedulerConfig,
@@ -46,7 +47,9 @@ _RUN_FIELDS = {
     "workers",
     "materializers",
     "timeout",
+    "parquet",
 }
+_PARQUET_FIELDS = {"float_type", "float_encoding"}
 _ANALYSIS_FIELDS = {"pairwise"}
 _PERFORMANCE_FIELDS = {"rounds", "warmup_cycles", "cycles", "cpu"}
 _PROVIDERS = set(provider_ids())
@@ -522,6 +525,8 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     workers = automatic_workers
     materializers = min(2, automatic_workers)
     run_cycles = 1
+    parquet_float_type = "float32"
+    parquet_float_encoding = "byte_stream_split"
     if run_raw is not None:
         purpose_value = _required(loaded, run_raw, "purpose", "run", diagnostics)
         if purpose_value not in {"comparison", "decomposition", "performance"}:
@@ -578,6 +583,39 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         field="run.cycles",
                     )
                 )
+        parquet_raw = _mapping(
+            loaded, run_raw.get("parquet", {}), "run.parquet", _PARQUET_FIELDS, diagnostics
+        )
+        if parquet_raw is not None:
+            float_type = parquet_raw.get("float_type", parquet_float_type)
+            if not isinstance(float_type, str) or float_type not in {"float32", "float64"}:
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_SCHEMA",
+                        f"Unsupported run.parquet.float_type: {float_type!r}",
+                        field="run.parquet.float_type",
+                        hint="Supported values: float32, float64.",
+                    )
+                )
+            else:
+                parquet_float_type = float_type
+            float_encoding = parquet_raw.get("float_encoding", parquet_float_encoding)
+            if not isinstance(float_encoding, str) or float_encoding not in {
+                "byte_stream_split",
+                "plain",
+            }:
+                diagnostics.append(
+                    _diagnostic(
+                        loaded,
+                        "CONFIG_SCHEMA",
+                        f"Unsupported run.parquet.float_encoding: {float_encoding!r}",
+                        field="run.parquet.float_encoding",
+                        hint="Supported values: byte_stream_split, plain.",
+                    )
+                )
+            else:
+                parquet_float_encoding = float_encoding
 
     analysis_raw = _mapping(
         loaded, root.get("analysis", {}), "analysis", _ANALYSIS_FIELDS, diagnostics
@@ -715,6 +753,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
         run_cycles if performance is None else performance.cycles,
         timeout,
         SchedulerConfig(workers, materializers),
+        ParquetConfig(parquet_float_type, parquet_float_encoding),
         pairwise,
         performance,
         tuple(item for item in diagnostics if item.severity == "warning"),
@@ -754,6 +793,9 @@ def template_yaml() -> str:
             "  cycles: 1",
             "  workers: auto",
             "  materializers: auto",
+            "  parquet:",
+            "    float_type: float32",
+            "    float_encoding: byte_stream_split",
             "",
             "analysis:",
             "  pairwise: true",

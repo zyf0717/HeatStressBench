@@ -85,7 +85,7 @@ outputs retain their producer-assigned permissions; recorded hashes, not read-on
 mode bits, provide tamper evidence. The exact input YAML bytes are retained as
 `input.yaml`.
 
-The stable v1 public surface is the documented `hsb` CLI, schema-7.0 YAML, and
+The stable v1 public surface is the documented `hsb` CLI, schema-8.0 YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
 `heatstressbench.framework` are internal and may change without compatibility
 guarantees.
@@ -100,13 +100,14 @@ write-once execution manifest.
 
 ## Configuration
 
-The generated schema `7.0` file selects:
+The generated schema `8.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
 - one explicit run purpose: `comparison`, `decomposition`, or `performance`;
 - resolved resource limits and optional timeout;
+- Parquet result precision and floating-point encoding;
 - optional pairwise analysis for comparison and decomposition purposes.
 
 Every HeatStressBench run is a benchmark. The purpose names the evidence being
@@ -127,7 +128,7 @@ component surface available; both preserve the target's expression and operation
 order. Target recipes and capability records identify which strategy applies.
 
 Input YAML, resolved run manifests, and unit records require contract version
-`7.0` exactly. Other versions are rejected without migration or read-only
+`8.0` exactly. Other versions are rejected without migration or read-only
 fallback and require the HeatStressBench revision that created them. Mutable
 runtime state likewise requires `state.sqlite` format 4 exactly.
 
@@ -200,6 +201,18 @@ NASA POWER comparison runs require `uv sync --extra parquet` and write one
 Parquet result per target per year below
 `results/YYYY/0001/TARGET/results.parquet`. Performance purpose retains one
 combined CSV workload per target.
+
+Retained comparison Parquet defaults to `float32` for `wbgt_c`, `tg_c`, and
+`tnwb_c`, with ByteStreamSplit encoding and Zstd level 3 compression. Adapters
+continue computing and emitting CSV at native precision; optional diagnostic
+Parquet remains float64. Override retained result storage independently:
+
+```yaml
+run:
+  parquet:
+    float_type: float64
+    float_encoding: plain
+```
 
 Canonical generated, CSV, decomposition, and ERA5 wind is 10 m. HeatStress,
 HeatStressR, and meteor default to `wind_height_m: 2`; their host-side projection

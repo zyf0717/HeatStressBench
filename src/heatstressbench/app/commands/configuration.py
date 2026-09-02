@@ -91,6 +91,10 @@ def validate(args: argparse.Namespace) -> int:
             "timeout": resolved.timeout,
             "workers": resolved.scheduler.workers,
             "materializers": resolved.scheduler.materializers,
+            "parquet": {
+                "float_type": resolved.parquet.float_type,
+                "float_encoding": resolved.parquet.float_encoding,
+            },
         },
         "analysis": {"pairwise": resolved.pairwise},
         "performance": resolved.performance,

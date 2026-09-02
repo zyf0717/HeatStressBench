@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
-from heatstressbench.app.analysis.results import COMPARISON_RESULT_SCHEMA_ID
 from heatstressbench.app.parquet import (
     CONVERTER_ID,
     IMAGE_ID,
@@ -18,6 +17,8 @@ from heatstressbench.app.parquet import (
     _schema,
     _validate_identities,
     _validate_result_batch,
+    result_schema,
+    result_schema_id,
 )
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
@@ -26,11 +27,13 @@ from heatstressbench.framework.records import canonical_json, read_object, sha25
 def _verify_parquet_rows(
     path: Path,
     *,
+    float_type: str,
+    float_encoding: str,
     workload: Path | None = None,
     cycles: int | None = None,
 ) -> tuple[int, dict[str, dict[str, int]]]:
     pa, pq, pc, pacsv = _arrow_csv()
-    expected_schema = _schema(pa)
+    expected_schema = _schema(pa, float_type)
     try:
         parquet = pq.ParquetFile(path)  # type: ignore[attr-defined]
     except Exception as error:
@@ -52,6 +55,15 @@ def _verify_parquet_rows(
         for column in (3, 5, 7)
     ):
         raise RunError("run Parquet status encoding differs")
+    expected_float_encoding = (
+        "BYTE_STREAM_SPLIT" if float_encoding == "byte_stream_split" else "PLAIN"
+    )
+    if any(
+        expected_float_encoding not in set(group.column(column).encodings)
+        for group in row_groups
+        for column in (4, 6, 8)
+    ):
+        raise RunError("run Parquet float encoding differs")
     if any(
         group.column(column).compression != "ZSTD"
         for group in row_groups
@@ -92,7 +104,12 @@ def _verify_parquet_rows(
 
 
 def verify_parquet_result(
-    root: Path, *, workload: Path | None = None, cycles: int | None = None
+    root: Path,
+    *,
+    workload: Path | None = None,
+    cycles: int | None = None,
+    float_type: str | None = None,
+    float_encoding: str | None = None,
 ) -> dict[str, object]:
     """Verify one authoritative Parquet result bundle offline."""
 
@@ -109,6 +126,27 @@ def verify_parquet_result(
         root / "results.parquet",
     }
     diagnostics = manifest.get("diagnostics")
+    parquet_settings = manifest.get("parquet")
+    if (
+        not isinstance(parquet_settings, dict)
+        or set(parquet_settings) != {"float_encoding", "float_type"}
+        or not isinstance(parquet_settings.get("float_type"), str)
+        or not isinstance(parquet_settings.get("float_encoding"), str)
+    ):
+        raise RunError("run Parquet settings differ")
+    retained_float_type = str(parquet_settings["float_type"])
+    retained_float_encoding = str(parquet_settings["float_encoding"])
+    try:
+        retained_schema_id = result_schema_id(retained_float_type)
+        retained_schema = result_schema(retained_float_type)
+    except RunError:
+        raise RunError("run Parquet settings differ") from None
+    if retained_float_encoding not in {"byte_stream_split", "plain"}:
+        raise RunError("run Parquet settings differ")
+    if (float_type is not None and float_type != retained_float_type) or (
+        float_encoding is not None and float_encoding != retained_float_encoding
+    ):
+        raise RunError("run Parquet settings differ")
     if diagnostics is not None:
         expected_files.add(root / "diagnostics.parquet")
     actual_entries = set(root.iterdir())
@@ -125,6 +163,7 @@ def verify_parquet_result(
             "format_version",
             "image_id",
             "parquet_sha256",
+            "parquet",
             "pyarrow_version",
             "result_rows",
             "results_schema_id",
@@ -145,18 +184,26 @@ def verify_parquet_result(
         or IMAGE_ID.fullmatch(str(manifest.get("image_id"))) is None
         or not isinstance(manifest.get("target_id"), str)
         or not manifest.get("target_id")
-        or manifest.get("format_version") != 4
-        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
+        or manifest.get("format_version") != 5
+        or manifest.get("results_schema_id") != retained_schema_id
         or manifest.get("converter_id") != CONVERTER_ID
         or not isinstance(manifest.get("pyarrow_version"), str)
         or not isinstance(manifest.get("row_group_size"), int)
-        or not isinstance(manifest.get("compression"), dict)
-        or not isinstance(manifest.get("schema"), list)
+        or manifest.get("compression") != {"codec": "zstd", "level": 3}
+        or manifest.get("schema")
+        != [
+            {"name": name, "nullable": nullable, "type": kind}
+            for name, kind, nullable in retained_schema
+        ]
         or manifest.get("parquet_sha256") != sha256_file(root / "results.parquet")
     ):
         raise RunError("run Parquet result identity differs")
     rows, statuses = _verify_parquet_rows(
-        root / "results.parquet", workload=workload, cycles=cycles
+        root / "results.parquet",
+        float_type=retained_float_type,
+        float_encoding=retained_float_encoding,
+        workload=workload,
+        cycles=cycles,
     )
     if manifest.get("result_rows") != rows or manifest.get("statuses") != statuses:
         raise RunError("run Parquet result coverage differs")
@@ -187,6 +234,11 @@ def verify_parquet_result(
             or not 1 <= diagnostic_groups[-1].num_rows <= ROW_GROUP_SIZE
             or any(
                 group.column(column).compression != "ZSTD"
+                for group in diagnostic_groups
+                for column in range(group.num_columns)
+            )
+            or any(
+                "BYTE_STREAM_SPLIT" in set(group.column(column).encodings)
                 for group in diagnostic_groups
                 for column in range(group.num_columns)
             )

@@ -13,6 +13,10 @@ import pytest
 from heatstressbench.app import parquet as parquet_module
 from heatstressbench.app import provenance
 from heatstressbench.app.analysis.results import COMPARISON_RESULT_SCHEMA_ID, RESULT_HEADER
+from heatstressbench.app.contracts import (
+    COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
+    COMPARISON_PARQUET_FLOAT64_SCHEMA_ID,
+)
 from heatstressbench.app.data.era5.sharded import (
     SCHEMA_ID,
     execution_shards,
@@ -303,6 +307,11 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
     verified = verify_parquet_result(parquet_path)
     assert verified["result_rows"] == 48
     assert verified["pyarrow_version"] == PYARROW_VERSION
+    assert result["execution"]["parquet"] == {
+        "float_encoding": "byte_stream_split",
+        "float_type": "float32",
+    }
+    assert result["execution"]["result_schema_id"] == COMPARISON_PARQUET_FLOAT32_SCHEMA_ID
     schema = pq.ParquetFile(parquet_path / "results.parquet").schema_arrow
     assert schema == pa.schema(
         [
@@ -310,11 +319,11 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
             pa.field("row_id", pa.string(), nullable=False),
             pa.field("row_ordinal", pa.uint32(), nullable=False),
             pa.field("wbgt_status", pa.string(), nullable=False),
-            pa.field("wbgt_c", pa.float64(), nullable=True),
+            pa.field("wbgt_c", pa.float32(), nullable=True),
             pa.field("tg_status", pa.string(), nullable=False),
-            pa.field("tg_c", pa.float64(), nullable=True),
+            pa.field("tg_c", pa.float32(), nullable=True),
             pa.field("tnwb_status", pa.string(), nullable=False),
-            pa.field("tnwb_c", pa.float64(), nullable=True),
+            pa.field("tnwb_c", pa.float32(), nullable=True),
         ]
     )
     assert not (output / "workloads").exists()
@@ -381,6 +390,35 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
             timeout=5,
             maximum_materializers=0,
         )
+
+
+def test_sharded_run_records_and_applies_parquet_overrides(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    output = tmp_path / "run"
+
+    result = runs.start(
+        prepare_dataset(_dataset(tmp_path / "dataset")),
+        output,
+        {TARGETS[0]: _images()[TARGETS[0]]},
+        cycles=1,
+        timeout=5,
+        maximum_rows_per_shard=48,
+        target_order=(TARGETS[0],),
+        parquet={"float_encoding": "plain", "float_type": "float64"},
+    )
+
+    assert result["execution"]["parquet"] == {
+        "float_encoding": "plain",
+        "float_type": "float64",
+    }
+    assert result["execution"]["result_schema_id"] == COMPARISON_PARQUET_FLOAT64_SCHEMA_ID
+    target = output / "results" / "2025-01-01" / "0001" / TARGETS[0]
+    parquet = pq.ParquetFile(target / "results.parquet")
+    assert parquet.schema_arrow.field("wbgt_c").type == pa.float64()
+    assert "BYTE_STREAM_SPLIT" not in parquet.metadata.row_group(0).column(4).encodings
+    assert verify_parquet_result(target, float_type="float64", float_encoding="plain")[
+        "parquet"
+    ] == {"float_encoding": "plain", "float_type": "float64"}
 
 
 def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
@@ -721,8 +759,22 @@ def test_parquet_conversion_is_deterministic_and_rejects_bad_values(tmp_path: Pa
         )
 
 
+@pytest.mark.parametrize(
+    ("float_type", "float_encoding", "arrow_type", "physical_encoding"),
+    (
+        ("float32", "byte_stream_split", pa.float32(), "BYTE_STREAM_SPLIT"),
+        ("float32", "plain", pa.float32(), "PLAIN"),
+        ("float64", "byte_stream_split", pa.float64(), "BYTE_STREAM_SPLIT"),
+        ("float64", "plain", pa.float64(), "PLAIN"),
+    ),
+)
 def test_vectorized_parquet_conversion_spans_batches_cycles_and_row_groups(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
+    float_type: str,
+    float_encoding: str,
+    arrow_type: object,
+    physical_encoding: str,
 ) -> None:
     monkeypatch.setattr(parquet_module, "CSV_BLOCK_SIZE", 96)
     monkeypatch.setattr(parquet_module, "ROW_GROUP_SIZE", 2)
@@ -766,12 +818,30 @@ def test_vectorized_parquet_conversion_spans_batches_cycles_and_row_groups(
         configuration_sha256="b" * 64,
         image_id="sha256:" + "a" * 64,
         workload_sha256=sha256_file(workload),
+        float_type=float_type,
+        float_encoding=float_encoding,
     )
 
-    assert converted["converter_id"] == "hsb-result-csv-to-parquet-v3"
+    assert converted["converter_id"] == "hsb-result-csv-to-parquet-v4"
     parquet = pq.ParquetFile(destination / "results.parquet")
     assert [parquet.metadata.row_group(index).num_rows for index in range(3)] == [2, 2, 2]
-    assert verify_parquet_result(destination, workload=workload, cycles=2)["statuses"] == {
+    assert parquet.schema_arrow.field("wbgt_c").type == arrow_type
+    for group_index in range(parquet.metadata.num_row_groups):
+        group = parquet.metadata.row_group(group_index)
+        for column_index in (4, 6, 8):
+            assert physical_encoding in group.column(column_index).encodings
+    verified = verify_parquet_result(
+        destination,
+        workload=workload,
+        cycles=2,
+        float_type=float_type,
+        float_encoding=float_encoding,
+    )
+    assert verified["parquet"] == {
+        "float_encoding": float_encoding,
+        "float_type": float_type,
+    }
+    assert verified["statuses"] == {
         component: {"ok": 4, "target-error": 2} for component in ("wbgt", "tg", "tnwb")
     }
     manifest_path = destination / "result-manifest.json"

@@ -9,7 +9,7 @@ from typing import Any
 from heatstressbench.errors import RecordError
 from heatstressbench.framework.records import read_object, safe_relative, sha256_file
 
-RUN_CONTRACT_VERSION = "7.0"
+RUN_CONTRACT_VERSION = "8.0"
 
 
 def require_fields(

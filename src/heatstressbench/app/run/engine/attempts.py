@@ -72,12 +72,13 @@ def adopt_orphan(
     configuration_sha256: str,
     image_id: str,
     result_format: str,
+    parquet: object | None,
     components_required: bool,
 ) -> dict[str, object] | None:
     if not destination.exists() or state is None or state.get("status") != "running":
         return None
     try:
-        result = result_store(result_format).verify(
+        result = result_store(result_format, parquet=parquet).verify(
             destination,
             workload=projected.path,
             cycles=cycles,

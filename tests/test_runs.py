@@ -693,7 +693,7 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     bundle = read_object(root / "bundle-manifest.json")
     assert result["run"] == str(root)
     assert (root / "input.yaml").read_bytes() == original
-    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "7.0"
+    assert yaml.safe_load(original)["schema_version"] == manifest["manifest_version"] == "8.0"
     assert "status" not in manifest
     assert manifest["input"]["sha256"] == sha256_file(root / "input.yaml")
     assert manifest["execution"]["wind_height_m"] == {
@@ -1187,7 +1187,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         purpose="decomposition",
     )
 
-    assert result["manifest_version"] == "7.0"
+    assert result["manifest_version"] == "8.0"
     assert result["purpose"] == "decomposition"
     assert calls == list(TARGETS)
     assert result["execution"]["result_format"] == "csv"  # type: ignore[index]
