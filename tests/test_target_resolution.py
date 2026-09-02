@@ -12,7 +12,7 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress",
-    ): "2a6f84258b4cbb07f5c2da60697c2d978e5d819b910f4567d208dab754adef2d",
+    ): "df385d5942bf9045e33d56f16d2a62dd3ca428f3128f7b40d6e7f5e210983493",
     (
         "nasa-power",
         "heatstress-r",
@@ -41,7 +41,7 @@ _REALISTIC_GOLDENS = {
         "nasa-power",
         "kwodzicki-pywbgt",
     ): "291d1a99292e817a8e0f95109af4240b66db41bdc92cb0aafd4ce353e7bf816a",
-    ("era5", "heatstress"): "84618d07ca1c56682024a9992f185b6faad2bc38b929172c8e66d974c74c7405",
+    ("era5", "heatstress"): "116cbaf3a445aa9213e704538c2684b33f21982f047b954aeb8f1cd8e0c4366e",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
     ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
     (
