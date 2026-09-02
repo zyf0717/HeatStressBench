@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 suppressPackageStartupMessages(library(HeatStress))
-source("/opt/performance-kernel.R", local = TRUE)
+source("/opt/component-kernel.R", local = TRUE)
 
 timestamps <- rep(
   as.POSIXct("2025-03-20T00:00:00Z", format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC") +
@@ -16,7 +16,7 @@ input <- data.frame(
   longitude_deg_east = rep(c(-120, 0, 120), each = 8L),
   latitude_deg_north = rep(rep(c(-20, 20), each = 4L), 3L)
 )
-expected <- vapply(seq_len(nrow(input)), function(row) {
+expected <- lapply(seq_len(nrow(input)), function(row) {
   HeatStress::wbgt.Liljegren(
     tas = input$air_temperature_c[[row]],
     dewp = input$dew_point_c[[row]],
@@ -29,8 +29,11 @@ expected <- vapply(seq_len(nrow(input)), function(row) {
     noNAs = TRUE,
     swap = FALSE,
     hour = TRUE
-  )$data[[1L]]
-}, numeric(1L))
+  )
+})
+expected_globe <- vapply(expected, function(result) result$Tg[[1L]], numeric(1L))
+expected_wet <- vapply(expected, function(result) result$Tnwb[[1L]], numeric(1L))
+expected_data <- vapply(expected, function(result) result$data[[1L]], numeric(1L))
 
 native_cal_zenith <- HeatStress::calZenith
 geometry_calls <- 0L
@@ -38,33 +41,41 @@ calZenith <- function(...) {
   geometry_calls <<- geometry_calls + 1L
   native_cal_zenith(...)
 }
-plan <- prepare_heatstress_performance(input, timestamps)
-actual <- calculate_heatstress_performance(input, timestamps, plan)
+plan <- prepare_heatstress_components(input, timestamps)
+actual <- calculate_heatstress_components(input, timestamps, plan)
 stopifnot(
-  identical(expected, actual$data),
+  identical(expected_globe, actual$globe),
+  identical(expected_wet, actual$wet),
+  identical(expected_data, actual$data),
   identical(actual$errors, rep(FALSE, nrow(input))),
   actual$geometry_evaluations == 8L,
   geometry_calls == 8L
 )
 
 chunked_data <- rep(NA_real_, nrow(input))
+chunked_globe <- rep(NA_real_, nrow(input))
+chunked_wet <- rep(NA_real_, nrow(input))
 chunked_errors <- rep(FALSE, nrow(input))
 chunked_geometry_evaluations <- 0L
 geometry_calls <- 0L
 for (start in seq.int(1L, nrow(input), by = 7L)) {
   rows <- seq.int(start, min(start + 6L, nrow(input)))
-  chunk <- calculate_heatstress_performance(
+  chunk <- calculate_heatstress_components(
     input,
     timestamps,
-    prepare_heatstress_performance(input, timestamps, rows)
+    prepare_heatstress_components(input, timestamps, rows)
   )
+  chunked_globe[rows] <- chunk$globe
+  chunked_wet[rows] <- chunk$wet
   chunked_data[rows] <- chunk$data
   chunked_errors[rows] <- chunk$errors
   chunked_geometry_evaluations <-
     chunked_geometry_evaluations + chunk$geometry_evaluations
 }
 stopifnot(
-  identical(expected, chunked_data),
+  identical(expected_globe, chunked_globe),
+  identical(expected_wet, chunked_wet),
+  identical(expected_data, chunked_data),
   identical(chunked_errors, rep(FALSE, nrow(input))),
   chunked_geometry_evaluations == 24L,
   geometry_calls == 24L
@@ -97,10 +108,10 @@ expected_edge <- lapply(seq_len(nrow(edge_input)), function(row) {
     error = function(error) "target-error"
   )
 })
-actual_edge <- calculate_heatstress_performance(
+actual_edge <- calculate_heatstress_components(
   edge_input,
   edge_timestamps,
-  prepare_heatstress_performance(edge_input, edge_timestamps)
+  prepare_heatstress_components(edge_input, edge_timestamps)
 )
 expected_status <- vapply(expected_edge, function(value) {
   if (is.character(value)) {

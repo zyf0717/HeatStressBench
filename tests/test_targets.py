@@ -455,6 +455,7 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
     adapters = [
         resources / target / "adapters" / name
         for target, names in {
+            "heatstress": ("adapter.R", "adapter-realistic.R", "adapter-era5.R"),
             "heatstress-r": ("adapter-common.R", "adapter-realistic.R", "adapter-era5.R"),
             "meteor": ("adapter.R",),
         }.items()
@@ -471,36 +472,39 @@ def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
             in source
         )
 
-    heatstress_adapters = [
-        (resources / "heatstress/adapters" / name).read_text()
-        for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
-    ]
-    for source in heatstress_adapters:
-        assert "by = PERFORMANCE_CHUNK_ROWS" in source
-        assert "prepare_heatstress_performance(input," in source
-        assert 'fields[ok] <- sprintf("%.17g", values[ok])' in source
-        assert 'paste(cycle, input$row_id[rows], rows, statuses, fields, sep = ",")' in source
 
-
-def test_heatstress_performance_adapters_use_exported_component_kernel() -> None:
+def test_heatstress_performance_adapters_retain_native_public_calls() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     adapters = resources / "targets/heatstress/adapters"
     sources = [
         (adapters / name).read_text()
         for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
     ]
-    kernel = (adapters / "performance-kernel.R").read_text()
+    for source in sources:
+        assert "result <- tryCatch(calculate_batch(rows)" in source
+        assert "scalar <- tryCatch(calculate_batch(ordinal)" in source
+        assert "wbgt.Liljegren(" in source
+        assert "MAX_CELL_BATCH_ROWS <- 24L" in source
+        assert "component-kernel.R" not in source
+
+
+def test_heatstress_nonperformance_purposes_use_bounded_component_kernel() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    adapters = resources / "targets/heatstress/adapters"
+    kernel = (adapters / "component-kernel.R").read_text()
     recipe = json.loads((resources / "targets/heatstress/recipe.json").read_bytes())
     dockerfile = (resources / "targets/heatstress/environment/Dockerfile").read_text()
+    decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
+    heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
+        '} else if (target == "heatstress-r") {', 1
+    )[0]
 
-    for source in sources:
-        assert 'source("/opt/performance-kernel.R", local = TRUE)' in source
-        assert "prepare_heatstress_performance(input," in source
-        assert "calculate_heatstress_performance(input," in source
-        assert "wbgt.Liljegren(" not in source
-        assert "MAX_CELL_BATCH_ROWS" not in source
-        assert "by = PERFORMANCE_CHUNK_ROWS" in source
-    assert "PERFORMANCE_CHUNK_ROWS <- 49152L" in kernel
+    assert 'source("/opt/component-kernel.R", local = TRUE)' in heatstress_decomposition
+    assert "by = COMPONENT_CHUNK_ROWS" in heatstress_decomposition
+    assert "prepare_heatstress_components(input, timestamps, ordinals)" in heatstress_decomposition
+    assert "calculate_heatstress_components(input, timestamps, plan)" in heatstress_decomposition
+    assert "result$globe, result$wet, result$data, result$errors" in heatstress_decomposition
+    assert "COMPONENT_CHUNK_ROWS <- 49152L" in kernel
     assert "rows = seq_len(nrow(input))" in kernel
     assert "humidity <- dewp2hurs(air, dew)" in kernel
     assert "calZenith(" in kernel
@@ -509,29 +513,25 @@ def test_heatstress_performance_adapters_use_exported_component_kernel() -> None
     assert "0.7 * wet + 0.2 * globe + 0.1 * air" in kernel
     assert 'sprintf("%a", input$latitude_deg_north[active_rows])' in kernel
     assert "input$longitude_deg_east[active_rows]" not in kernel
-    assert recipe["performance_interface"]["symbols"] == [
+    assert recipe["component_interface"]["symbols"] == [
         "dewp2hurs",
         "calZenith",
         "fTg",
         "fTnwb",
     ]
-    assert "Rscript --vanilla /opt/check-performance-kernel.R" in dockerfile
+    assert "Rscript --vanilla /opt/check-component-kernel.R" in dockerfile
 
 
-def test_heatstress_component_adapter_retains_bounded_public_call_fallback() -> None:
+def test_heatstress_decomposition_layers_evidence_on_component_kernel() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
     heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
         '} else if (target == "heatstress-r") {', 1
     )[0]
 
-    assert "MAX_CELL_BATCH_ROWS <- 24L" in heatstress_decomposition
-    assert 'sprintf("%a", input$longitude_deg_east)' in heatstress_decomposition
-    assert 'sprintf("%a", input$latitude_deg_north)' in heatstress_decomposition
-    assert "for (rows in cell_batches)" in heatstress_decomposition
-    assert "calculate_batch(rows)" in heatstress_decomposition
-    assert "calculate_batch(ordinal)" in heatstress_decomposition
-    assert "rows[[1L]]" in heatstress_decomposition
+    assert "if (component_evidence) {" in heatstress_decomposition
+    assert "preprocess <- function(ordinal, wet)" in heatstress_decomposition
+    assert "wbgt.Liljegren(" not in heatstress_decomposition
 
 
 def test_target_images_enforce_component_composition_equivalence() -> None:

@@ -30,7 +30,7 @@
     "fork_base_for": "https://github.com/zyf0717/HeatStressR",
     "original_author": "Ana Casanueva"
   },
-  "performance_interface": {
+  "component_interface": {
     "authoritative_wbgt": "exact-target-defined-component-composition",
     "expression": "0.7 * Tnwb + 0.2 * Tg + 0.1 * air_temperature_c",
     "package": "HeatStress",

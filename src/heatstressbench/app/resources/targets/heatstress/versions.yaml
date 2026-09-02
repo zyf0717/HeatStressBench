@@ -5,7 +5,7 @@ versions:
     revision:
       commit: f77a263ba6820a79b7092518ff4376c787ac45b2
       source_tree: 87522ff9e3af83678ee576b2ac33d9ec9fed983f
-    adapter_profile: heatstress-wbgt-fixed-controls-v7
+    adapter_profile: heatstress-wbgt-fixed-controls-v8
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]
