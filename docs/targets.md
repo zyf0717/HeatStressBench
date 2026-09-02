@@ -116,6 +116,9 @@ catalogued 2.3.0 source identity, and covered by exact equivalence tests against
 `calculate_wbgt_liljegren`. Performance continues to call that public WBGT API.
 
 Kong-Huber PyWBGT uses the exact v1.0.0 Git commit and untouched `.pyx` files.
+Its catalogue-tested dataset coverage includes `generator-n`, `csv`,
+`decomposition-sweep`, `nasa-power`, and `era5-global`; the ERA5-native route
+has completed comparison execution and result-contract verification.
 Its HSB-owned setup wrapper changes only Intel `-qopenmp` to GCC `-fopenmp` and
 retains upstream `-Ofast`. The adapter derives RH with the HSB Bolton transform,
 groups exact locations, calls the target's `cosza`, `coszda`, and `fdir` APIs,
