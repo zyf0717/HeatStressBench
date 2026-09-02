@@ -58,7 +58,7 @@
   "execution": {"projection": "heatstress"},
   "format_version": 1,
   "input": {
-    "batching": "comparison/decomposition use same-location batches of at most 24 rows; performance uses 49,152-row windows and exported scalar component solvers with solar geometry cached by timestamp and latitude within each window",
+    "batching": "comparison and decomposition use 49,152-row windows and exported scalar component solvers with solar geometry cached by timestamp and latitude within each window; performance uses same-location public wbgt.Liljegren batches of at most 24 rows with scalar error fallback",
     "fields": [
       "air_temperature_c",
       "dew_point_c",
@@ -70,7 +70,7 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "heatstress-wbgt-fixed-controls-v4",
+  "mapping_revision": "heatstress-wbgt-fixed-controls-v5",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "f77a263ba6820a79b7092518ff4376c787ac45b2",
   "target_id": "heatstress"

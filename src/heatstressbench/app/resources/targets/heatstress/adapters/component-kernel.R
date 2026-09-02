@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-PERFORMANCE_CHUNK_ROWS <- 49152L
+COMPONENT_CHUNK_ROWS <- 49152L
 
-prepare_heatstress_performance <- function(
+prepare_heatstress_components <- function(
   input,
   timestamps,
   rows = seq_len(nrow(input))
@@ -38,7 +38,7 @@ prepare_heatstress_performance <- function(
   )
 }
 
-calculate_heatstress_performance <- function(input, timestamps, plan) {
+calculate_heatstress_components <- function(input, timestamps, plan) {
   rows <- plan$rows
   air <- input$air_temperature_c[rows]
   dew <- input$dew_point_c[rows]
@@ -102,6 +102,8 @@ calculate_heatstress_performance <- function(input, timestamps, plan) {
     }
   }
   list(
+    globe = globe,
+    wet = wet,
     data = 0.7 * wet + 0.2 * globe + 0.1 * air,
     errors = errors,
     geometry_evaluations = length(geometry)
