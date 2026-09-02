@@ -13,10 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.analysis.results import (
-    COMPARISON_RESULT_SCHEMA_ID,
     COMPONENTS,
     STATUSES,
     read_results,
+)
+from heatstressbench.app.contracts import (
+    COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
+    COMPARISON_PARQUET_FLOAT64_SCHEMA_ID,
 )
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import read_object
@@ -196,23 +199,32 @@ def _parquet(run: Path, root: Path, target: str, pa: Any, pq: Any) -> Any:
         parquet = pq.ParquetFile(path)
     except Exception as error:
         raise RunError(f"run analysis result is unavailable: {target}") from error
+    settings = manifest.get("parquet")
+    float_type = settings.get("float_type") if isinstance(settings, dict) else None
+    floating = {"float32": pa.float32(), "float64": pa.float64()}.get(float_type)
+    schema_id = {
+        "float32": COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
+        "float64": COMPARISON_PARQUET_FLOAT64_SCHEMA_ID,
+    }.get(float_type)
+    if floating is None or schema_id is None:
+        raise RunError(f"run analysis result identity differs: {target}")
     expected = pa.schema(
         [
             pa.field("cycle_ordinal", pa.uint32(), nullable=False),
             pa.field("row_id", pa.string(), nullable=False),
             pa.field("row_ordinal", pa.uint32(), nullable=False),
             pa.field("wbgt_status", pa.string(), nullable=False),
-            pa.field("wbgt_c", pa.float64(), nullable=True),
+            pa.field("wbgt_c", floating, nullable=True),
             pa.field("tg_status", pa.string(), nullable=False),
-            pa.field("tg_c", pa.float64(), nullable=True),
+            pa.field("tg_c", floating, nullable=True),
             pa.field("tnwb_status", pa.string(), nullable=False),
-            pa.field("tnwb_c", pa.float64(), nullable=True),
+            pa.field("tnwb_c", floating, nullable=True),
         ]
     )
     if (
         not parquet.schema_arrow.equals(expected)
-        or manifest.get("format_version") != 4
-        or manifest.get("results_schema_id") != COMPARISON_RESULT_SCHEMA_ID
+        or manifest.get("format_version") != 5
+        or manifest.get("results_schema_id") != schema_id
         or manifest.get("target_id") != target
         or manifest.get("result_rows") != parquet.metadata.num_rows
     ):
@@ -391,7 +403,11 @@ def analyze_run(root: Path) -> RunAnalysis:
                     raise RunError(f"run analysis target identities differ: {shard_id}/{target}")
                 for component_index, component in enumerate(COMPONENTS):
                     status = batch.column(3 + component_index * 2).to_numpy(zero_copy_only=False)
-                    value = batch.column(4 + component_index * 2).to_numpy(zero_copy_only=False)
+                    value = (
+                        batch.column(4 + component_index * 2)
+                        .to_numpy(zero_copy_only=False)
+                        .astype(np.float64, copy=False)
+                    )
                     code, counts = _status_codes(status, np)
                     ok = status == "ok"
                     if not np.isfinite(value[ok]).all() or not np.isnan(value[~ok]).all():

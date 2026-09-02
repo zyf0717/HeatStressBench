@@ -52,6 +52,12 @@ class PerformanceConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ParquetConfig:
+    float_type: str
+    float_encoding: str
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedConfig:
     schema_version: str
     metric: str
@@ -63,6 +69,7 @@ class ResolvedConfig:
     cycles: int
     timeout: int | None
     scheduler: SchedulerConfig
+    parquet: ParquetConfig
     pairwise: bool
     performance: PerformanceConfig | None
     warnings: tuple[Diagnostic, ...] = ()

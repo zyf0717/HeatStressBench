@@ -1,6 +1,6 @@
 # WBGT analysis
 
-WBGT is the only executable metric in run-contract version 7.0. The architecture records
+WBGT is the only executable metric in run-contract version 8.0. The architecture records
 metric and operation identity explicitly but does not add a premature generic
 metric execution layer.
 

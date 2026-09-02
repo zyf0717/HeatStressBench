@@ -66,6 +66,10 @@ def execute_config(path: Path) -> dict[str, object]:
                     timeout=config.timeout,
                     maximum_workers=config.scheduler.workers,
                     maximum_materializers=config.scheduler.materializers,
+                    parquet={
+                        "float_type": config.parquet.float_type,
+                        "float_encoding": config.parquet.float_encoding,
+                    },
                     target_order=target_order,
                     wind_heights=wind_heights,
                     input_bytes=loaded.raw,
@@ -191,6 +195,7 @@ def execute_manifest(
         maximum_rows_per_shard=int(execution["maximum_rows_per_shard"]),
         maximum_workers=int(scheduler["maximum_workers"]),
         maximum_materializers=int(scheduler["maximum_materializers"]),
+        parquet=execution.get("parquet"),
         target_order=tuple(target_order),
         wind_heights=wind_heights,
         input_bytes=input_bytes,

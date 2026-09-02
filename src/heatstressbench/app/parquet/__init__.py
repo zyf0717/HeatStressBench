@@ -14,26 +14,55 @@ from heatstressbench.app.analysis.results import (
     RESULT_HEADER,
     STATUSES,
 )
+from heatstressbench.app.contracts import (
+    COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
+    COMPARISON_PARQUET_FLOAT64_SCHEMA_ID,
+)
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
 PYARROW_VERSION = "25.0.0"
 ROW_GROUP_SIZE = 100_000
 CSV_BLOCK_SIZE = 8 * 1024 * 1024
-CONVERTER_ID = "hsb-result-csv-to-parquet-v3"
+CONVERTER_ID = "hsb-result-csv-to-parquet-v4"
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
-RESULT_SCHEMA = (
-    ("cycle_ordinal", "uint32", False),
-    ("row_id", "utf8", False),
-    ("row_ordinal", "uint32", False),
-    ("wbgt_status", "utf8-dictionary", False),
-    ("wbgt_c", "float64", True),
-    ("tg_status", "utf8-dictionary", False),
-    ("tg_c", "float64", True),
-    ("tnwb_status", "utf8-dictionary", False),
-    ("tnwb_c", "float64", True),
-)
+FLOAT_COLUMNS = ("wbgt_c", "tg_c", "tnwb_c")
+PARQUET_FLOAT_TYPES = frozenset({"float32", "float64"})
+PARQUET_FLOAT_ENCODINGS = frozenset({"byte_stream_split", "plain"})
+DEFAULT_PARQUET_SETTINGS = {
+    "float_type": "float32",
+    "float_encoding": "byte_stream_split",
+}
+
+
+def result_schema(float_type: str) -> tuple[tuple[str, str, bool], ...]:
+    if not isinstance(float_type, str) or float_type not in PARQUET_FLOAT_TYPES:
+        raise RunError("run Parquet float type differs")
+    return (
+        ("cycle_ordinal", "uint32", False),
+        ("row_id", "utf8", False),
+        ("row_ordinal", "uint32", False),
+        ("wbgt_status", "utf8-dictionary", False),
+        ("wbgt_c", float_type, True),
+        ("tg_status", "utf8-dictionary", False),
+        ("tg_c", float_type, True),
+        ("tnwb_status", "utf8-dictionary", False),
+        ("tnwb_c", float_type, True),
+    )
+
+
+RESULT_SCHEMA = result_schema("float32")
+
+
+def result_schema_id(float_type: str) -> str:
+    if float_type == "float32":
+        return COMPARISON_PARQUET_FLOAT32_SCHEMA_ID
+    if float_type == "float64":
+        return COMPARISON_PARQUET_FLOAT64_SCHEMA_ID
+    raise RunError("run Parquet float type differs")
+
+
 DIAGNOSTIC_HEADER = (
     "cycle_ordinal",
     "row_id",
@@ -102,18 +131,20 @@ def _arrow_csv() -> tuple[object, object, object, object]:
     return pa, pq, pc, pacsv
 
 
-def _schema(pa: object) -> object:
+def _schema(pa: object, float_type: str = "float32") -> object:
+    floating = pa.float32() if float_type == "float32" else pa.float64()  # type: ignore[attr-defined]
+    result_schema(float_type)
     return pa.schema(  # type: ignore[attr-defined]
         [
             pa.field("cycle_ordinal", pa.uint32(), nullable=False),  # type: ignore[attr-defined]
             pa.field("row_id", pa.string(), nullable=False),  # type: ignore[attr-defined]
             pa.field("row_ordinal", pa.uint32(), nullable=False),  # type: ignore[attr-defined]
             pa.field("wbgt_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
-            pa.field("wbgt_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("wbgt_c", floating, nullable=True),  # type: ignore[attr-defined]
             pa.field("tg_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
-            pa.field("tg_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("tg_c", floating, nullable=True),  # type: ignore[attr-defined]
             pa.field("tnwb_status", pa.string(), nullable=False),  # type: ignore[attr-defined]
-            pa.field("tnwb_c", pa.float64(), nullable=True),  # type: ignore[attr-defined]
+            pa.field("tnwb_c", floating, nullable=True),  # type: ignore[attr-defined]
         ]
     )
 
@@ -304,7 +335,14 @@ class _RowGroupWriter:
         self.pending_rows = 0
 
 
-def _parquet_writer(path: Path, schema: object, pq: object, *, dictionary: list[str]) -> object:
+def _parquet_writer(
+    path: Path,
+    schema: object,
+    pq: object,
+    *,
+    dictionary: list[str],
+    byte_stream_split: list[str] | bool = False,
+) -> object:
     return pq.ParquetWriter(  # type: ignore[attr-defined]
         path,
         schema,
@@ -312,6 +350,7 @@ def _parquet_writer(path: Path, schema: object, pq: object, *, dictionary: list[
         compression="zstd",
         compression_level=3,
         use_dictionary=dictionary,
+        use_byte_stream_split=byte_stream_split,
         write_statistics=True,
         data_page_version="1.0",
     )
@@ -322,10 +361,12 @@ def _convert_results(
     parquet_path: Path,
     workload: Path,
     cycles: int,
+    float_type: str,
+    float_encoding: str,
     timings: dict[str, int] | None = None,
 ) -> tuple[int, dict[str, dict[str, int]]]:
     pa, pq, pc, pacsv = _arrow_csv()
-    schema = _schema(pa)
+    schema = _schema(pa, float_type)
     started = perf_counter_ns()
     _require_header(csv_path, RESULT_HEADER, "adapter result")
     workload_ids = _read_workload_ids(workload, pa, pc, pacsv)
@@ -350,6 +391,9 @@ def _convert_results(
             schema,
             pq,
             dictionary=["wbgt_status", "tg_status", "tnwb_status"],
+            byte_stream_split=(
+                list(FLOAT_COLUMNS) if float_encoding == "byte_stream_split" else False
+            ),
         )
         try:
             output = _RowGroupWriter(writer, schema, pa)
@@ -502,10 +546,16 @@ def convert_adapter_result(
     configuration_sha256: str,
     image_id: str,
     workload_sha256: str,
+    float_type: str = "float32",
+    float_encoding: str = "byte_stream_split",
     operational_timings_ns: dict[str, int] | None = None,
 ) -> dict[str, object]:
     """Validate target CSV output and atomically create its Parquet result bundle."""
 
+    result_schema(float_type)
+    if not isinstance(float_encoding, str) or float_encoding not in PARQUET_FLOAT_ENCODINGS:
+        raise RunError("run Parquet float encoding differs")
+    retained_schema_id = result_schema_id(float_type)
     csv_path = adapter_output / "results.csv"
     adapter_manifest_path = adapter_output / "result-manifest.json"
     try:
@@ -533,6 +583,8 @@ def convert_adapter_result(
             destination / "results.parquet",
             workload,
             cycles,
+            float_type,
+            float_encoding,
             operational_timings_ns,
         )
         if adapter_manifest.get("result_rows") != rows:
@@ -570,7 +622,7 @@ def convert_adapter_result(
             {
                 "path": "results.parquet",
                 "role": "results",
-                "schema_id": COMPARISON_RESULT_SCHEMA_ID,
+                "schema_id": retained_schema_id,
                 "sha256": parquet_sha256,
                 "size_bytes": (destination / "results.parquet").stat().st_size,
             }
@@ -593,16 +645,20 @@ def convert_adapter_result(
             "converter_id": CONVERTER_ID,
             "cycles": cycles,
             "diagnostics": diagnostics_record,
-            "format_version": 4,
+            "format_version": 5,
             "image_id": image_id,
             "parquet_sha256": parquet_sha256,
             "pyarrow_version": PYARROW_VERSION,
             "result_rows": rows,
-            "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
+            "results_schema_id": retained_schema_id,
+            "parquet": {
+                "float_encoding": float_encoding,
+                "float_type": float_type,
+            },
             "row_group_size": ROW_GROUP_SIZE,
             "schema": [
                 {"name": name, "nullable": nullable, "type": kind}
-                for name, kind, nullable in RESULT_SCHEMA
+                for name, kind, nullable in result_schema(float_type)
             ],
             "statuses": statuses,
             "target_id": target,
@@ -628,13 +684,24 @@ def convert_adapter_result(
 
 
 def verify_parquet_result(
-    root: Path, *, workload: Path | None = None, cycles: int | None = None
+    root: Path,
+    *,
+    workload: Path | None = None,
+    cycles: int | None = None,
+    float_type: str | None = None,
+    float_encoding: str | None = None,
 ) -> dict[str, object]:
     """Verify one authoritative Parquet result bundle offline."""
 
     from heatstressbench.app.parquet.validation import verify_parquet_result as validate
 
-    return validate(root, workload=workload, cycles=cycles)
+    return validate(
+        root,
+        workload=workload,
+        cycles=cycles,
+        float_type=float_type,
+        float_encoding=float_encoding,
+    )
 
 
 def verify_parquet_coverage(root: Path, workload: Path, cycles: int) -> None:

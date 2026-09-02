@@ -14,7 +14,7 @@ from heatstressbench.app.analysis.pairwise import (
 )
 from heatstressbench.app.cli import main
 from heatstressbench.app.contracts import (
-    COMPARISON_RESULT_SCHEMA_ID,
+    COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
     DECOMPOSITION_EVIDENCE_HEADER,
     DECOMPOSITION_EVIDENCE_SCHEMA_ID,
 )
@@ -35,11 +35,11 @@ SCHEMA = pa.schema(
         pa.field("row_id", pa.string(), nullable=False),
         pa.field("row_ordinal", pa.uint32(), nullable=False),
         pa.field("wbgt_status", pa.string(), nullable=False),
-        pa.field("wbgt_c", pa.float64(), nullable=True),
+        pa.field("wbgt_c", pa.float32(), nullable=True),
         pa.field("tg_status", pa.string(), nullable=False),
-        pa.field("tg_c", pa.float64(), nullable=True),
+        pa.field("tg_c", pa.float32(), nullable=True),
         pa.field("tnwb_status", pa.string(), nullable=False),
-        pa.field("tnwb_c", pa.float64(), nullable=True),
+        pa.field("tnwb_c", pa.float32(), nullable=True),
     ]
 )
 
@@ -62,7 +62,7 @@ def _write_state(root: Path, run_id: str, units: dict[str, dict[str, object]]) -
             {
                 "failure": None,
                 "manifest_type": "run-state",
-                "manifest_version": "7.0",
+                "manifest_version": "8.0",
                 "projection": {},
                 "shard_id": shard_id,
                 "target_id": target_id,
@@ -155,13 +155,23 @@ def _write_result(
         },
         schema=SCHEMA,
     )
-    pq.write_table(table, directory / "results.parquet", compression="zstd")
+    pq.write_table(
+        table,
+        directory / "results.parquet",
+        compression="zstd",
+        use_dictionary=["wbgt_status", "tg_status", "tnwb_status"],
+        use_byte_stream_split=["wbgt_c", "tg_c", "tnwb_c"],
+    )
     (directory / "result-manifest.json").write_bytes(
         canonical_json(
             {
-                "format_version": 4,
+                "format_version": 5,
+                "parquet": {
+                    "float_encoding": "byte_stream_split",
+                    "float_type": "float32",
+                },
                 "result_rows": len(expanded),
-                "results_schema_id": COMPARISON_RESULT_SCHEMA_ID,
+                "results_schema_id": COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
                 "target_id": target,
             }
         )
@@ -205,7 +215,12 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "cycles": cycles,
                     "date_range": {"end": "2025-01-01", "start": "2025-01-01"},
                     "maximum_rows_per_shard": 10,
+                    "parquet": {
+                        "float_encoding": "byte_stream_split",
+                        "float_type": "float32",
+                    },
                     "result_format": "parquet",
+                    "result_schema_id": COMPARISON_PARQUET_FLOAT32_SCHEMA_ID,
                     "shard_order": shards,
                     "target_order": list(TARGETS),
                 },
@@ -217,7 +232,7 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
                     "version": "1.0.0.dev0",
                 },
                 "manifest_type": "run",
-                "manifest_version": "7.0",
+                "manifest_version": "8.0",
                 "input": None,
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "comparison",
@@ -524,7 +539,7 @@ def test_decomposition_analysis_emits_anchor_conditional_contrasts(tmp_path: Pat
                 "id": "run-decomposition-test",
                 "input": None,
                 "manifest_type": "run",
-                "manifest_version": "7.0",
+                "manifest_version": "8.0",
                 "metric": {"id": "wbgt", "operation_id": "liljegren-outdoor-wbgt-v1"},
                 "purpose": "decomposition",
                 "reproduction": {

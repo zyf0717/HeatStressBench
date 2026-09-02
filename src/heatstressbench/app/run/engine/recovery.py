@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from heatstressbench.app import provenance
+from heatstressbench.app.contracts import purpose_contract
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter, prepare_dataset
+from heatstressbench.app.parquet import result_schema_id as parquet_result_schema_id
 from heatstressbench.app.results import result_store
 from heatstressbench.app.run.engine.planning import (
     execution_shards,
@@ -101,6 +103,7 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
             "date_range",
             "diagnostics",
             "maximum_rows_per_shard",
+            "parquet",
             "result_format",
             "shard_order",
             "target_order",
@@ -129,7 +132,20 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
         raise RunError(str(error)) from error
     if execution.get("shard_order") != [adapter.shard_record(shard) for shard in shards]:
         raise RunError("sharded run execution order differs")
-    result_store(execution["result_format"], shard_count=len(shards))
+    store = result_store(
+        execution["result_format"],
+        shard_count=len(shards),
+        parquet=execution.get("parquet"),
+    )
+    expected_schema_id = (
+        parquet_result_schema_id(str(store.options["float_type"]))
+        if store.id == "parquet" and store.options is not None
+        else purpose_contract(run.get("purpose")).artifact_schema_id
+    )
+    if execution.get("result_schema_id") != expected_schema_id or (
+        store.id == "csv" and execution.get("parquet") is not None
+    ):
+        raise RunError("sharded run result storage differs")
     return shards
 
 

@@ -40,6 +40,8 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     assert resolved.dataset.preset == "generator-n"
     assert resolved.purpose == "comparison"
     assert resolved.pairwise is True
+    assert resolved.parquet.float_type == "float32"
+    assert resolved.parquet.float_encoding == "byte_stream_split"
     assert [target.id for target in resolved.enabled_targets] == [
         "argonne-liljegren-c",
         "mdljts-wbgt",
@@ -60,9 +62,9 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
 
 
-@pytest.mark.parametrize("version", ("5.0", "6.0", "7.1"))
+@pytest.mark.parametrize("version", ("5.0", "6.0", "7.0", "8.1"))
 def test_only_current_contract_is_accepted(tmp_path: Path, version: str) -> None:
-    obsolete = template_yaml().replace('schema_version: "7.0"', f'schema_version: "{version}"')
+    obsolete = template_yaml().replace('schema_version: "8.0"', f'schema_version: "{version}"')
     diagnostics = _diagnostics(_write_config(tmp_path / "obsolete.yaml", obsolete))
     assert any(item.code == "CONFIG_SCHEMA" for item in diagnostics)
 
@@ -75,7 +77,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "7.0"
+    assert result["schema_version"] == "8.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -100,6 +102,10 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     assert result["valid"] is True
     assert result["operation"] == "liljegren-outdoor-wbgt-v1"
     assert result["run"]["workers"] == 7
+    assert result["run"]["parquet"] == {
+        "float_encoding": "byte_stream_split",
+        "float_type": "float32",
+    }
     assert [target["id"] for target in result["targets"]] == [
         "argonne-liljegren-c",
         "mdljts-wbgt",
@@ -111,6 +117,35 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
         "heatstress-r",
         "heatstress-jl",
     ]
+
+
+def test_parquet_storage_overrides_resolve_independently(tmp_path: Path) -> None:
+    content = template_yaml().replace("    float_type: float32", "    float_type: float64")
+    content = content.replace("    float_encoding: byte_stream_split", "    float_encoding: plain")
+
+    resolved = resolve_config(
+        load_yaml(_write_config(tmp_path / "run.yaml", content)), check_environment=False
+    )
+
+    assert resolved.parquet.float_type == "float64"
+    assert resolved.parquet.float_encoding == "plain"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (("float_type", "float16"), ("float_encoding", "delta")),
+)
+def test_invalid_parquet_storage_override_is_rejected(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    content = template_yaml().replace(
+        f"    {field}: {'float32' if field == 'float_type' else 'byte_stream_split'}",
+        f"    {field}: {value}",
+    )
+
+    diagnostics = _diagnostics(_write_config(tmp_path / "invalid.yaml", content))
+
+    assert any(item.field == f"run.parquet.{field}" for item in diagnostics)
 
 
 def test_yaml_syntax_diagnostic_has_line_and_column(tmp_path: Path, capsys) -> None:
@@ -154,7 +189,7 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
 @pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.0", "5.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "7.0"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "8.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(

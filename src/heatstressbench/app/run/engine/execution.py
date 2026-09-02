@@ -121,7 +121,7 @@ def execute_unit(
     result_format = execution.get("result_format")
     if not isinstance(result_format, str):
         raise RunError("run result format differs")
-    store = result_store(result_format)
+    store = result_store(result_format, parquet=execution.get("parquet"))
     components_required = execution.get("evidence_schema_id") == COMPONENT_SCHEMA_ID
     if components_required and store.id != "csv":
         raise RunError("component decomposition requires CSV results")
@@ -150,6 +150,7 @@ def execute_unit(
         configuration_sha256=str(configuration["sha256"]),
         image_id=str(image["resolved_id"]),
         result_format=store.id,
+        parquet=execution.get("parquet"),
         components_required=components_required,
     )
     if adopted is not None:

@@ -167,7 +167,7 @@ def verify_shard(
                 image = target_record["image"]
                 configuration = target_record["configuration"]
                 assert isinstance(image, dict) and isinstance(configuration, dict)
-                store = result_store(result_format)
+                store = result_store(result_format, parquet=execution.get("parquet"))
                 result = store.verify(
                     destination,
                     workload=projected.path,

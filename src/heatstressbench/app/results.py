@@ -438,6 +438,7 @@ def _csv_identity(
 class ResultStore(Protocol):
     id: str
     supports_multiple_shards: bool
+    options: Mapping[str, object] | None
 
     def finalize(
         self,
@@ -470,6 +471,7 @@ class _Store:
     supports_multiple_shards: bool
     finalize_result: Callable[..., dict[str, object]]
     verify_result: Callable[..., dict[str, object]]
+    options: Mapping[str, object] | None = None
 
     def finalize(
         self,
@@ -480,7 +482,12 @@ class _Store:
     ) -> dict[str, object]:
         if identity.get("components_required") is False:
             identity.pop("components_required")
-        return self.finalize_result(adapter_output, destination, workload, **identity)
+        return self.finalize_result(
+            adapter_output,
+            destination,
+            workload,
+            **(dict(self.options or {}) | identity),
+        )
 
     def verify(
         self,
@@ -493,13 +500,38 @@ class _Store:
         identity: dict[str, object] = {"workload": workload, "cycles": cycles}
         if components_required:
             identity["components_required"] = True
-        return self.verify_result(root, **identity)
+        return self.verify_result(root, **(dict(self.options or {}) | identity))
 
 
-def _parquet_store() -> ResultStore:
-    from heatstressbench.app.parquet import convert_adapter_result, verify_parquet_result
+def _parquet_store(settings: object | None) -> ResultStore:
+    from heatstressbench.app.parquet import (
+        DEFAULT_PARQUET_SETTINGS,
+        PARQUET_FLOAT_ENCODINGS,
+        PARQUET_FLOAT_TYPES,
+        convert_adapter_result,
+        verify_parquet_result,
+    )
 
-    return _Store("parquet", True, convert_adapter_result, verify_parquet_result)
+    value = DEFAULT_PARQUET_SETTINGS if settings is None else settings
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != {"float_encoding", "float_type"}
+        or not isinstance(value.get("float_type"), str)
+        or value.get("float_type") not in PARQUET_FLOAT_TYPES
+        or not isinstance(value.get("float_encoding"), str)
+        or value.get("float_encoding") not in PARQUET_FLOAT_ENCODINGS
+    ):
+        raise RunError("run Parquet settings differ")
+    return _Store(
+        "parquet",
+        True,
+        convert_adapter_result,
+        verify_parquet_result,
+        {
+            "float_type": str(value["float_type"]),
+            "float_encoding": str(value["float_encoding"]),
+        },
+    )
 
 
 def _csv_finalize(
@@ -584,19 +616,21 @@ def _csv_verify(
     return record
 
 
-_STORES: Mapping[str, Callable[[], ResultStore]] = {
-    "csv": lambda: _Store("csv", False, _csv_finalize, _csv_verify),
+_STORES: Mapping[str, Callable[[object | None], ResultStore]] = {
+    "csv": lambda _settings: _Store("csv", False, _csv_finalize, _csv_verify),
     "parquet": _parquet_store,
 }
 
 
-def result_store(format_id: object, *, shard_count: int = 1) -> ResultStore:
+def result_store(
+    format_id: object, *, shard_count: int = 1, parquet: object | None = None
+) -> ResultStore:
     """Resolve an adapter-declared store and enforce scalable shard output."""
 
     factory = _STORES.get(format_id) if isinstance(format_id, str) else None
     if factory is None:
         raise RunError(f"unknown run result format: {format_id}")
-    store = factory()
+    store = factory(parquet)
     if shard_count > 1 and not store.supports_multiple_shards:
         raise RunError("multi-shard runs require the Parquet result format")
     return store
