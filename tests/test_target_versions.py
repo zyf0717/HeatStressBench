@@ -73,15 +73,14 @@ def test_kong_huber_catalogue_binds_exact_commit_tree_and_qualified_coverage() -
         "kind": "git-tree",
         "tree_sha1": "5b76fe130d7f9bc690e96cafc8ee599d8efd82c5",
     }
-    assert (
-        resolve_version(
-            "kong-huber-pywbgt",
-            provider="era5",
-            preset="era5-global",
-            purpose="comparison",
-        ).support
-        == "untested-combination"
+    era5 = resolve_version(
+        "kong-huber-pywbgt",
+        provider="era5",
+        preset="era5-global",
+        purpose="comparison",
     )
+    assert era5.support == "tested"
+    assert "era5-global" in era5.tested["datasets"]
 
 
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
