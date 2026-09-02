@@ -591,6 +591,40 @@ def test_changed_shared_adapters_are_bound_into_image_identity(target: str, suff
     }
 
 
+def test_build_file_inventory_matches_prepared_context(tmp_path: Path) -> None:
+    root = tmp_path / "target"
+    environment = root / "environment"
+    adapters = root / "adapters"
+    bytecode = adapters / "__pycache__"
+    environment.mkdir(parents=True)
+    bytecode.mkdir(parents=True)
+    (environment / "Dockerfile").write_text("FROM scratch\n")
+    (environment / "runtime.json").write_text("{}\n")
+    (adapters / "adapter.py").write_text("pass\n")
+    (bytecode / "adapter.cpython-312.pyc").write_bytes(b"generated")
+    (root / "capabilities.json").write_text("{}\n")
+
+    files = targets._build_file_inventory(root)
+
+    assert [item["path"] for item in files] == [
+        "environment/Dockerfile",
+        "environment/runtime.json",
+        "adapters/adapter.py",
+    ]
+    assert all("__pycache__" not in str(item["path"]) for item in files)
+    assert all(item["path"] != "capabilities.json" for item in files)
+
+
+def test_packaged_target_build_identity_excludes_generated_bytecode() -> None:
+    for target in ("kong-huber-pywbgt", "kwodzicki-pywbgt", "thermofeel"):
+        files = targets.check(target)["files"]
+
+        assert not any(
+            "__pycache__" in str(item["path"]) or str(item["path"]).endswith((".pyc", ".pyo"))
+            for item in files
+        )
+
+
 def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     dispatch = (resources / "targets/adapter-dispatch.sh").read_text()

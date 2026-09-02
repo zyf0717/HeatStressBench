@@ -15,7 +15,6 @@ from heatstressbench.app.targets.versions import pypi_source_identity, resolve_v
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import (
     canonical_json,
-    file_inventory,
     read_object,
     safe_relative,
     sha256_file,
@@ -53,6 +52,26 @@ _DECOMPOSITION_ADAPTER_SUFFIX = {
 def _decomposition_adapter(root: Path, target_id: str) -> Path:
     suffix = _DECOMPOSITION_ADAPTER_SUFFIX[target_id]
     return root.parent.parent / "decomposition-adapters" / f"decomposition-adapter.{suffix}"
+
+
+def _build_context_files(root: Path) -> tuple[Path, ...]:
+    return tuple(
+        path
+        for directory in (root / "environment", root / "adapters")
+        for path in sorted(directory.iterdir())
+        if path.is_file()
+    )
+
+
+def _build_file_inventory(root: Path) -> list[dict[str, object]]:
+    return [
+        {
+            "path": path.relative_to(root).as_posix(),
+            "sha256": sha256_file(path),
+            "size": path.stat().st_size,
+        }
+        for path in _build_context_files(root)
+    ]
 
 
 def validate_upstream_identity(value: object) -> bool:
@@ -181,7 +200,7 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
     recipe_id = recipe.get("id")
     if not isinstance(recipe_id, str) or not recipe_id:
         raise TargetError(f"target recipe ID is invalid: {target_id}")
-    files = file_inventory(root)
+    files = _build_file_inventory(root)
     decomposition_adapter = _decomposition_adapter(root, target_id)
     if not decomposition_adapter.is_file():
         raise TargetError(f"target decomposition adapter is unavailable: {target_id}")
@@ -347,26 +366,11 @@ def prepare(
     warnings = list(checked.get("warnings", []))
     context = Path(tempfile.mkdtemp(prefix=f"hsb-{recipe_id}-"))
     try:
-        for item in (root / "environment").iterdir():
-            if item.is_file():
-                shutil.copy2(item, context / item.name)
-        adapters = root / "adapters"
-        for item in adapters.iterdir():
-            if item.is_file():
-                shutil.copy2(item, context / item.name)
+        for item in _build_context_files(root):
+            shutil.copy2(item, context / item.name)
         decomposition_adapter = _decomposition_adapter(root, target_id)
         shutil.copy2(decomposition_adapter, context / decomposition_adapter.name)
         shutil.copy2(root.parent / "adapter-dispatch.sh", context / "adapter-dispatch.sh")
-        primary = next(
-            (
-                item
-                for item in adapters.iterdir()
-                if item.name in {"adapter.py", "adapter.R", "adapter.jl", "adapter.c", "adapter.sh"}
-            ),
-            None,
-        )
-        if primary is not None:
-            shutil.copy2(primary, context / primary.name)
         if source is not None and needs_source:
             if verified_blob is not None:
                 name, content = verified_blob
