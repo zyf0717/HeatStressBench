@@ -41,14 +41,15 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     assert resolved.purpose == "comparison"
     assert resolved.pairwise is True
     assert [target.id for target in resolved.enabled_targets] == [
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kwodzicki-pywbgt",
+        "thermofeel",
+        "kong-huber-pywbgt",
+        "meteor",
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "liljegren-c",
-        "mdljts-wbgt",
-        "thermofeel",
-        "pywbgt",
-        "meteor",
     ]
     assert all(
         value > 0
@@ -59,9 +60,9 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
 
 
-@pytest.mark.parametrize("version", ("5.0", "6.1", "7.0"))
+@pytest.mark.parametrize("version", ("5.0", "6.0", "7.1"))
 def test_only_current_contract_is_accepted(tmp_path: Path, version: str) -> None:
-    obsolete = template_yaml().replace('schema_version: "6.0"', f'schema_version: "{version}"')
+    obsolete = template_yaml().replace('schema_version: "7.0"', f'schema_version: "{version}"')
     diagnostics = _diagnostics(_write_config(tmp_path / "obsolete.yaml", obsolete))
     assert any(item.code == "CONFIG_SCHEMA" for item in diagnostics)
 
@@ -74,7 +75,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "6.0"
+    assert result["schema_version"] == "7.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -100,14 +101,15 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     assert result["operation"] == "liljegren-outdoor-wbgt-v1"
     assert result["run"]["workers"] == 7
     assert [target["id"] for target in result["targets"]] == [
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kwodzicki-pywbgt",
+        "thermofeel",
+        "kong-huber-pywbgt",
+        "meteor",
         "heatstress",
         "heatstress-r",
         "heatstress-jl",
-        "liljegren-c",
-        "mdljts-wbgt",
-        "thermofeel",
-        "pywbgt",
-        "meteor",
     ]
 
 
@@ -152,7 +154,7 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
 @pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.0", "5.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "6.0"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "7.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(

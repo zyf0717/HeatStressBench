@@ -27,7 +27,7 @@
     "declared": "GPL-3",
     "redistribute_image": false
   },
-  "order": 2,
+  "order": 8,
   "provenance": {
     "fork": true,
     "parent": "https://github.com/anacv/HeatStress",

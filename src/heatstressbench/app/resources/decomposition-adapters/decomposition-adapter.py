@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""In-target decomposition adapter for thermofeel and pywbgt."""
+"""In-target decomposition adapter for Python WBGT targets."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def _thermofeel(input_path: Path, component_evidence: bool):
     return row_ids, globe, wet, wbgt, precomponents
 
 
-def _pywbgt(input_path: Path, component_evidence: bool):
+def _kwodzicki_pywbgt(input_path: Path, component_evidence: bool):
     import pywbgt
     from metpy.units import units
 
@@ -201,7 +201,7 @@ def _pywbgt(input_path: Path, component_evidence: bool):
         returned_solar = np.asarray(outputs[4].to("watt/meter**2").magnitude, dtype=float)
         returned = np.isfinite(returned_solar)
         if not np.allclose(solar[returned], returned_solar[returned], rtol=0.0, atol=1e-4):
-            raise RuntimeError("pywbgt solar preprocessing replay differs")
+            raise RuntimeError("kwodzicki-pywbgt solar preprocessing replay differs")
         humidity_fraction = np.asarray(
             relative_humidity_from_dewpoint(
                 units.Quantity(arrays["air_temperature_c"], "degree_Celsius"),
@@ -229,12 +229,21 @@ def _pywbgt(input_path: Path, component_evidence: bool):
     return row_ids, celsius(0), wet, celsius(3), precomponents
 
 
+def _kong_huber_pywbgt(input_path: Path, output_path: Path, component_evidence: bool):
+    adapter = _adapter()
+    row_ids, arrays, timestamps = adapter.load(input_path)
+    globe, wet, wbgt, evidence, _ = adapter.calculate_components(
+        arrays, timestamps, output_path.parent
+    )
+    return row_ids, globe, wet, wbgt, evidence if component_evidence else ()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("cycles", type=int)
-    parser.add_argument("target", choices=("thermofeel", "pywbgt"))
+    parser.add_argument("target", choices=("thermofeel", "kong-huber-pywbgt", "kwodzicki-pywbgt"))
     arguments = parser.parse_args()
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
@@ -242,14 +251,25 @@ def main() -> None:
     layout = os.environ.get("HSB_RESULT_LAYOUT")
     if layout not in {"comparison", "evidence"} or (layout == "evidence") != component_evidence:
         raise RuntimeError("result layout and evidence setting differ")
-    calculate = _thermofeel if arguments.target == "thermofeel" else _pywbgt
-    row_ids, globe, wet, wbgt, precomponents = calculate(arguments.input, component_evidence)
+    if arguments.target == "thermofeel":
+        row_ids, globe, wet, wbgt, precomponents = _thermofeel(arguments.input, component_evidence)
+    elif arguments.target == "kong-huber-pywbgt":
+        row_ids, globe, wet, wbgt, precomponents = _kong_huber_pywbgt(
+            arguments.input, arguments.output, component_evidence
+        )
+    else:
+        row_ids, globe, wet, wbgt, precomponents = _kwodzicki_pywbgt(
+            arguments.input, component_evidence
+        )
     with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(COMPONENT_HEADER + (EVIDENCE_HEADER if component_evidence else ()))
         for cycle in range(1, arguments.cycles + 1):
+            if not (len(row_ids) == len(globe) == len(wet) == len(wbgt)):
+                raise RuntimeError("target component result lengths differ")
             for ordinal, (row_id, globe_value, wet_value, wbgt_value) in enumerate(
-                zip(row_ids, globe, wet, wbgt, strict=True), start=1
+                zip(row_ids, globe, wet, wbgt),  # noqa: B905 - target supports Python 3.8
+                start=1,
             ):
                 statuses = tuple(_status(value) for value in (globe_value, wet_value, wbgt_value))
                 row = (

@@ -1,4 +1,4 @@
-"""Run-purpose, invocation, and artifact contracts for run-contract 6.0."""
+"""Run-purpose, invocation, and artifact contracts for run-contract 7.0."""
 
 from __future__ import annotations
 

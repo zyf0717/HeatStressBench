@@ -58,6 +58,32 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
     assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v2"
 
 
+def test_kong_huber_catalogue_binds_exact_commit_tree_and_qualified_coverage() -> None:
+    resolved = resolve_version("kong-huber-pywbgt")
+
+    assert resolved.requested == "v1.0.0"
+    assert resolved.resolved == "1.0.0"
+    assert resolved.recipe["revision"] == {
+        "commit": "b40942b66184e20efbcdc267d672aed009390956",
+        "source_tree": "5b76fe130d7f9bc690e96cafc8ee599d8efd82c5",
+        "version": "1.0.0",
+    }
+    assert resolved.source == {
+        "commit": "b40942b66184e20efbcdc267d672aed009390956",
+        "kind": "git-tree",
+        "tree_sha1": "5b76fe130d7f9bc690e96cafc8ee599d8efd82c5",
+    }
+    assert (
+        resolve_version(
+            "kong-huber-pywbgt",
+            provider="era5",
+            preset="era5-global",
+            purpose="comparison",
+        ).support
+        == "untested-combination"
+    )
+
+
 def test_unlisted_package_version_is_optimistically_resolved() -> None:
     resolved = resolve_version("meteor", "0.4-6", provider="csv", purpose="comparison", preset=None)
     assert resolved.support == "untested-version"
@@ -70,7 +96,7 @@ def test_unlisted_package_version_is_optimistically_resolved() -> None:
 @pytest.mark.parametrize(
     ("target", "version"),
     [
-        ("pywbgt", "1!2.0"),
+        ("kwodzicki-pywbgt", "1!2.0"),
         ("heatstress-jl", "0.4.0-rc1+build.2"),
         ("meteor", "0.4-6"),
     ],
@@ -82,8 +108,8 @@ def test_unlisted_package_version_uses_ecosystem_syntax(target: str, version: st
 @pytest.mark.parametrize(
     ("target", "version"),
     [
-        ("pywbgt", "3.0.7+"),
-        ("pywbgt", "3..0"),
+        ("kwodzicki-pywbgt", "3.0.7+"),
+        ("kwodzicki-pywbgt", "3..0"),
         ("heatstress-jl", "0.4"),
         ("heatstress-jl", "1!2.0"),
         ("meteor", "3.0+"),

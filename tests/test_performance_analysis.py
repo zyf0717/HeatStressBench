@@ -121,7 +121,11 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
 ) -> None:
     config = tmp_path / "performance.yaml"
     generated = template_yaml().replace("enabled: true", "enabled: false")
-    generated = generated.replace("enabled: false", "enabled: true", 1)
+    heatstress = generated.index("  - id: heatstress\n")
+    enabled = generated.index("    enabled: false", heatstress)
+    generated = generated[:enabled] + generated[enabled:].replace(
+        "    enabled: false", "    enabled: true", 1
+    )
     config.write_text(
         generated.replace("purpose: comparison", "purpose: performance")
         .replace("output_root: .hsb/runs", "output_root: performance-run")
@@ -169,7 +173,7 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     manifest = read_object(root / "run-manifest.json")
     state = _state(root)
     assert manifest["purpose"] == "performance"
-    assert manifest["manifest_version"] == "6.0"
+    assert manifest["manifest_version"] == "7.0"
     assert "verification_workers" not in manifest["scheduler"]
     assert "finalizing" in phases
     assert "verifying" not in phases

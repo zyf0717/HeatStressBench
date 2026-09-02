@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Strict process adapter for pywbgt 3.0.7."""
+"""Strict process adapter for kwodzicki-pywbgt 3.0.7."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def read_input(
         or (not decomposition and np.any(pressure != 1010))
         or (not decomposition and np.any(direct != 0.8))
     ):
-        fail("input violates the pywbgt run configuration")
+        fail("input violates the kwodzicki-pywbgt run configuration")
     return row_ids, arrays, np.asarray(timestamps, dtype="datetime64[s]")
 
 
@@ -183,9 +183,9 @@ def main(arguments: list[str]) -> None:
     if (
         config.get("format_version") != 3
         or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
-        or config.get("target_id") != "pywbgt"
+        or config.get("target_id") != "kwodzicki-pywbgt"
     ):
-        fail("run configuration does not support pywbgt")
+        fail("run configuration does not support kwodzicki-pywbgt")
     config_digest = hashlib.sha256(config_content).hexdigest()
     target_version = importlib.metadata.version("pywbgt")
 
@@ -214,7 +214,7 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "pywbgt-3.0.7-liljegren-v3",
+        "adapter_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v3",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,
@@ -228,7 +228,7 @@ def main(arguments: list[str]) -> None:
             f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
         ),
         "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
-        "target_id": "pywbgt",
+        "target_id": "kwodzicki-pywbgt",
         "target_version": target_version,
         "workers": 1,
     }

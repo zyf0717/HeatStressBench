@@ -296,7 +296,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         assert len(set(shard_workloads.values())) == 4
         assert (
             shard_workloads["heatstress-r"]
-            == shard_workloads["liljegren-c"]
+            == shard_workloads["argonne-liljegren-c"]
             == shard_workloads["thermofeel"]
         )
     parquet_path = output / "results" / "2025-01-01" / "0001" / TARGETS[0]
@@ -393,7 +393,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
         _fake_process(calls=calls, workloads=workloads),
     )
     output = tmp_path / "run"
-    selected = TARGETS[1:]
+    selected = tuple(target for target in TARGETS if target != "heatstress")
 
     result = runs.start(
         prepare_dataset(dataset),
@@ -411,7 +411,7 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
     assert {path.name for _target, path in workloads} == {
         "julia.csv",
         "base.csv",
-        "pywbgt.csv",
+        "kwodzicki-pywbgt.csv",
     }
     timing_events = [
         json.loads(line) for line in (output / "operational-timings.jsonl").read_text().splitlines()

@@ -229,7 +229,7 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "derived", "value": "0.8"},
     },
-    "liljegren-c": {
+    "argonne-liljegren-c": {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "derived", "value": "0.8"},
     },
@@ -241,11 +241,15 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
         "pressure_hpa": {"policy": "fixed", "value": "1010"},
         "direct_fraction": {"policy": "fixed", "value": "0.8"},
     },
+    "kong-huber-pywbgt": {
+        "pressure_hpa": {"policy": "swept"},
+        "direct_fraction": {"policy": "derived", "value": "0.8"},
+    },
     "thermofeel": {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "transformed"},
     },
-    "pywbgt": {
+    "kwodzicki-pywbgt": {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "derived", "value": "0.8"},
     },

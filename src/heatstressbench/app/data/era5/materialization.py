@@ -27,7 +27,7 @@ from heatstressbench.app.data.sharded import (
     effective_wind_heights,
 )
 from heatstressbench.app.targets.registry import profiles as target_profiles
-from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, PYWBGT_HEADER
+from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, KWODZICKI_PYWBGT_HEADER
 from heatstressbench.app.wind import wind_speed_2m_liljegren
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json, sha256_bytes, sha256_file
@@ -37,7 +37,7 @@ _PROJECTION_HEADERS = {
     "base": BASE_HEADER,
     "heatstress": BASE_HEADER,
     "julia": JULIA_HEADER,
-    "pywbgt": PYWBGT_HEADER,
+    "kwodzicki-pywbgt": KWODZICKI_PYWBGT_HEADER,
 }
 _PROJECTION_BATCH_CELLS = 2_048
 
@@ -268,7 +268,7 @@ def _projection_invariants(
             [value - timedelta(minutes=30) for value in valid_times], dtype=object
         ),
     }
-    if projection_names & {"heatstress", "pywbgt"}:
+    if projection_names & {"heatstress", "kwodzicki-pywbgt"}:
         result["start"] = np.asarray(
             [(value - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times]
         )
@@ -279,7 +279,7 @@ def _projection_invariants(
                 for value in valid_times
             ]
         )
-    if "pywbgt" in projection_names:
+    if "kwodzicki-pywbgt" in projection_names:
         result["end"] = np.asarray([value.strftime("%Y-%m-%dT%H:%M:%SZ") for value in valid_times])
     return result
 
@@ -344,7 +344,7 @@ def _formatted_projection_columns(
     direct_text = np.asarray(columns["direct"])
     rounded_ghi = ghi_text.astype(np.float64)
     rounded_direct = direct_text.astype(np.float64)
-    if projection_names & {"julia", "pywbgt"}:
+    if projection_names & {"julia", "kwodzicki-pywbgt"}:
         columns["diffuse"], _ = _format_fixed_array(
             rounded_ghi - rounded_direct,
             9,
@@ -423,9 +423,9 @@ def _arrow_projections(
         projections["base"] = table(base_names, base_arrays)
     if "julia" in projection_names:
         projections["julia"] = table(JULIA_HEADER, (*base_arrays, shared["diffuse"]))
-    if "pywbgt" in projection_names:
-        projections["pywbgt"] = table(
-            PYWBGT_HEADER,
+    if "kwodzicki-pywbgt" in projection_names:
+        projections["kwodzicki-pywbgt"] = table(
+            KWODZICKI_PYWBGT_HEADER,
             (
                 *base_arrays[:5],
                 shared["end"],

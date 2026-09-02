@@ -1,4 +1,4 @@
-# pywbgt target notice
+# Kwodzicki pywbgt target notice
 
 The evaluated target is pywbgt 3.0.7, copyright Kyle R. Wodzicki, licensed
 under GPL-3.0-only. It includes UChicago Argonne WBGT v1.1 material under its

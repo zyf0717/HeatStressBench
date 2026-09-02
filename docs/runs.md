@@ -47,7 +47,7 @@ execution. Comparison workload identities are checkpointed as shards are
 materialized; performance workload identities are resolved into the manifest
 before timing begins. The manifest contains no status. Resume reads it and retries
 incomplete units from indexed SQLite metadata; it never reparses `input.yaml`.
-Contract version `6.0` makes purpose, projection profile, adapter invocation, and
+Contract version `7.0` makes purpose, projection profile, adapter invocation, and
 retained artifact schema separate identities. Audit concurrency remains
 invocation-scoped.
 
@@ -127,7 +127,7 @@ hsb verify RUN --workers 8
 Audit is parallel by shard. Without `--workers`, concurrency is the smaller of
 the available CPU count and shard count; it is never manifest identity.
 
-Input YAML, run manifests, and unit records require contract version `6.0`
+Input YAML, run manifests, and unit records require contract version `7.0`
 exactly. Every other contract version fails closed. There is no migration,
 read-only fallback, or historical checkpoint reader; prior runs require their
 originating revision.

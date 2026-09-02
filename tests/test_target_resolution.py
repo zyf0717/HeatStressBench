@@ -23,8 +23,8 @@ _REALISTIC_GOLDENS = {
     ): "b1f4351ee8886fcfe8028d7a87f55b2ed752ade82b7c765de283dabea377928c",
     (
         "nasa-power",
-        "liljegren-c",
-    ): "c7719ab98c9150924237d10fc096148929d345a11b5b2532ce9a625e01e4d3c8",
+        "argonne-liljegren-c",
+    ): "daf833f54587fa20fa39699b0d2d8f0388de811dd57f3d12f81e04ac6304786e",
     (
         "nasa-power",
         "mdljts-wbgt",
@@ -33,14 +33,31 @@ _REALISTIC_GOLDENS = {
         "nasa-power",
         "thermofeel",
     ): "865213ca44c8f7d0026b2ad12654d1aa1e3b6e730e13369ed7c49c2c365b3bf4",
-    ("nasa-power", "pywbgt"): "955b276dd63ff5802e84512ed25ff8a567c617f9bf42aa5ee5acaba02bfc52b5",
+    (
+        "nasa-power",
+        "kong-huber-pywbgt",
+    ): "113a2767d284688db5a1c989bb4f738f0d1cf8cfa5cdc177a965df084a33d152",
+    (
+        "nasa-power",
+        "kwodzicki-pywbgt",
+    ): "291d1a99292e817a8e0f95109af4240b66db41bdc92cb0aafd4ce353e7bf816a",
     ("era5", "heatstress"): "84618d07ca1c56682024a9992f185b6faad2bc38b929172c8e66d974c74c7405",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
     ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
-    ("era5", "liljegren-c"): "82ceb9dbbe194c195b4f19edcd740d24e96f473623812bed7b6b0be031beacd8",
+    (
+        "era5",
+        "argonne-liljegren-c",
+    ): "4a7c89e795f9be98e8deea6d106932f6b5e14fb1dcb358b91916f9ddb7a05be1",
     ("era5", "mdljts-wbgt"): "225984b82d9ff6682a9473212b75e3bd4de6fe2bc5e6b624006bf1d6a382ce54",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
-    ("era5", "pywbgt"): "26c662d84f875ef3e37284f85340f3176cd3da4aeb5be703ff01213d9d33b164",
+    (
+        "era5",
+        "kong-huber-pywbgt",
+    ): "f4bfef80cfff625d52da3afca2ef1b7a90aec10ba3f6576af75979c0fc00d96a",
+    (
+        "era5",
+        "kwodzicki-pywbgt",
+    ): "c6d0b11427c89afce2593b20bb3db201dc02c13e0d8c132b43896d8ecde70e1d",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -74,7 +91,14 @@ def test_realistic_resolution_preserves_effective_semantics(variant: str, target
 
 
 def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
-    for target in ("heatstress-r", "heatstress-jl", "liljegren-c", "mdljts-wbgt", "thermofeel"):
+    for target in (
+        "heatstress-r",
+        "heatstress-jl",
+        "argonne-liljegren-c",
+        "mdljts-wbgt",
+        "kong-huber-pywbgt",
+        "thermofeel",
+    ):
         control = resolve_target_configuration(target, "era5").value["controls"][
             "solar_geometry_midpoint"
         ]
@@ -90,11 +114,11 @@ def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
     assert "solar_geometry_midpoint" not in meteor["controls"]
     assert meteor["native_controls"]["solar_geometry"] == "calendar-date-latitude-1200-utc"
 
-    pywbgt = resolve_target_configuration("pywbgt", "era5").value
-    assert pywbgt["controls"]["solar_geometry_midpoint"]["transport"] == (
+    kwodzicki_pywbgt = resolve_target_configuration("kwodzicki-pywbgt", "era5").value
+    assert kwodzicki_pywbgt["controls"]["solar_geometry_midpoint"]["transport"] == (
         "interval-end timestamp minus half of 60-minute average"
     )
-    assert pywbgt["native_controls"]["timestamp"] == {
+    assert kwodzicki_pywbgt["native_controls"]["timestamp"] == {
         "averaging_period_minutes": "60",
         "effective_geometry_time": "interval-midpoint",
         "source_timestamp": "interval-start",
@@ -132,14 +156,14 @@ def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
 @pytest.mark.parametrize(
     ("variant", "mapping_revision"),
     (
-        ("nasa-power", "liljegren-c-nasa-power-native-v3"),
-        ("era5", "liljegren-c-era5-global-native-v3"),
+        ("nasa-power", "argonne-liljegren-c-nasa-power-native-v3"),
+        ("era5", "argonne-liljegren-c-era5-global-native-v3"),
     ),
 )
-def test_liljegren_c_native_vertical_temperature_assumption_is_explicit(
+def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
     variant: str, mapping_revision: str
 ) -> None:
-    value = resolve_target_configuration("liljegren-c", variant).value
+    value = resolve_target_configuration("argonne-liljegren-c", variant).value
 
     assert value["mapping_revision"] == mapping_revision
     assert value["controls"]["wind_speed_10m_m_s"]["effective"] == {

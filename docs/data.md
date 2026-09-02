@@ -63,7 +63,7 @@ calendar-year shard and write one result per target at
 projections into their existing combined CSV workload.
 
 Projected workload names and cohort identities use the exact semantic profiles
-`base`, `heatstress`, `julia`, and `pywbgt`. The `heatstress` projection retains
+`base`, `heatstress`, `julia`, and `kwodzicki-pywbgt`. The `heatstress` projection retains
 the target-native fixed controls: pressure 1010 hPa, direct fraction 0.8,
 interval-start timestamps, configured wind-height conversion, and established
 rounding and row order. These names select input semantics; they do not alter the

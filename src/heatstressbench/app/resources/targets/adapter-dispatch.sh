@@ -63,7 +63,7 @@ if [ "$4" = comparison ] || [ "$4" = decomposition ]; then
         nasa-power-*|era5-*) component_mode=native-use ;;
       esac
       HSB_COMPONENT_EVIDENCE="$component_evidence" HSB_RESULT_LAYOUT="$result_layout" \
-        /opt/liljegren-c-decomposition "$1" "$component_path" "$5" "$component_mode" "$6"
+        /opt/argonne-liljegren-c-decomposition "$1" "$component_path" "$5" "$component_mode" "$6"
       ;;
     *) echo "adapter-error: image runtime is invalid" >&2; exit 2 ;;
   esac

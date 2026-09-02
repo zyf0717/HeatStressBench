@@ -25,9 +25,9 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
-  "order": 5,
+  "order": 2,
   "provenance": {
-    "derived_from_target": "liljegren-c",
+    "derived_from_target": "argonne-liljegren-c",
     "lineage": "argonne-liljegren",
     "port": "R/C double-precision port with MAX_ITER=500",
     "upstream_authors": ["Max Lieblich", "June Spector"]

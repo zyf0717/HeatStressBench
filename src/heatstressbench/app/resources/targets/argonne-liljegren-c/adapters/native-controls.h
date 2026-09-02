@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-#ifndef HSB_LILJEGREN_C_NATIVE_CONTROLS_H
-#define HSB_LILJEGREN_C_NATIVE_CONTROLS_H
+#ifndef HSB_ARGONNE_LILJEGREN_C_NATIVE_CONTROLS_H
+#define HSB_ARGONNE_LILJEGREN_C_NATIVE_CONTROLS_H
 
 #include <errno.h>
 #include <math.h>

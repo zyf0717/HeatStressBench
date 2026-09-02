@@ -289,6 +289,7 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
     revision = recipe.get("revision")
     if not isinstance(acquisition, dict) or acquisition.get("mode") not in {
         "git-fetch-exact-commit-verify-single-blob",
+        "git-exact-commit",
         "r-github-exact-commit",
     }:
         return None

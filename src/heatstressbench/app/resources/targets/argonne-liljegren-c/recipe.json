@@ -14,16 +14,16 @@
       "url": "https://github.com/mdljts/wbgt/blob/cd672a886880b67f3f27bdbf75038d8f7ff0bac2/src/wbgt.c.original"
     }
   ],
-  "display_name": "Liljegren C v1.1",
+  "display_name": "Argonne C v1.1",
   "format_version": 1,
-  "id": "liljegren-c",
+  "id": "argonne-liljegren-c",
   "license": {
     "concluded": "LicenseRef-UChicago-Argonne-WBGT-1.1",
     "declared": "embedded source header",
     "redistribute_image": false,
     "redistribute_source": false
   },
-  "order": 4,
+  "order": 1,
   "provenance": {
     "canonical_source_available": false,
     "lineage": "argonne-liljegren",

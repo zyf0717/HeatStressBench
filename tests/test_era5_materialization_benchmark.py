@@ -56,14 +56,17 @@ class FakeAdapter:
     ) -> MaterializedShard:
         del dataset, shard, targets, wind_heights
         output.mkdir(parents=True)
-        paths = {name: output / f"{name}.csv" for name in ("heatstress", "base", "julia", "pywbgt")}
+        paths = {
+            name: output / f"{name}.csv"
+            for name in ("heatstress", "base", "julia", "kwodzicki-pywbgt")
+        }
         targets = {
             "heatstress": "heatstress",
             "heatstress-r": "base",
             "heatstress-jl": "julia",
-            "liljegren-c": "base",
+            "argonne-liljegren-c": "base",
             "thermofeel": "base",
-            "pywbgt": "pywbgt",
+            "kwodzicki-pywbgt": "kwodzicki-pywbgt",
         }
         workloads = {}
         for ordinal, (name, path) in enumerate(paths.items(), 1):
@@ -116,7 +119,7 @@ def test_benchmark_measures_four_physical_workloads_and_cleans(tmp_path: Path, m
         assert set(run["phase_timings_ns"]) == benchmark_script.EXPECTED_MATERIALIZATION_TIMINGS
         assert run["cleanup_duration_s"] >= 0
         base = next(item for item in run["physical_workloads"] if item["path"] == "base.csv")
-        assert base["targets"] == ["heatstress-r", "liljegren-c", "thermofeel"]
+        assert base["targets"] == ["argonne-liljegren-c", "heatstress-r", "thermofeel"]
     assert not tuple(work_root.iterdir())
     assert set(result["benchmark_timings_s"]) == {
         "dataset_verification",

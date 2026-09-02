@@ -129,7 +129,7 @@ def test_nasa_liljegren_c_projection_keeps_ten_metre_wind(tmp_path: Path) -> Non
         source,
         tmp_path / "output.csv",
         tmp_path / "map.csv",
-        "liljegren-c",
+        "argonne-liljegren-c",
     )
 
     with (tmp_path / "output.csv").open(encoding="ascii", newline="") as stream:

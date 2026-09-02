@@ -292,14 +292,17 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "heatstress": "2025-01-01T23:00:00Z",
         "heatstress-r": "2025-01-01T23:30:00Z",
         "heatstress-jl": "2025-01-01T23:30:00Z",
-        "liljegren-c": "2025-01-01T23:30:00Z",
+        "argonne-liljegren-c": "2025-01-01T23:30:00Z",
         "mdljts-wbgt": "2025-01-01T23:30:00Z",
         "meteor": "2025-01-01T23:30:00Z",
-        "pywbgt": "2025-01-02T00:00:00Z",
+        "kong-huber-pywbgt": "2025-01-01T23:30:00Z",
+        "kwodzicki-pywbgt": "2025-01-02T00:00:00Z",
         "thermofeel": "2025-01-01T23:30:00Z",
     }
-    assert first_rows["pywbgt"]["source_interval_start_utc"] == "2025-01-01T23:00:00Z"
-    with materialized.targets["liljegren-c"].path.open(encoding="ascii", newline="") as stream:
+    assert first_rows["kwodzicki-pywbgt"]["source_interval_start_utc"] == "2025-01-01T23:00:00Z"
+    with materialized.targets["argonne-liljegren-c"].path.open(
+        encoding="ascii", newline=""
+    ) as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 48
     assert rows[0]["row_id"].endswith("2025010200")
@@ -324,7 +327,8 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
     assert all(value >= 0 for value in materialized.operational_timings_ns.values())
     assert (
         materialized.targets["heatstress-r"].path
-        == materialized.targets["liljegren-c"].path
+        == materialized.targets["argonne-liljegren-c"].path
+        == materialized.targets["kong-huber-pywbgt"].path
         == materialized.targets["thermofeel"].path
     )
     assert rows[0] == {
@@ -342,10 +346,12 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
     heatstress = materialize_target_shards(
         dataset, shards[0], tmp_path / "heatstress-only", ("heatstress",)
     )
-    base = materialize_target_shards(dataset, shards[0], tmp_path / "base-only", ("liljegren-c",))
+    base = materialize_target_shards(
+        dataset, shards[0], tmp_path / "base-only", ("argonne-liljegren-c",)
+    )
     assert set(heatstress.targets) == {"heatstress"}
     assert {path.name for path in (tmp_path / "heatstress-only").iterdir()} == {"heatstress.csv"}
-    assert set(base.targets) == {"liljegren-c"}
+    assert set(base.targets) == {"argonne-liljegren-c"}
     assert {path.name for path in (tmp_path / "base-only").iterdir()} == {"base.csv"}
 
 
@@ -418,7 +424,7 @@ def _scalar_projection_oracle(dataset: object, shard: Era5ExecutionShard) -> dic
             )
             writers["base"].writerow(base)
             writers["julia"].writerow((*base, diffuse))
-            writers["pywbgt"].writerow(
+            writers["kwodzicki-pywbgt"].writerow(
                 (
                     row_id,
                     air,
@@ -468,7 +474,7 @@ def test_columnar_projection_matches_frozen_scalar_oracle_and_golden_hashes(
         "julia": "e2a543265511290d36fef063b0563d81e5c2f6f732a9c9ef190c8103381d250b",
         "heatstress": "ab5b74a18a5c81595a3d4adc5a51de3d996bf074ef3300f383f8262a6c1fc05d",
         "base": "8c2334d8adfa9dac788907846ff29eb5a9be8f5bcbd535b40ec986660a49b2ee",
-        "pywbgt": "bd1cdb2d901823d9d51896ffa60ad00a90ad7f0b4278cfe8a6f35d4ef82f445a",
+        "kwodzicki-pywbgt": "bd1cdb2d901823d9d51896ffa60ad00a90ad7f0b4278cfe8a6f35d4ef82f445a",
     }
     assert all(b"\r" not in value and b'"' not in value for value in actual.values())
 

@@ -29,7 +29,7 @@ BASE_HEADER = (
     "direct_fraction",
 )
 JULIA_HEADER = (*BASE_HEADER, "diffuse_horizontal_w_m2")
-PYWBGT_HEADER = (*BASE_HEADER, "source_interval_start_utc")
+KWODZICKI_PYWBGT_HEADER = (*BASE_HEADER, "source_interval_start_utc")
 TARGETS = target_ids()
 
 
@@ -47,8 +47,8 @@ def projection_profile(variant: str, target_id: str, wind_height_m: int) -> str:
         if target_id == "heatstress"
         else "julia-diffuse"
         if target_id == "heatstress-jl"
-        else "pywbgt-interval"
-        if target_id == "pywbgt"
+        else "kwodzicki-pywbgt-interval"
+        if target_id == "kwodzicki-pywbgt"
         else "native-base"
     )
     return f"{variant}-{cohort}-{wind_height_m}m"
@@ -276,8 +276,8 @@ def project_realistic_workload(
     header = (
         JULIA_HEADER
         if target_id == "heatstress-jl"
-        else PYWBGT_HEADER
-        if target_id == "pywbgt"
+        else KWODZICKI_PYWBGT_HEADER
+        if target_id == "kwodzicki-pywbgt"
         else BASE_HEADER
     )
     with (
@@ -296,7 +296,7 @@ def project_realistic_workload(
             ).replace(tzinfo=UTC)
             supplied_time = (
                 source_start + timedelta(hours=1)
-                if target_id == "pywbgt"
+                if target_id == "kwodzicki-pywbgt"
                 else source_start
                 if fixed_controls
                 else datetime.strptime(
@@ -317,7 +317,7 @@ def project_realistic_workload(
             ]
             if target_id == "heatstress-jl":
                 fields.append(row["normalized_dhi_w_m2"])
-            elif target_id == "pywbgt":
+            elif target_id == "kwodzicki-pywbgt":
                 fields.append(row["interval_start_utc"])
             target_stream.write(",".join(fields) + "\n")
             map_stream.write(
@@ -384,8 +384,8 @@ def project_gridded_realistic_workload(
     header = (
         JULIA_HEADER
         if target_id == "heatstress-jl"
-        else PYWBGT_HEADER
-        if target_id == "pywbgt"
+        else KWODZICKI_PYWBGT_HEADER
+        if target_id == "kwodzicki-pywbgt"
         else BASE_HEADER
     )
     with (
@@ -401,7 +401,7 @@ def project_gridded_realistic_workload(
             fixed_controls = target_id == "heatstress"
             supplied_time = (
                 row["interval_end_utc"]
-                if target_id == "pywbgt"
+                if target_id == "kwodzicki-pywbgt"
                 else row["interval_start_utc"]
                 if fixed_controls
                 else row["solar_geometry_time_utc"]
@@ -420,7 +420,7 @@ def project_gridded_realistic_workload(
             ]
             if target_id == "heatstress-jl":
                 fields.append(row["normalized_dhi_w_m2"])
-            elif target_id == "pywbgt":
+            elif target_id == "kwodzicki-pywbgt":
                 fields.append(row["interval_start_utc"])
             target_stream.write(",".join(fields) + "\n")
             map_stream.write(
@@ -621,7 +621,7 @@ def verify_effective_control_projections(
                     actual = (projected["pressure_hpa"],)
                 elif control == "solar_geometry_midpoint":
                     expected = (source_row["solar_geometry_time_utc"],)
-                    if target == "pywbgt":
+                    if target == "kwodzicki-pywbgt":
                         start = datetime.strptime(
                             source_row["interval_start_utc"], "%Y-%m-%dT%H:%M:%SZ"
                         ).replace(tzinfo=UTC)
@@ -635,9 +635,9 @@ def verify_effective_control_projections(
                             projected["source_interval_start_utc"]
                             != source_row["interval_start_utc"]
                         ):
-                            raise RunError("pywbgt source interval transport differs")
+                            raise RunError("kwodzicki-pywbgt source interval transport differs")
                         if supplied != start + timedelta(hours=1):
-                            raise RunError("pywbgt supplied interval end differs")
+                            raise RunError("kwodzicki-pywbgt supplied interval end differs")
                     else:
                         actual = (projected["timestamp_utc"],)
                 elif control == "direct_radiation":
