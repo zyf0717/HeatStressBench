@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
+from heatstressbench.app.analysis.results import STATUSES
 from heatstressbench.errors import RunError
 
 COMPOSITION_TOLERANCE_C = 1e-3
@@ -17,6 +18,36 @@ DESIGN_TIERS = (
     "solver-pathology",
 )
 _TIER_PRECEDENCE = {tier: ordinal for ordinal, tier in enumerate(DESIGN_TIERS)}
+CONTRIBUTION_COLUMNS = (
+    "target_a",
+    "target_b",
+    "cycle_ordinal",
+    "row_id",
+    "design_tier",
+    "case_ids",
+    "mechanisms",
+    "delta_wbgt_c",
+    "delta_tg_c",
+    "delta_tnwb_c",
+    "tg_contribution_c",
+    "tnwb_contribution_c",
+    "recomposed_delta_c",
+    "composition_residual_c",
+)
+SUMMARY_COLUMNS = (
+    "target_a",
+    "target_b",
+    "design_tier",
+    "aggregate_kind",
+    "mutually_ok_rows",
+    "median_delta_wbgt_c",
+    "mean_absolute_delta_wbgt_c",
+    "rmse_delta_wbgt_c",
+    "maximum_absolute_delta_wbgt_c",
+    "mean_absolute_tg_contribution_c",
+    "mean_absolute_tnwb_contribution_c",
+    "maximum_absolute_composition_residual_c",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +102,9 @@ def design_row_metadata(design_cases: Any, pd: Any) -> Any:
                 "mechanisms": ";".join(sorted(record["mechanisms"])),
             }
         )
-    return pd.DataFrame(rows).set_index("row_id", verify_integrity=True)
+    return pd.DataFrame(
+        rows, columns=("row_id", "design_tier", "case_ids", "mechanisms")
+    ).set_index("row_id", verify_integrity=True)
 
 
 def analyze_component_contributions(
@@ -106,6 +139,22 @@ def analyze_component_contributions(
         frame = source.sort_values(["cycle_ordinal", "row_id"], kind="stable").reset_index(
             drop=True
         )
+        for status_column, value_column in (
+            ("tg_status", "tg_c"),
+            ("tnwb_status", "tnwb_c"),
+            ("wbgt_status", "wbgt_c"),
+        ):
+            if not set(frame[status_column]).issubset(STATUSES):
+                raise RunError(f"component contribution status is unknown: {target}")
+            values = pd.to_numeric(frame[value_column], errors="coerce")
+            ok = frame[status_column].eq("ok")
+            non_ok_values = frame.loc[~ok, value_column].replace("", None)
+            if (
+                not np.isfinite(values[ok].to_numpy(dtype=float)).all()
+                or non_ok_values.notna().any()
+            ):
+                raise RunError(f"component contribution status/value semantics differ: {target}")
+            frame[value_column] = values
         current_identity = frame[["cycle_ordinal", "row_id"]]
         if identity is None:
             identity = current_identity
@@ -160,7 +209,7 @@ def analyze_component_contributions(
                     "composition_residual_c": residual,
                 }
             )
-    contributions = pd.DataFrame(rows)
+    contributions = pd.DataFrame(rows, columns=CONTRIBUTION_COLUMNS)
     summary_rows: list[dict[str, object]] = []
     for left, right in combinations(indexed, 2):
         pair = contributions[
@@ -178,6 +227,13 @@ def analyze_component_contributions(
                     else "engineering-design stratum"
                 ),
                 "mutually_ok_rows": len(group),
+                "median_delta_wbgt_c": float("nan"),
+                "mean_absolute_delta_wbgt_c": float("nan"),
+                "rmse_delta_wbgt_c": float("nan"),
+                "maximum_absolute_delta_wbgt_c": float("nan"),
+                "mean_absolute_tg_contribution_c": float("nan"),
+                "mean_absolute_tnwb_contribution_c": float("nan"),
+                "maximum_absolute_composition_residual_c": float("nan"),
             }
             if not group.empty:
                 delta = group["delta_wbgt_c"].to_numpy(dtype=float)
@@ -199,4 +255,6 @@ def analyze_component_contributions(
                     }
                 )
             summary_rows.append(row)
-    return ComponentContributionAnalysis(contributions, pd.DataFrame(summary_rows))
+    return ComponentContributionAnalysis(
+        contributions, pd.DataFrame(summary_rows, columns=SUMMARY_COLUMNS)
+    )

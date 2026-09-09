@@ -19,6 +19,31 @@ from heatstressbench.app.analysis.pairwise import (
 from heatstressbench.app.analysis.results import COMPONENTS
 from heatstressbench.errors import RunError
 
+_TARGET_STATUS_COLUMNS = ("target", "component", "status", "count", "percentage")
+_PAIR_STATUS_COLUMNS = (
+    "target_a",
+    "target_b",
+    "component",
+    "target_a_status",
+    "target_b_status",
+    "count",
+    "percentage",
+)
+_OUTLIER_COLUMNS = (
+    "target_a",
+    "target_b",
+    "component",
+    "rank",
+    "shard_id",
+    "cycle_ordinal",
+    "row_id",
+    "row_ordinal",
+    "target_a_value_c",
+    "target_b_value_c",
+    "signed_delta_c",
+    "absolute_delta_c",
+)
+
 
 def _status_codes(statuses: Any, np: Any) -> tuple[Any, Counter[str]]:
     unique, inverse, counts = np.unique(statuses, return_inverse=True, return_counts=True)
@@ -150,6 +175,7 @@ def _frames(
             statuses = target_statuses[target, component]
             total = sum(statuses.values())
             ok = statuses.get("ok", 0)
+            supported = moments.count > 0
             target_rows.append(
                 {
                     "target": target,
@@ -157,11 +183,13 @@ def _frames(
                     "total_rows": total,
                     "ok_rows": ok,
                     "non_ok_rows": total - ok,
-                    "ok_percentage": 100.0 * ok / total,
-                    "mean_value_c": moments.mean,
-                    "stddev_value_c": math.sqrt(moments.m2 / moments.count),
-                    "minimum_value_c": moments.minimum,
-                    "maximum_value_c": moments.maximum,
+                    "ok_percentage": 100.0 * ok / total if total else float("nan"),
+                    "mean_value_c": moments.mean if supported else float("nan"),
+                    "stddev_value_c": (
+                        math.sqrt(moments.m2 / moments.count) if supported else float("nan")
+                    ),
+                    "minimum_value_c": moments.minimum if supported else float("nan"),
+                    "maximum_value_c": moments.maximum if supported else float("nan"),
                     "operational_execution_seconds": target_durations[target],
                 }
             )
@@ -172,7 +200,7 @@ def _frames(
                         "component": component,
                         "status": status,
                         "count": count,
-                        "percentage": 100.0 * count / total,
+                        "percentage": 100.0 * count / total if total else float("nan"),
                     }
                 )
     pair_rows = []
@@ -182,22 +210,33 @@ def _frames(
         for component in COMPONENTS:
             stats = pair_stats[left, right, component]
             comparable = stats.differences.count
+            supported = comparable > 0
             row = {
                 "target_a": left,
                 "target_b": right,
                 "component": component,
                 "total_rows": stats.total_rows,
                 "mutually_ok_rows": comparable,
-                "matched_success_percentage": 100.0 * comparable / stats.total_rows,
-                "mean_delta_a_minus_b_c": stats.differences.mean,
-                "mean_absolute_delta_c": stats.absolute_sum / comparable,
-                "rmse_c": math.sqrt(stats.squared_sum / comparable),
-                "maximum_absolute_delta_c": float(stats.outliers[0]["absolute_delta_c"]),
+                "matched_success_percentage": (
+                    100.0 * comparable / stats.total_rows if stats.total_rows else float("nan")
+                ),
+                "mean_delta_a_minus_b_c": (stats.differences.mean if supported else float("nan")),
+                "mean_absolute_delta_c": (
+                    stats.absolute_sum / comparable if supported else float("nan")
+                ),
+                "rmse_c": (
+                    math.sqrt(stats.squared_sum / comparable) if supported else float("nan")
+                ),
+                "maximum_absolute_delta_c": (
+                    float(stats.outliers[0]["absolute_delta_c"]) if supported else float("nan")
+                ),
             }
             for threshold in _THRESHOLDS:
                 label = str(threshold).replace(".", "_")
                 row[f"within_{label}_c_count"] = stats.within[threshold]
-                row[f"within_{label}_c_percentage"] = 100.0 * stats.within[threshold] / comparable
+                row[f"within_{label}_c_percentage"] = (
+                    100.0 * stats.within[threshold] / comparable if supported else float("nan")
+                )
             pair_rows.append(row)
             for (left_status, right_status), count in sorted(stats.statuses.items()):
                 pair_status_rows.append(
@@ -208,7 +247,9 @@ def _frames(
                         "target_a_status": left_status,
                         "target_b_status": right_status,
                         "count": count,
-                        "percentage": 100.0 * count / stats.total_rows,
+                        "percentage": (
+                            100.0 * count / stats.total_rows if stats.total_rows else float("nan")
+                        ),
                     }
                 )
             for rank, outlier in enumerate(stats.outliers, 1):
@@ -224,10 +265,10 @@ def _frames(
     return {
         "run_summary": run_summary,
         "target_summary": pd.DataFrame(target_rows),
-        "target_status_counts": pd.DataFrame(status_rows),
+        "target_status_counts": pd.DataFrame(status_rows, columns=_TARGET_STATUS_COLUMNS),
         "pairwise_summary": pd.DataFrame(pair_rows),
-        "pairwise_status_counts": pd.DataFrame(pair_status_rows),
-        "pairwise_outliers": pd.DataFrame(outlier_rows),
+        "pairwise_status_counts": pd.DataFrame(pair_status_rows, columns=_PAIR_STATUS_COLUMNS),
+        "pairwise_outliers": pd.DataFrame(outlier_rows, columns=_OUTLIER_COLUMNS),
     }
 
 
@@ -349,12 +390,13 @@ def _markdown(frames: dict[str, Any]) -> str:
         f"{target.to_markdown(index=False, floatfmt='.3f')}\n\n"
         "## Pairwise comparison\n\n"
         "Signed differences are Target A minus Target B and numerical metrics use only rows "
-        "where both targets returned `ok`.\n\n"
+        "where both targets returned `ok`. Undefined statistics indicate zero comparable "
+        "rows; zero support is not a successful numerical comparison.\n\n"
         f"{display_pairs.to_markdown(index=False, floatfmt='.3f')}\n\n"
         "## Non-success status overlap\n\n"
         f"{status_section}\n\n"
         "## Largest discrepancy per pair\n\n"
-        f"{worst.to_markdown(index=False, floatfmt='.3f')}\n"
+        f"{worst.to_markdown(index=False, floatfmt='.3f') if not worst.empty else 'No supported pairwise comparisons.'}\n"
     )
     if "factor_envelopes" in frames:
         envelopes = frames["factor_envelopes"]

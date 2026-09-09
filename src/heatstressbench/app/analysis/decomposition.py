@@ -14,6 +14,60 @@ from heatstressbench.errors import RunError
 from heatstressbench.framework.records import read_object
 
 _RESULT_COLUMNS = ("cycle_ordinal", "row_id", "status", "value")
+_MAIN_COLUMNS = (
+    "metric",
+    "target_a",
+    "target_b",
+    "cycle_ordinal",
+    "case_id",
+    "anchor_id",
+    "row_id",
+    "factor_a",
+    "level_a",
+    "tier_a",
+    "exposure_a",
+    "outcome_scope",
+    "mechanism",
+    "baseline_delta_c",
+    "varied_delta_c",
+    "effect_on_delta_c",
+)
+_INTERACTION_COLUMNS = (
+    *_MAIN_COLUMNS[:13],
+    "factor_b",
+    "level_b",
+    "tier_b",
+    "exposure_b",
+    "baseline_delta_c",
+    "single_a_delta_c",
+    "single_b_delta_c",
+    "joint_delta_c",
+    "interaction_c",
+)
+_STATUS_COLUMNS = (
+    *_MAIN_COLUMNS[:13],
+    "kind",
+    "factor_b",
+    "level_b",
+    "tier_b",
+    "exposure_b",
+    "required_statuses",
+)
+_ENVELOPE_COLUMNS = (
+    "metric",
+    "target_a",
+    "target_b",
+    "anchor_id",
+    "factor",
+    "exposure",
+    "outcome_scope",
+    "mechanism",
+    "contrast_count",
+    "minimum_effect_c",
+    "maximum_effect_c",
+    "maximum_absolute_effect_c",
+    "rms_effect_c",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,9 +373,13 @@ def analyze_metric_contrasts(
                         }
                     )
 
-    main = pd.DataFrame(main_rows)
-    interactions = pd.DataFrame(interaction_rows)
-    statuses = pd.DataFrame(status_rows)
+    main = pd.DataFrame(main_rows) if main_rows else pd.DataFrame(columns=_MAIN_COLUMNS)
+    interactions = (
+        pd.DataFrame(interaction_rows)
+        if interaction_rows
+        else pd.DataFrame(columns=_INTERACTION_COLUMNS)
+    )
+    statuses = pd.DataFrame(status_rows) if status_rows else pd.DataFrame(columns=_STATUS_COLUMNS)
     envelope_rows: list[dict[str, object]] = []
     if not main.empty:
         group_columns = [
@@ -377,7 +435,7 @@ def analyze_metric_contrasts(
         main,
         interactions,
         statuses,
-        pd.DataFrame(envelope_rows),
+        (pd.DataFrame(envelope_rows) if envelope_rows else pd.DataFrame(columns=_ENVELOPE_COLUMNS)),
         pd.DataFrame(effective_rows),
     )
 

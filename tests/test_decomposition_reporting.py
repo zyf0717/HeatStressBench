@@ -5,16 +5,19 @@ from pathlib import Path
 
 import pytest
 
+from heatstressbench.app.analysis import decomposition_reporting as reporting
 from heatstressbench.app.analysis.decomposition import (
     MetricContrastAnalysis,
 )
 from heatstressbench.app.analysis.decomposition_components import PRECOMPONENT_METRICS
 from heatstressbench.app.analysis.decomposition_contributions import (
+    CONTRIBUTION_COLUMNS,
     ComponentContributionAnalysis,
 )
 from heatstressbench.app.analysis.decomposition_mechanisms import MechanismAnalysis
 from heatstressbench.app.analysis.decomposition_reporting import (
     DecompositionAnalysis,
+    analyze_decomposition,
     write_decomposition_analysis,
 )
 from heatstressbench.errors import RunError
@@ -176,3 +179,104 @@ def test_hierarchical_writer_inventory_manifest_and_stopping_rule(tmp_path: Path
     with pytest.raises(RunError, match="already exists"):
         write_decomposition_analysis(analysis, output)
     write_decomposition_analysis(analysis, output, overwrite=True)
+
+
+def test_empty_contributions_flow_through_analysis_reporting_and_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = tmp_path / "run"
+    dataset = run / "dataset"
+    dataset.mkdir(parents=True)
+    pd.DataFrame({"row_id": ["r1"], "air_temperature_c": [20.0]}).to_csv(
+        dataset / "workload.csv", index=False
+    )
+    cases = pd.DataFrame(
+        [
+            {
+                "case_id": "baseline",
+                "row_id": "r1",
+                "anchor_id": "anchor",
+                "kind": "baseline",
+                "factor_a": "",
+                "level_a": "",
+                "tier_a": "",
+                "factor_b": "",
+                "level_b": "",
+                "tier_b": "",
+                "baseline_row_id": "r1",
+                "factor_a_row_id": "",
+                "factor_b_row_id": "",
+                "mechanism": "reference",
+            }
+        ]
+    )
+    cases.to_csv(dataset / "design-cases.csv", index=False)
+    (dataset / "design.json").write_bytes(canonical_json({"target_policies": {"a": {}, "b": {}}}))
+    record = {
+        "id": "empty-contributions",
+        "dataset": {"schema_id": "hsb-wbgt-decomposition-sweep-v2"},
+        "targets": {
+            target: {"image": {"reference": f"target:{target}", "resolved_id": f"sha256:{target}"}}
+            for target in ("a", "b")
+        },
+    }
+    (run / "run-manifest.json").write_bytes(canonical_json(record))
+
+    frames = {}
+    for target in ("a", "b"):
+        evidence = run / "results" / "all" / "0001" / target / "evidence.csv"
+        evidence.parent.mkdir(parents=True)
+        evidence.write_text("evidence\n", encoding="ascii")
+        frames[target] = pd.DataFrame(
+            [
+                {
+                    "cycle_ordinal": 1,
+                    "row_id": "r1",
+                    "row_ordinal": 1,
+                    "tg_status": "ok",
+                    "tg_c": 20.0,
+                    "tnwb_status": "ok",
+                    "tnwb_c": 20.0,
+                    "wbgt_status": "non-convergent",
+                    "wbgt_c": None,
+                    "relative_humidity_percent": 50.0,
+                    "air_vapour_pressure_hpa": 15.0,
+                    "cosine_solar_zenith": 0.8,
+                    "effective_solar_radiation_w_m2": 500.0,
+                    "effective_direct_fraction": 0.8,
+                    "effective_wind_speed_m_s": 1.0,
+                    "effective_pressure_hpa": 1010.0,
+                    "atmospheric_emissivity": 0.8,
+                    "wet_bulb_saturation_vapour_pressure_hpa": 23.0,
+                }
+            ]
+        )
+    validation = pd.DataFrame(
+        [
+            {
+                "target": target,
+                "rows": 1,
+                "probe_vs_recorded_wbgt_evaluated_rows": 0,
+                "probe_vs_recorded_wbgt_unavailable_rows": 1,
+                "maximum_probe_vs_recorded_wbgt_c": float("nan"),
+                "component_recomposition_evaluated_rows": 0,
+                "component_recomposition_unavailable_rows": 1,
+                "maximum_component_recomposition_error_c": float("nan"),
+            }
+            for target in ("a", "b")
+        ]
+    )
+    monkeypatch.setattr(reporting, "load_decomposition_run", lambda _run: (record, ["a", "b"], 1))
+    monkeypatch.setattr(reporting, "validate_components", lambda _run: (frames, validation))
+
+    analysis = analyze_decomposition(run)
+    output = reporting.default_decomposition_output(run)
+    write_decomposition_analysis(analysis, output)
+
+    assert analysis.contributions.contributions.empty
+    contribution_csv = output / "wbgt-component-contributions.csv"
+    assert contribution_csv.read_text().splitlines() == [",".join(CONTRIBUTION_COLUMNS)]
+    assert (output / "status-pathologies.csv").read_text().startswith("record_type,target,")
+    assert "zero mutually-ok rows" in (output / "report.md").read_text()
+    manifest = json.loads((output / "analysis-manifest.json").read_text())
+    assert "wbgt-component-contributions.csv" in manifest["output_sha256"]

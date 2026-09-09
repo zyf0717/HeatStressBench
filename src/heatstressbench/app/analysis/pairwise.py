@@ -488,10 +488,6 @@ def analyze_run(root: Path) -> RunAnalysis:
                     raise RunError(f"run analysis state is malformed: {shard_id}/{target}")
                 target_durations[target] += duration / 1_000_000_000
 
-    if any(moment.count == 0 for moment in target_moments.values()) or any(
-        stats.differences.count == 0 for stats in pair_stats.values()
-    ):
-        raise RunError("run analysis has no mutually successful results")
     frames = _frames(
         root,
         run,

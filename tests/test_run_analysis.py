@@ -256,6 +256,30 @@ def _run(tmp_path: Path, *, cycles: int = 1) -> Path:
     return root
 
 
+def _set_component_support(
+    root: Path,
+    targets: tuple[str, ...],
+    components: tuple[str, ...],
+    supported,
+) -> None:
+    for ordinal in (1, 2):
+        for target in targets:
+            path = root / "results" / "2025-01-01" / f"{ordinal:04d}" / target / "results.parquet"
+            values = pq.read_table(path).to_pydict()
+            for component in components:
+                for index, row_id in enumerate(values["row_id"]):
+                    if not supported(int(str(row_id).rsplit("-", 1)[1])):
+                        values[f"{component}_status"][index] = "non-convergent"
+                        values[f"{component}_c"][index] = None
+            pq.write_table(
+                pa.Table.from_pydict(values, schema=SCHEMA),
+                path,
+                compression="zstd",
+                use_dictionary=["wbgt_status", "tg_status", "tnwb_status"],
+                use_byte_stream_split=["wbgt_c", "tg_c", "tnwb_c"],
+            )
+
+
 def _pair(analysis, left: str, right: str, component: str = "wbgt"):
     rows = analysis.frames["pairwise_summary"]
     return rows[
@@ -325,6 +349,67 @@ def test_analysis_combines_multiple_cycles_and_shards(tmp_path: Path) -> None:
     comparison = _pair(analysis, "argonne-liljegren-c", "kwodzicki-pywbgt")
     assert comparison["total_rows"] == 24
     assert comparison["mutually_ok_rows"] == 20
+
+
+def test_analysis_retains_supported_pairs_when_one_component_has_no_support(
+    tmp_path: Path,
+) -> None:
+    root = _run(tmp_path)
+    _set_component_support(root, ("thermofeel",), ("tnwb",), lambda _row: False)
+
+    analysis = analyze_run(root)
+
+    supported = _pair(analysis, "heatstress", "heatstress-r", "tnwb")
+    assert supported["mutually_ok_rows"] == 12
+    unsupported = _pair(analysis, "thermofeel", "heatstress", "tnwb")
+    assert unsupported["mutually_ok_rows"] == 0
+    assert unsupported["within_1_0_c_count"] == 0
+    assert pd.isna(unsupported["mean_delta_a_minus_b_c"])
+    assert pd.isna(unsupported["within_1_0_c_percentage"])
+
+
+def test_analysis_reports_zero_overlap_for_disjoint_successes(tmp_path: Path) -> None:
+    root = _run(tmp_path)
+    _set_component_support(root, ("heatstress",), ("tnwb",), lambda row: row % 2 == 0)
+    _set_component_support(root, ("heatstress-r",), ("tnwb",), lambda row: row % 2 == 1)
+
+    analysis = analyze_run(root)
+    comparison = _pair(analysis, "heatstress", "heatstress-r", "tnwb")
+
+    assert comparison["mutually_ok_rows"] == 0
+    assert comparison["matched_success_percentage"] == 0
+    assert pd.isna(comparison["maximum_absolute_delta_c"])
+
+
+def test_all_unsuccessful_run_writes_diagnostic_report_and_header_only_outliers(
+    tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "heatstressbench.app.provenance.resolve_source_identity",
+        lambda: {
+            "git_commit": "a" * 40,
+            "source": "environment",
+            "source_state": "clean",
+            "version": "1.0.0.dev0",
+        },
+    )
+    root = _run(tmp_path)
+    _set_component_support(root, tuple(TARGETS), ("wbgt", "tg", "tnwb"), lambda _row: False)
+
+    assert main(["analyze", str(root), "--json"]) == 0
+    capsys.readouterr()
+    output = default_analysis_output(root)
+    target = pd.read_csv(output / "target-summary.csv")
+    pairs = pd.read_csv(output / "pairwise-summary.csv")
+    outliers = pd.read_csv(output / "pairwise-outliers.csv")
+
+    assert target["ok_rows"].eq(0).all()
+    assert target["mean_value_c"].isna().all()
+    assert pairs["mutually_ok_rows"].eq(0).all()
+    assert pairs["within_1_0_c_count"].eq(0).all()
+    assert pairs["rmse_c"].isna().all()
+    assert outliers.empty
+    assert "No supported pairwise comparisons" in (output / "report.md").read_text()
 
 
 def test_analysis_writes_stable_csv_markdown_and_cli_output(

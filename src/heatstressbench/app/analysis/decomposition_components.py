@@ -239,7 +239,10 @@ def read_component_frame(path: Path) -> Any:
             raise RunError(f"unknown component status: {path}")
         values = pd.to_numeric(frame[value_column], errors="coerce")
         ok = frame[status_column].eq("ok")
-        if values[ok].isna().any() or frame.loc[~ok, value_column].ne("").any():
+        if (
+            not np.isfinite(values[ok].to_numpy(dtype=float)).all()
+            or frame.loc[~ok, value_column].ne("").any()
+        ):
             raise RunError(f"component status/value semantics differ: {path}")
         frame[value_column] = values
     wet_ok = frame["tnwb_status"].eq("ok")
@@ -309,11 +312,14 @@ def validate_components(
             raise RunError(f"component probe WBGT statuses differ for {target}")
         mutually_ok = component["wbgt_status"].eq("ok")
         recorded_values = pd.to_numeric(recorded["wbgt_c"], errors="coerce")
+        probe_evaluated = int(mutually_ok.sum())
         probe_delta = np.abs(
             component.loc[mutually_ok, "wbgt_c"].to_numpy(dtype=float)
             - recorded_values[mutually_ok].to_numpy(dtype=float)
         )
-        probe_max = float(probe_delta.max(initial=0.0))
+        if not np.isfinite(probe_delta).all():
+            raise RunError(f"component probe comparison is non-finite for {target}")
+        probe_max = float(probe_delta.max()) if probe_evaluated else float("nan")
         if probe_max > PROBE_REPRODUCTION_TOLERANCE_C:
             raise RunError(f"component probe does not reproduce recorded WBGT for {target}")
         workload = pd.read_csv(
@@ -328,18 +334,30 @@ def validate_components(
         )
         if reference_air is None:
             reference_air = air
-        elif not np.array_equal(reference_air, air):
+        elif not np.array_equal(reference_air, air, equal_nan=True):
             raise RunError("cross-target air temperature differs")
-        components_ok = component["tg_status"].eq("ok") & component["tnwb_status"].eq("ok")
+        components_ok = (
+            component["wbgt_status"].eq("ok")
+            & component["tg_status"].eq("ok")
+            & component["tnwb_status"].eq("ok")
+        )
+        recomposition_evaluated = int(components_ok.sum())
+        evaluated_air = air[components_ok]
+        if not np.isfinite(evaluated_air).all():
+            raise RunError(f"component recomposition air temperature is non-finite for {target}")
         recomposed = (
-            0.1 * air[components_ok]
+            0.1 * evaluated_air
             + 0.2 * component.loc[components_ok, "tg_c"].to_numpy(dtype=float)
             + 0.7 * component.loc[components_ok, "tnwb_c"].to_numpy(dtype=float)
         )
         recomposition_delta = np.abs(
             recomposed - component.loc[components_ok, "wbgt_c"].to_numpy(dtype=float)
         )
-        recomposition_max = float(recomposition_delta.max(initial=0.0))
+        if not np.isfinite(recomposed).all() or not np.isfinite(recomposition_delta).all():
+            raise RunError(f"component recomposition is non-finite for {target}")
+        recomposition_max = (
+            float(recomposition_delta.max()) if recomposition_evaluated else float("nan")
+        )
         if recomposition_max > COMPONENT_RECOMPOSITION_TOLERANCE_C:
             raise RunError(f"component recomposition differs for {target}")
         validation_rows.append(
@@ -349,7 +367,13 @@ def validate_components(
                 "globe_ok": int(component["tg_status"].eq("ok").sum()),
                 "natural_wet_bulb_ok": int(component["tnwb_status"].eq("ok").sum()),
                 "wbgt_ok": int(mutually_ok.sum()),
+                "probe_vs_recorded_wbgt_evaluated_rows": probe_evaluated,
+                "probe_vs_recorded_wbgt_unavailable_rows": len(component) - probe_evaluated,
                 "maximum_probe_vs_recorded_wbgt_c": probe_max,
+                "component_recomposition_evaluated_rows": recomposition_evaluated,
+                "component_recomposition_unavailable_rows": (
+                    len(component) - recomposition_evaluated
+                ),
                 "maximum_component_recomposition_error_c": recomposition_max,
             }
         )

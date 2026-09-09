@@ -75,6 +75,49 @@ _MECHANISM_DIAGNOSTICS: dict[tuple[str, str], tuple[str, str]] = {
         "wet-bulb-vapour-pressure-ratio",
     ),
 }
+_MECHANISM_SUMMARY_COLUMNS = (
+    "target_a",
+    "target_b",
+    "anchor_id",
+    "factor",
+    "mechanism",
+    "component",
+    "contrast_count",
+    "effective_state_metric",
+    "maximum_absolute_effective_state_contrast",
+    "forcing_metric",
+    "maximum_absolute_forcing_contrast",
+    "maximum_absolute_component_contrast_c",
+    "component_wbgt_weight",
+    "pair_mean_absolute_weighted_contribution_c",
+)
+_PATHOLOGY_COLUMNS = (
+    "record_type",
+    "target",
+    "target_a",
+    "target_b",
+    "cycle_ordinal",
+    "row_id",
+    "component",
+    "status",
+    "case_ids",
+    "mechanism",
+    "design_tier",
+    "required_statuses",
+)
+_PATHOLOGY_BREAKDOWN_COLUMNS = (
+    "record_type",
+    "target",
+    "target_a",
+    "target_b",
+    "component",
+    "status",
+    "mechanism",
+    "design_tier",
+    "unique_source_rows",
+    "target_component_pathology_records",
+    "pairwise_unavailable_rows",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +251,7 @@ def _mechanism_summary(
                     "pair_mean_absolute_weighted_contribution_c": weighted,
                 }
             )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=_MECHANISM_SUMMARY_COLUMNS)
 
 
 def _ranked_findings(analysis: MetricContrastAnalysis, pd: Any) -> Any:
@@ -359,7 +402,7 @@ def _status_pathologies(
                     "required_statuses": record.required_statuses,
                 }
             )
-    detail = pd.DataFrame(rows)
+    detail = pd.DataFrame(rows, columns=_PATHOLOGY_COLUMNS)
     if detail.empty:
         empty_summary = pd.DataFrame(
             [
@@ -370,7 +413,7 @@ def _status_pathologies(
                 }
             ]
         )
-        return detail, empty_summary, pd.DataFrame()
+        return detail, empty_summary, pd.DataFrame(columns=_PATHOLOGY_BREAKDOWN_COLUMNS)
     target_records = detail[detail["record_type"].eq("target-component")]
     pair_records = detail[detail["record_type"].eq("contrast")]
     target_identity = ["target", "component", "cycle_ordinal", "row_id", "status"]
@@ -416,7 +459,7 @@ def _status_pathologies(
                 "pairwise_unavailable_rows": len(pair_group.drop_duplicates(pair_identity)),
             }
         )
-    return detail, summary, pd.DataFrame(breakdown_rows)
+    return detail, summary, pd.DataFrame(breakdown_rows, columns=_PATHOLOGY_BREAKDOWN_COLUMNS)
 
 
 def analyze_mechanisms(
