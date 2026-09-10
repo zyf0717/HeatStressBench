@@ -708,6 +708,8 @@ def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
     assert "target-source/src/WBGT.c" not in dockerfile
     assert "target-source/src/coszenith.c" not in dockerfile
     assert "target-source/src/WBGT.so" not in dockerfile
+    assert dockerfile.count("s/^# deb /deb [check-valid-until=no] /") == 2
+    assert dockerfile.count("/^deb http:/d") == 2
 
 
 def test_kong_huber_adapter_selects_minimum_native_call_partition() -> None:

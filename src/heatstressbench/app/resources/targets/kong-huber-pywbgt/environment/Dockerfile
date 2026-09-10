@@ -4,7 +4,11 @@ FROM ${PYTHON_IMAGE} AS build
 ARG TARGET_COMMIT
 ARG TARGET_VERSION
 
-RUN test "${TARGET_COMMIT}" = b40942b66184e20efbcdc267d672aed009390956 \
+RUN sed -i \
+        -e 's/^# deb /deb [check-valid-until=no] /' \
+        -e '/^deb http:/d' \
+        /etc/apt/sources.list \
+    && test "${TARGET_COMMIT}" = b40942b66184e20efbcdc267d672aed009390956 \
     && test "${TARGET_VERSION}" = 1.0.0 \
     && apt-get update \
     && apt-get install --yes --no-install-recommends build-essential \
@@ -50,7 +54,11 @@ LABEL org.opencontainers.image.title="HeatStressBench Kong-Huber PyWBGT target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 
-RUN apt-get update \
+RUN sed -i \
+        -e 's/^# deb /deb [check-valid-until=no] /' \
+        -e '/^deb http:/d' \
+        /etc/apt/sources.list \
+    && apt-get update \
     && apt-get install --yes --no-install-recommends libgomp1=10.2.1-6 \
     && rm -rf /var/lib/apt/lists/*
 
