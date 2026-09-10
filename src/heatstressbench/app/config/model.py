@@ -32,6 +32,7 @@ class TargetConfig:
     supports: tuple[str, ...]
     enabled: bool
     wind_height_m: int
+    wind_terrain: str | None
     version_support: str = "tested"
     catalogue_sha256: str = ""
     catalogue_entry_sha256: str | None = None

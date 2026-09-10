@@ -26,6 +26,7 @@ from heatstressbench.app.run.engine.planning import (
 from heatstressbench.app.run.engine.recovery import load_manifest, run_shards
 from heatstressbench.app.run.evidence import record_unit_verification, seal_verification_coverage
 from heatstressbench.app.run.state import read_run_state, set_phase, unit, write_unit
+from heatstressbench.app.wind import effective_wind_terrains
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import safe_relative, sha256_file
@@ -112,8 +113,13 @@ def verify_shard(
     if not isinstance(target_order, list):
         raise RunError("run target order differs")
     wind_heights = execution.get("wind_height_m")
+    wind_terrains = execution.get("wind_terrain")
     result_format = execution.get("result_format")
-    if not isinstance(wind_heights, dict) or not isinstance(result_format, str):
+    if (
+        not isinstance(wind_heights, dict)
+        or not isinstance(wind_terrains, dict)
+        or not isinstance(result_format, str)
+    ):
         raise RunError("run result execution identity differs")
     try:
         selected_targets = tuple(target_order)
@@ -121,6 +127,7 @@ def verify_shard(
             selected_targets,
             wind_heights,
         )
+        effective_wind_terrains(selected_targets, wind_terrains)
         materialized = adapter.materialize_target_shards(
             dataset, shard, temporary / "workloads", selected_targets, wind_heights
         )

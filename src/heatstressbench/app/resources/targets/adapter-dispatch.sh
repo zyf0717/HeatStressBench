@@ -54,7 +54,7 @@ if [ "$4" = comparison ] || [ "$4" = decomposition ]; then
       /opt/decomposition-adapter.jl "$1" "$component_path" "$5" "$6" ;;
     python) HSB_COMPONENT_EVIDENCE="$component_evidence" HSB_RESULT_LAYOUT="$result_layout" \
       HSB_SELECTED_ADAPTER="$adapter" /opt/venv/bin/python \
-      /opt/decomposition-adapter.py "$1" "$component_path" "$5" "$target_id" ;;
+      /opt/decomposition-adapter.py "$1" "$component_path" "$5" "$target_id" "$6" ;;
     r) HSB_COMPONENT_EVIDENCE="$component_evidence" HSB_RESULT_LAYOUT="$result_layout" Rscript --vanilla \
       /opt/decomposition-adapter.R "$1" "$component_path" "$5" "$target_id" "$6" ;;
     shell)

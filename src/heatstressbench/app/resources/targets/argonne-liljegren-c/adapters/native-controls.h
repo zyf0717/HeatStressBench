@@ -8,11 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static double native_vertical_temperature_difference_c(const char *path)
+static char *read_configuration(const char *path)
 {
-    static const char object_marker[] = "\"native_controls\":{";
-    static const char object_end_marker[] = "},\"operation_id\":";
-    static const char value_marker[] = "\"vertical_temperature_difference_c\":\"";
     FILE *stream = fopen(path, "rb");
     if (stream == NULL) fail("cannot open run configuration");
     if (fseek(stream, 0, SEEK_END) != 0) fail("run configuration differs");
@@ -25,6 +22,15 @@ static double native_vertical_temperature_difference_c(const char *path)
         fail("cannot read run configuration");
     content[length] = '\0';
 
+    return content;
+}
+
+static double native_vertical_temperature_difference_c(const char *path)
+{
+    static const char object_marker[] = "\"native_controls\":{";
+    static const char object_end_marker[] = "},\"operation_id\":";
+    static const char value_marker[] = "\"vertical_temperature_difference_c\":\"";
+    char *content = read_configuration(path);
     char *object = strstr(content, object_marker);
     char *object_end = object == NULL ? NULL : strstr(object, object_end_marker);
     char *value = object == NULL ? NULL : strstr(object, value_marker);
@@ -40,6 +46,20 @@ static double native_vertical_temperature_difference_c(const char *path)
         fail("vertical temperature control differs");
     free(content);
     return result;
+}
+
+static int native_wind_terrain_urban(const char *path)
+{
+    static const char urban_marker[] =
+        "\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}";
+    static const char rural_marker[] =
+        "\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}";
+    char *content = read_configuration(path);
+    int urban_valid = strstr(content, urban_marker) != NULL;
+    int rural_valid = strstr(content, rural_marker) != NULL;
+    if (urban_valid == rural_valid) fail("terrain control differs");
+    free(content);
+    return urban_valid;
 }
 
 #endif

@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from heatstressbench.app.catalog import load
-from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
+from heatstressbench.app.wind import (
+    CONFIGURABLE_WIND_TARGETS,
+    CONFIGURABLE_WIND_TERRAIN_TARGETS,
+)
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
 
@@ -152,7 +155,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "heatstress-r": {"workers": "1"},
     "heatstress-jl": {
         "diagnostics": "component-and-wind-height-aware",
-        "terrain": "rural",
+        "terrain": "urban",
         "vertical_temperature_difference_c": "-1",
         "wind_height_policy": "liljegren-stability-power-law",
         "workers": "1",
@@ -160,7 +163,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "argonne-liljegren-c": {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
-        "terrain": "rural",
+        "terrain": "urban",
         "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
         "vertical_temperature_difference_policy": (
             _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
@@ -177,7 +180,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "mdljts-wbgt": {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
-        "terrain": "rural",
+        "terrain": "urban",
         "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
         "vertical_temperature_difference_policy": (
             _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
@@ -214,6 +217,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     },
     "kwodzicki-pywbgt": {
         "radiation_partition": "target-derived",
+        "terrain": "urban",
         "timestamp": {
             "averaging_period_minutes": "60",
             "effective_geometry_time": "interval-midpoint",
@@ -232,23 +236,23 @@ _MAPPING_REVISIONS = {
     "nasa-power": {
         "heatstress": "heatstress-nasa-power-native-v4",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
-        "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v2",
-        "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v3",
-        "mdljts-wbgt": "mdljts-wbgt-nasa-power-native-v1",
+        "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v3",
+        "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v4",
+        "mdljts-wbgt": "mdljts-wbgt-nasa-power-native-v2",
         "meteor": "meteor-nasa-power-native-v1",
         "kong-huber-pywbgt": "kong-huber-pywbgt-nasa-power-native-v3",
-        "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v2",
+        "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v3",
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
     "era5": {
         "heatstress": "heatstress-era5-global-native-v4",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
-        "heatstress-jl": "heatstress-jl-era5-global-wind-height-v3",
-        "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v3",
-        "mdljts-wbgt": "mdljts-wbgt-era5-global-native-v1",
+        "heatstress-jl": "heatstress-jl-era5-global-wind-height-v4",
+        "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v4",
+        "mdljts-wbgt": "mdljts-wbgt-era5-global-native-v2",
         "meteor": "meteor-era5-global-native-v2",
         "kong-huber-pywbgt": "kong-huber-pywbgt-era5-global-native-v3",
-        "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v2",
+        "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v3",
         "thermofeel": "thermofeel-era5-global-native-v2",
     },
 }
@@ -388,7 +392,7 @@ def _realistic(variant: str, target: str, version: str) -> dict[str, object]:
         "format_version": TARGET_CONFIGURATION_FORMAT_VERSION,
         "mapping_revision": _MAPPING_REVISIONS[variant][target],
         "mode": "native-use",
-        "native_controls": _NATIVE_CONTROLS[target],
+        "native_controls": dict(_NATIVE_CONTROLS[target]),
         "operation_id": _OPERATION,
         "source": source,
         "target_id": target,
@@ -476,6 +480,7 @@ def resolve_target_configuration(
     version: str | None = None,
     *,
     wind_height_m: int = 10,
+    wind_terrain: str | None = None,
 ) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
 
@@ -498,6 +503,12 @@ def resolve_target_configuration(
         or (target not in CONFIGURABLE_WIND_TARGETS and wind_height_m != 10)
     ):
         raise TargetError(f"target wind height is unavailable: {target}/{wind_height_m}")
+    if target in CONFIGURABLE_WIND_TERRAIN_TARGETS:
+        wind_terrain = "urban" if wind_terrain is None else wind_terrain
+        if not isinstance(wind_terrain, str) or wind_terrain not in ("urban", "rural"):
+            raise TargetError(f"target wind terrain is unavailable: {target}/{wind_terrain}")
+    elif wind_terrain is not None:
+        raise TargetError(f"target wind terrain is unavailable: {target}/{wind_terrain}")
     if variant == "generated":
         value = _generated(target, resolved_version, capability, capability_digest)
     elif variant == "decomposition":
@@ -509,6 +520,16 @@ def resolve_target_configuration(
     if target in CONFIGURABLE_WIND_TARGETS:
         value["wind_input"] = _wind_input(variant, wind_height_m)
         value["configuration_id"] = f"hsb-resolved-wbgt-{variant}-{target}-wind-{wind_height_m}m-v4"
+    if wind_terrain is not None:
+        controls = value["controls"]
+        assert isinstance(controls, dict)
+        controls["wind_terrain"] = {"kind": "scalar", "value": wind_terrain}
+        native_controls = value.get("native_controls")
+        if isinstance(native_controls, dict):
+            native_controls["terrain"] = wind_terrain
+        value["configuration_id"] = (
+            f"hsb-resolved-wbgt-{variant}-{target}-wind-terrain-{wind_terrain}-v4"
+        )
     content = canonical_json(value)
     return ResolvedTargetConfiguration(
         str(value["configuration_id"]),

@@ -47,7 +47,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
         "git_tree_sha1": "236117208d7d393ab4aff4a2b3bf6a6f553d0ecc",
         "version": "0.5.0",
     }
-    assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v2"
+    assert resolved.adapter_profile == "heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v3"
 
     intermediate = resolve_version("heatstress-jl", "0.4.0")
     assert intermediate.support == "tested"
@@ -55,7 +55,7 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
         "git_tree_sha1": "d8673dbaf86b8034bbc24481137551149415ee60",
         "version": "0.4.0",
     }
-    assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v2"
+    assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v3"
 
 
 def test_kong_huber_catalogue_binds_exact_commit_tree_and_qualified_coverage() -> None:

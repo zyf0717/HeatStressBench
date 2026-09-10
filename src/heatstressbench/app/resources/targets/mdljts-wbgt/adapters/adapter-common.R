@@ -41,6 +41,17 @@ mdljts_native_dT <- function(content) {
   result
 }
 
+mdljts_wind_terrain <- function(content) {
+  urban <- grepl(
+    '"wind_terrain":\\{"kind":"scalar","value":"urban"\\}', content
+  )
+  rural <- grepl(
+    '"wind_terrain":\\{"kind":"scalar","value":"rural"\\}', content
+  )
+  if (urban == rural) mdljts_fail("terrain control differs")
+  if (urban) 1L else 0L
+}
+
 mdljts_read_input <- function(path, native_use) {
   input <- tryCatch(
     read.csv(path, stringsAsFactors = FALSE, check.names = FALSE),
@@ -89,7 +100,7 @@ mdljts_controls <- function(input, native_use, config_text) {
     zspeed = rep(if (native_use) 10 else 2, n),
     dT = rep(if (native_use) mdljts_native_dT(config_text) else 0, n),
     pressure = if (native_use) input$pressure_hpa else rep(1010, n),
-    urban = rep.int(0L, n)
+    urban = rep.int(mdljts_wind_terrain(config_text), n)
   )
 }
 

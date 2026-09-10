@@ -117,6 +117,7 @@ def configured_targets(
     expected: dict[str, object] | None = None,
     *,
     wind_heights: dict[str, int] | None = None,
+    wind_terrains: dict[str, str] | None = None,
 ) -> tuple[dict[str, dict[str, object]], dict[str, ResolvedTargetConfiguration]]:
     if set(images) != set(target_order) or any(not valid_image(image) for image in images.values()):
         raise RunError("run image identities differ")
@@ -137,6 +138,7 @@ def configured_targets(
             configuration_variant,
             image_version,
             wind_height_m=(wind_heights or {}).get(target, 10),
+            wind_terrain=(wind_terrains or {}).get(target),
         )
         configurations[target] = configuration
         records[target] = {

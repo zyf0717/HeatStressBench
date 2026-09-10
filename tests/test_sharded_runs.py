@@ -111,6 +111,12 @@ def _run_definition(maximum_materializers: int, maximum_workers: int) -> dict[st
         "execution": {
             "target_order": list(TARGETS),
             "wind_height_m": dict.fromkeys(TARGETS, 10),
+            "wind_terrain": {
+                target: "urban"
+                for target in TARGETS
+                if target
+                in {"argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt"}
+            },
         },
         "scheduler": {
             "maximum_materializers": maximum_materializers,
@@ -308,6 +314,17 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
                     "result_format": "csv",
                     "target_order": list(TARGETS),
                     "wind_height_m": dict.fromkeys(TARGETS, 10),
+                    "wind_terrain": {
+                        target: "urban"
+                        for target in TARGETS
+                        if target
+                        in {
+                            "argonne-liljegren-c",
+                            "heatstress-jl",
+                            "kwodzicki-pywbgt",
+                            "mdljts-wbgt",
+                        }
+                    },
                 },
                 "targets": {},
             },

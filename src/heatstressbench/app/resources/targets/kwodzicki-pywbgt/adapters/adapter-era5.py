@@ -40,6 +40,21 @@ def fail(message: str) -> None:
     raise SystemExit(2)
 
 
+def wind_terrain(config: dict[str, object]) -> int:
+    controls = config.get("controls")
+    control = controls.get("wind_terrain") if isinstance(controls, dict) else None
+    if control == {"kind": "scalar", "value": "urban"}:
+        terrain = "urban"
+    elif control == {"kind": "scalar", "value": "rural"}:
+        terrain = "rural"
+    else:
+        fail("terrain control differs")
+    native = config.get("native_controls")
+    if not isinstance(native, dict) or native.get("terrain") != terrain:
+        fail("native terrain control differs")
+    return int(terrain == "urban")
+
+
 def load(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray, np.ndarray]:
     with path.open(encoding="ascii", newline="") as stream:
         reader = csv.DictReader(stream)
@@ -70,7 +85,7 @@ def load(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray, np.n
     return [row["row_id"] for row in records], values, times, geometry_times
 
 
-def calculate(values: dict[str, np.ndarray], times: np.ndarray) -> np.ndarray:
+def calculate(values: dict[str, np.ndarray], times: np.ndarray, urban: int) -> np.ndarray:
     size = len(times)
     result = pywbgt.wbgt(
         times,
@@ -82,7 +97,7 @@ def calculate(values: dict[str, np.ndarray], times: np.ndarray) -> np.ndarray:
         units.Quantity(values["dew_point_c"], "degree_Celsius"),
         units.Quantity(values["wind_speed_m_s"], "meter/second"),
         method="liljegren",
-        urban=np.zeros(size, dtype=np.int32),
+        urban=np.full(size, urban, dtype=np.int32),
         gmt=0,
         avg=AVERAGING_PERIOD_MINUTES,
         zspeed=units.Quantity(10.0, "meter"),
@@ -124,6 +139,7 @@ def main(arguments: list[str]) -> None:
         "supplied_target_timestamp": "interval-end",
     }:
         fail("timestamp control differs")
+    urban = wind_terrain(config)
     row_ids, values, times, _geometry_times = load(input_path)
     results = output_dir / "results.csv"
     compute_duration_ns = 0
@@ -131,7 +147,7 @@ def main(arguments: list[str]) -> None:
         stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
         for cycle in range(1, cycles + 1):
             started_ns = time.perf_counter_ns()
-            calculated = calculate(values, times)
+            calculated = calculate(values, times, urban)
             compute_duration_ns += time.perf_counter_ns() - started_ns
             for ordinal, (row_id, value) in enumerate(zip(row_ids, calculated, strict=True), 1):
                 status = "ok" if math.isfinite(float(value)) else "non-convergent"
@@ -139,7 +155,7 @@ def main(arguments: list[str]) -> None:
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()
     manifest = {
-        "adapter_revision": "kwodzicki-pywbgt-era5-global-native-v2",
+        "adapter_revision": "kwodzicki-pywbgt-era5-global-native-v3",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,

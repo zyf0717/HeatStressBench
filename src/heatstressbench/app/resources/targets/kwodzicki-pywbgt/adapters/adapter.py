@@ -47,6 +47,21 @@ def fail(message: str) -> None:
     raise SystemExit(2)
 
 
+def wind_terrain(config: dict[str, object]) -> int:
+    controls = config.get("controls")
+    control = controls.get("wind_terrain") if isinstance(controls, dict) else None
+    if control == {"kind": "scalar", "value": "urban"}:
+        terrain = "urban"
+    elif control == {"kind": "scalar", "value": "rural"}:
+        terrain = "rural"
+    else:
+        fail("terrain control differs")
+    native = config.get("native_controls")
+    if isinstance(native, dict) and native.get("terrain") != terrain:
+        fail("native terrain control differs")
+    return int(terrain == "urban")
+
+
 def parse_float(value: str, *, field: str, ordinal: int) -> float:
     try:
         parsed = float(value)
@@ -124,7 +139,7 @@ def read_input(
     return row_ids, arrays, np.asarray(timestamps, dtype="datetime64[s]")
 
 
-def calculate(arrays: dict[str, np.ndarray], timestamps: np.ndarray) -> np.ndarray:
+def calculate(arrays: dict[str, np.ndarray], timestamps: np.ndarray, urban: int) -> np.ndarray:
     size = timestamps.size
     try:
         outputs = pywbgt.wbgt(
@@ -137,7 +152,7 @@ def calculate(arrays: dict[str, np.ndarray], timestamps: np.ndarray) -> np.ndarr
             units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
             units.Quantity(arrays["wind_speed_m_s"], "meter/second"),
             method="liljegren",
-            urban=np.zeros(size, dtype=np.int32),
+            urban=np.full(size, urban, dtype=np.int32),
             gmt=0,
             avg=1.0,
             zspeed=units.Quantity(10.0, "meter"),
@@ -188,6 +203,7 @@ def main(arguments: list[str]) -> None:
         fail("run configuration does not support kwodzicki-pywbgt")
     config_digest = hashlib.sha256(config_content).hexdigest()
     target_version = importlib.metadata.version("pywbgt")
+    urban = wind_terrain(config)
 
     decomposition = config.get("source", {}).get("schema_id") == "hsb-wbgt-decomposition-sweep-v2"
     row_ids, arrays, timestamps = read_input(input_path, decomposition=decomposition)
@@ -198,7 +214,7 @@ def main(arguments: list[str]) -> None:
             stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
             for cycle in range(1, cycles + 1):
                 started_ns = time.perf_counter_ns()
-                values = calculate(arrays, timestamps)
+                values = calculate(arrays, timestamps, urban)
                 compute_duration_ns += time.perf_counter_ns() - started_ns
                 for ordinal, (row_id, value) in enumerate(
                     zip(row_ids, values, strict=True), start=1
@@ -214,7 +230,7 @@ def main(arguments: list[str]) -> None:
 
     results_content = results_path.read_bytes()
     manifest = {
-        "adapter_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v3",
+        "adapter_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v4",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,

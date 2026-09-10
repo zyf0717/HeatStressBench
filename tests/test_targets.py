@@ -325,10 +325,13 @@ def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -
 def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
     adapters = Path(targets.__file__).parents[1] / "resources/targets/argonne-liljegren-c/adapters"
     source = " ".join((adapters / "adapter-realistic.c").read_text().split())
+    generated_source = " ".join((adapters / "adapter.c").read_text().split())
     controls = (adapters / "native-controls.h").read_text()
 
     assert "native_vertical_temperature_difference_c(argv[4])" in source
-    assert "row->wind, 10.0, vertical_temperature_difference_c, 0," in source
+    assert "native_wind_terrain_urban(argv[4])" in source
+    assert "row->wind, 10.0, vertical_temperature_difference_c, urban," in source
+    assert "row->wind_m_s, 2.0, 0.0, urban," in generated_source
     assert '\\"native_controls\\":{' in controls
     assert '\\"vertical_temperature_difference_c\\":\\"' in controls
     assert "-0.052" not in source
@@ -336,8 +339,8 @@ def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control
 
     nasa = (adapters / "adapter-realistic.sh").read_text()
     era5 = (adapters / "adapter-era5.sh").read_text()
-    assert "argonne-liljegren-c-nasa-power-native-v3" in nasa
-    assert "argonne-liljegren-c-era5-global-native-v3" in era5
+    assert "argonne-liljegren-c-nasa-power-native-v4" in nasa
+    assert "argonne-liljegren-c-era5-global-native-v4" in era5
     assert '"$3" "$4"' in nasa
     assert '"$3" "$4"' in era5
     assert "-0.052" not in nasa
@@ -656,6 +659,28 @@ def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> Non
     )
 
     assert "(not decomposition and np.any(direct != 0.8))" in kwodzicki_pywbgt
+
+
+def test_configurable_native_wind_terrain_reaches_each_target_adapter() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+
+    argonne = (resources / "targets/argonne-liljegren-c/adapters/native-controls.h").read_text()
+    assert '\\"wind_terrain\\"' in argonne
+    assert "native_wind_terrain_urban" in argonne
+
+    julia = (resources / "targets/heatstress-jl/adapters/adapter-realistic.jl").read_text()
+    assert "terrain = wind_terrain(config_text)" in julia
+    assert "terrain=terrain" in julia
+
+    mdljts = (resources / "targets/mdljts-wbgt/adapters/adapter-common.R").read_text()
+    assert "mdljts_wind_terrain(config_text)" in mdljts
+
+    kwodzicki = (resources / "targets/kwodzicki-pywbgt/adapters/adapter-realistic.py").read_text()
+    assert "urban = wind_terrain(config)" in kwodzicki
+    assert "urban=np.full(size, urban, dtype=np.int32)" in kwodzicki
+
+    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
+    assert '"$target_id" "$6"' in dispatch
 
 
 def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:

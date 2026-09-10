@@ -34,12 +34,15 @@ from heatstressbench.app.diagnostics import Diagnostic, DiagnosticError
 from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.targets.registry import target_ids
 from heatstressbench.app.targets.versions import default_version, resolve_version
-from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
+from heatstressbench.app.wind import (
+    CONFIGURABLE_WIND_TARGETS,
+    CONFIGURABLE_WIND_TERRAIN_TARGETS,
+)
 from heatstressbench.errors import TargetError
 
 _TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
 _DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
-_TARGET_FIELDS = {"id", "version", "supports", "enabled", "wind_height_m"}
+_TARGET_FIELDS = {"id", "version", "supports", "enabled", "wind_height_m", "wind_terrain"}
 _RUN_FIELDS = {
     "purpose",
     "output_root",
@@ -406,6 +409,32 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         )
                     )
                 wind_height = 10
+            wind_terrain = target_raw.get("wind_terrain", "urban")
+            if target_id in CONFIGURABLE_WIND_TERRAIN_TARGETS:
+                if not isinstance(wind_terrain, str) or wind_terrain not in ("urban", "rural"):
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_SCHEMA",
+                            f"{prefix}.wind_terrain must be urban or rural",
+                            field=f"{prefix}.wind_terrain",
+                            target=target_id,
+                        )
+                    )
+                    wind_terrain = "urban"
+            else:
+                if "wind_terrain" in target_raw:
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_INCOMPATIBLE_FIELDS",
+                            f"{target_id} does not expose a selectable wind terrain",
+                            field=f"{prefix}.wind_terrain",
+                            target=target_id,
+                            hint="Remove wind_terrain; this target's wind treatment is fixed.",
+                        )
+                    )
+                wind_terrain = None
             recipe = catalog[target_id]
             catalog_supports = _target_supports(recipe, metric_operations)
             resolved_version = None
@@ -500,6 +529,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                     catalog_supports,
                     enabled,
                     int(wind_height),
+                    wind_terrain,
                     resolved_version.support,
                     resolved_version.catalogue_sha256,
                     resolved_version.entry_sha256,
@@ -772,6 +802,11 @@ def template_yaml() -> str:
                 f"    version: {default_version(target_id)}",
                 f"    supports: [{supports}]",
                 *(("    wind_height_m: 2",) if target_id in CONFIGURABLE_WIND_TARGETS else ()),
+                *(
+                    ("    wind_terrain: urban",)
+                    if target_id in CONFIGURABLE_WIND_TERRAIN_TARGETS
+                    else ()
+                ),
                 "    enabled: true",
             )
         )

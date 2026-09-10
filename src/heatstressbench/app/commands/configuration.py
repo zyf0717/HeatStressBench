@@ -80,6 +80,7 @@ def validate(args: argparse.Namespace) -> int:
                 "resolved_version": target.resolved_version,
                 "version_support": target.version_support,
                 "wind_height_m": target.wind_height_m,
+                "wind_terrain": target.wind_terrain,
                 "enabled": target.enabled,
             }
             for target in resolved.targets

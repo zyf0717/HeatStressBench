@@ -25,7 +25,7 @@ flowchart TD
     selection --> shards["Create deterministic bounded shards"]
 
     shards --> materializer["Host-side target API projection"]
-    targetConfig["Target capabilities and effective wind height"] --> materializer
+    targetConfig["Target capabilities, wind height, and terrain"] --> materializer
     wind["Canonical 10 m wind or native NASA POWER WS2M and WS10M"] --> materializer
     materializer --> workloads["Per-target workload CSVs"]
     materializer --> maps["Row maps, digests, and rejection counts"]

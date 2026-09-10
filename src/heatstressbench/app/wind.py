@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -10,6 +10,28 @@ if TYPE_CHECKING:
     import numpy as np
 
 CONFIGURABLE_WIND_TARGETS = frozenset({"heatstress", "heatstress-r", "meteor"})
+CONFIGURABLE_WIND_TERRAIN_TARGETS = frozenset(
+    {"argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt"}
+)
+
+
+def effective_wind_terrains(
+    targets: tuple[str, ...], values: Mapping[str, object] | None = None
+) -> dict[str, str]:
+    """Validate and complete native wind-terrain selections."""
+
+    from heatstressbench.errors import RunError
+
+    expected = set(targets) & CONFIGURABLE_WIND_TERRAIN_TARGETS
+    supplied = {} if values is None else dict(values)
+    if values is not None and set(supplied) != expected:
+        raise RunError("target wind-terrain configuration differs")
+    result = {target: supplied.get(target, "urban") for target in targets if target in expected}
+    if any(
+        not isinstance(value, str) or value not in ("urban", "rural") for value in result.values()
+    ):
+        raise RunError("target wind terrain differs")
+    return result
 
 
 def wind_speed_2m_liljegren(

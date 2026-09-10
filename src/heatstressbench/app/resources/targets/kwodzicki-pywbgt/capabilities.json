@@ -61,9 +61,9 @@
       "value": "-1"
     },
     "wind_environment": {
-      "mapping": "pywbgt.wbgt urban=false",
-      "mode": "fixed",
-      "value": "rural"
+      "mapping": "pywbgt.wbgt urban",
+      "mode": "configurable",
+      "value": "urban"
     },
     "wind_measurement_height_m": {
       "mapping": "pywbgt.wbgt zspeed",
@@ -99,7 +99,7 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v1",
+  "mapping_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
   "target_id": "kwodzicki-pywbgt"

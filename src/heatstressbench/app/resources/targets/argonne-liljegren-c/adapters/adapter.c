@@ -285,7 +285,8 @@ static unsigned long long write_results(
     const char *path,
     const InputRow *rows,
     size_t row_count,
-    long cycles
+    long cycles,
+    int urban
 )
 {
     unsigned long long compute_duration_ns = 0;
@@ -329,7 +330,7 @@ static unsigned long long write_results(
                 row->wind_m_s,
                 2.0,
                 0.0,
-                0,
+                urban,
                 &estimated_speed,
                 &globe,
                 &natural_wet_bulb,
@@ -385,8 +386,8 @@ static unsigned long long write_results(
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fail("expected INPUT RESULTS CYCLES MODE");
+    if (argc != 6) {
+        fail("expected INPUT RESULTS CYCLES MODE URBAN");
     }
     if (setlocale(LC_NUMERIC, "C") == NULL) {
         fail("cannot select C numeric locale");
@@ -398,8 +399,13 @@ int main(int argc, char **argv)
     if (!decomposition && strcmp(argv[4], "generated") != 0) {
         fail("input mode differs");
     }
+    if (strcmp(argv[5], "0") != 0 && strcmp(argv[5], "1") != 0) {
+        fail("terrain control differs");
+    }
+    int urban = strcmp(argv[5], "1") == 0;
     InputRow *rows = read_input(argv[1], &row_count, decomposition, 0);
-    unsigned long long compute_duration_ns = write_results(argv[2], rows, row_count, cycles);
+    unsigned long long compute_duration_ns =
+        write_results(argv[2], rows, row_count, cycles, urban);
     free_input(rows, row_count);
 
     printf("%zu,%llu\n", row_count * (size_t) cycles, compute_duration_ns);

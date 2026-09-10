@@ -33,6 +33,11 @@ def execute_config(path: Path) -> dict[str, object]:
         images = resolution.resolve_images(config, workspace)
         target_order = tuple(target.id for target in config.enabled_targets)
         wind_heights = {target.id: target.wind_height_m for target in config.enabled_targets}
+        wind_terrains = {
+            target.id: target.wind_terrain
+            for target in config.enabled_targets
+            if target.wind_terrain is not None
+        }
         try:
             if config.purpose == "performance":
                 performance = config.performance
@@ -44,6 +49,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     images,
                     target_order=target_order,
                     wind_heights=wind_heights,
+                    wind_terrains=wind_terrains,
                     rounds=performance.rounds,
                     warmup_cycles=performance.warmup_cycles,
                     cycles=performance.cycles,
@@ -72,6 +78,7 @@ def execute_config(path: Path) -> dict[str, object]:
                     },
                     target_order=target_order,
                     wind_heights=wind_heights,
+                    wind_terrains=wind_terrains,
                     input_bytes=loaded.raw,
                     pairwise=config.pairwise,
                     dataset_availability=dataset.availability,
@@ -129,8 +136,9 @@ def execute_manifest(
     ):
         raise RunError("resolved rerun target order differs")
     wind_heights = execution.get("wind_height_m")
-    if not isinstance(wind_heights, dict):
-        raise RunError("resolved rerun wind-height configuration differs")
+    wind_terrains = execution.get("wind_terrain")
+    if not isinstance(wind_heights, dict) or not isinstance(wind_terrains, dict):
+        raise RunError("resolved rerun wind configuration differs")
     images = {}
     for target in target_order:
         record = targets.get(target)
@@ -166,6 +174,7 @@ def execute_manifest(
             images,
             target_order=tuple(target_order),
             wind_heights=wind_heights,
+            wind_terrains=wind_terrains,
             rounds=int(performance["rounds"]),
             warmup_cycles=int(performance["warmup_cycles"]),
             cycles=int(execution["cycles"]),
@@ -198,6 +207,7 @@ def execute_manifest(
         parquet=execution.get("parquet"),
         target_order=tuple(target_order),
         wind_heights=wind_heights,
+        wind_terrains=wind_terrains,
         input_bytes=input_bytes,
         pairwise=pairwise,
         dataset_availability=str(reproduction["dataset"]),

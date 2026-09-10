@@ -31,6 +31,7 @@ from heatstressbench.app.run.engine.planning import (
 )
 from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.run.timeout import timeout_for_rows
+from heatstressbench.app.wind import effective_wind_terrains
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import remove_tree
 from heatstressbench.framework.records import sha256_file
@@ -50,6 +51,7 @@ def prepare(
     parquet: object | None,
     target_order: tuple[str, ...],
     wind_heights: dict[str, int] | None = None,
+    wind_terrains: dict[str, str] | None = None,
     input_bytes: bytes | None,
     pairwise: bool,
     dataset_availability: str | None,
@@ -74,6 +76,7 @@ def prepare(
     ):
         raise RunError("run target order must be a distinct nonempty subset")
     resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
+    resolved_wind_terrains = effective_wind_terrains(target_order, wind_terrains)
     if (
         not isinstance(maximum_workers, int)
         or isinstance(maximum_workers, bool)
@@ -119,6 +122,7 @@ def prepare(
         target_order,
         expected_targets,
         wind_heights=resolved_wind_heights,
+        wind_terrains=resolved_wind_terrains,
     )
     dataset_availability = dataset_availability or (
         "bundled"
@@ -198,6 +202,7 @@ def prepare(
                 "shard_order": [adapter.shard_record(shard) for shard in shards],
                 "target_order": list(target_order),
                 "wind_height_m": resolved_wind_heights,
+                "wind_terrain": resolved_wind_terrains,
                 "timeout_seconds": effective_timeout,
             },
             "heatstressbench": source_identity,

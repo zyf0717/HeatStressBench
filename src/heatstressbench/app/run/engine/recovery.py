@@ -20,6 +20,7 @@ from heatstressbench.app.run.evidence import committed_artifacts_present
 from heatstressbench.app.run.manifests import load_run
 from heatstressbench.app.run.state import incomplete_units, unit_keys
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.app.wind import effective_wind_terrains
 from heatstressbench.errors import ExecutionError, RunError
 from heatstressbench.framework.execution import inspect_image
 
@@ -109,6 +110,7 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
             "target_order",
             "timeout_seconds",
             "wind_height_m",
+            "wind_terrain",
         }
         <= set(execution)
         or not isinstance(execution.get("target_order"), list)
@@ -118,6 +120,7 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
         or not isinstance(execution.get("diagnostics"), bool)
         or not isinstance(execution.get("result_format"), str)
         or not isinstance(execution.get("wind_height_m"), dict)
+        or not isinstance(execution.get("wind_terrain"), dict)
         or not isinstance(execution.get("cycles"), int)
         or isinstance(execution.get("cycles"), bool)
         or int(execution["cycles"]) < 1
@@ -126,6 +129,7 @@ def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[objec
         or int(execution["timeout_seconds"]) < 1
     ):
         raise RunError("sharded run execution definition differs")
+    effective_wind_terrains(tuple(execution["target_order"]), execution["wind_terrain"])
     try:
         shards = execution_shards(adapter, dataset, execution.get("maximum_rows_per_shard"))
     except Exception as error:

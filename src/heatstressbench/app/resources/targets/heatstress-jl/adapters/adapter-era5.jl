@@ -19,6 +19,13 @@ function fail(message)
     exit(2)
 end
 
+function wind_terrain(config_text)
+    urban = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}", config_text)
+    rural = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}", config_text)
+    urban == rural && fail("terrain control differs")
+    return urban ? Urban() : Rural()
+end
+
 function cell(value)
     (ismissing(value) || isnothing(value)) && return ""
     return value isa AbstractFloat ? repr(value) : string(value)
@@ -42,6 +49,7 @@ occursin("\"target_id\":\"heatstress-jl\"", config_text) ||
 diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
 diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
 diagnostics_enabled = diagnostics_setting == "1"
+terrain = wind_terrain(config_text)
 
 lines = readlines(input_path)
 !isempty(lines) && split(lines[1], ",") == EXPECTED_HEADER || fail("input header differs")
@@ -74,7 +82,7 @@ options = (;
     pressure_hpa=pressure,
     wind_height_m=10.0,
     wind_height_policy=LiljegrenStabilityPowerLaw(),
-    terrain=Rural(),
+    terrain=terrain,
     vertical_temperature_difference_c=-1.0,
     config=liljegren_config,
     threaded=false,
@@ -144,7 +152,7 @@ open(joinpath(output_dir, "adapter-report.json"), "w") do stream
     print(
         stream,
         "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
-        "-era5-global-wind-height-v2\",",
+        "-era5-global-wind-height-v3\",",
         "\"cycles\":", cycles, ",",
         "\"compute_duration_ns\":", compute_duration_ns[], ",",
         diagnostics_manifest,
@@ -156,6 +164,7 @@ open(joinpath(output_dir, "adapter-report.json"), "w") do stream
         "\"run_configuration_sha256\":\"", config_digest, "\",",
         "\"target_id\":\"heatstress-jl\",",
         "\"target_version\":\"", TARGET_VERSION, "\",",
-        "\"wind_height_policy\":\"rural-liljegren-stability-power-law-10m-to-2m-v1\"}\n",
+        "\"wind_height_policy\":\"", lowercase(string(nameof(typeof(terrain)))),
+        "-liljegren-stability-power-law-10m-to-2m-v1\"}\n",
     )
 end

@@ -133,6 +133,7 @@ int main(int argc, char **argv)
     long cycles = cycle_count(argv[3]);
     double vertical_temperature_difference_c =
         native_vertical_temperature_difference_c(argv[4]);
+    int urban = native_wind_terrain_urban(argv[4]);
     size_t count = 0;
     Row *rows = read_rows(argv[1], &count);
     FILE *stream = fopen(argv[2], "w");
@@ -147,7 +148,7 @@ int main(int argc, char **argv)
         clock_gettime(CLOCK_MONOTONIC, &compute_started);
         int status = calc_wbgt(row->year, row->month, row->day, row->hour, row->minute,
             0, 0, row->lat, row->lon, row->solar, row->pressure, row->air, rh,
-            row->wind, 10.0, vertical_temperature_difference_c, 0,
+            row->wind, 10.0, vertical_temperature_difference_c, urban,
             &speed, &globe, &wet, &psych, &wbgt);
         clock_gettime(CLOCK_MONOTONIC, &compute_finished);
         compute_duration_ns += elapsed_ns(compute_started, compute_finished);

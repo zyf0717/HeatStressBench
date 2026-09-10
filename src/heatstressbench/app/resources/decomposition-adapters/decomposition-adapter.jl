@@ -12,6 +12,10 @@ cycles = tryparse(Int, cycles_text)
 cycles !== nothing && cycles > 0 || fail("cycles must be a positive integer")
 config_text = read(config_path, String)
 native_use = occursin("\"mode\":\"native-use\"", config_text)
+urban = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}", config_text)
+rural = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}", config_text)
+urban == rural && fail("terrain control differs")
+terrain = urban ? Urban() : Rural()
 diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
 diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
 diagnostics_enabled = diagnostics_setting == "1"
@@ -94,7 +98,7 @@ options = if native_use
         pressure_hpa=pressure,
         wind_height_m=10.0,
         wind_height_policy=LiljegrenStabilityPowerLaw(),
-        terrain=Rural(),
+        terrain=terrain,
         vertical_temperature_difference_c=-1.0,
         config=config,
         threaded=false,
@@ -106,6 +110,7 @@ else
         partition=LiljegrenClearnessFraction(),
         wind_height_m=2.0,
         wind_height_policy=NoWindHeightAdjustment(),
+        terrain=terrain,
         config=config,
         threaded=false,
     )

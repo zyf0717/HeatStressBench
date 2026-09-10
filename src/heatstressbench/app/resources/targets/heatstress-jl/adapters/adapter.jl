@@ -16,6 +16,13 @@ function fail(message)
     exit(2)
 end
 
+function wind_terrain(config_text)
+    urban = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}", config_text)
+    rural = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}", config_text)
+    urban == rural && fail("terrain control differs")
+    return urban ? Urban() : Rural()
+end
+
 length(ARGS) == 4 || fail("expected INPUT OUTPUT_DIR CYCLES RUN_CONFIG")
 input_path, output_dir, cycles_text, config_path = ARGS
 cycles = tryparse(Int, cycles_text)
@@ -33,6 +40,7 @@ config_digest = bytes2hex(sha256(config_content))
 decomposition = occursin(
     "\"schema_id\":\"hsb-wbgt-decomposition-sweep-v2\"", config_content
 )
+terrain = wind_terrain(config_content)
 
 lines = readlines(input_path)
 isempty(lines) && fail("input is empty")
@@ -81,6 +89,7 @@ open(results_path, "w") do stream
             partition=partition,
             wind_height_m=2.0,
             wind_height_policy=NoWindHeightAdjustment(),
+            terrain=terrain,
             config=config,
             threaded=false,
         )
@@ -104,7 +113,7 @@ manifest_path = joinpath(output_dir, "adapter-report.json")
 open(manifest_path, "w") do stream
     print(stream,
         "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
-        "-wbgt-liljegren-clearness-v2\",",
+        "-wbgt-liljegren-clearness-v3\",",
         "\"cycles\":", cycles, ",",
         "\"compute_duration_ns\":", compute_duration_ns[], ",",
         "\"format_version\":1,",

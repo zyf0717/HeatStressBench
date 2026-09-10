@@ -62,9 +62,9 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     )
 
 
-@pytest.mark.parametrize("version", ("5.0", "6.0", "7.0", "8.1"))
+@pytest.mark.parametrize("version", ("5.0", "6.0", "7.0", "8.0", "8.1"))
 def test_only_current_contract_is_accepted(tmp_path: Path, version: str) -> None:
-    obsolete = template_yaml().replace('schema_version: "8.0"', f'schema_version: "{version}"')
+    obsolete = template_yaml().replace('schema_version: "9.0"', f'schema_version: "{version}"')
     diagnostics = _diagnostics(_write_config(tmp_path / "obsolete.yaml", obsolete))
     assert any(item.code == "CONFIG_SCHEMA" for item in diagnostics)
 
@@ -77,7 +77,7 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     capsys.readouterr()
     assert main(["init", str(second), "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["schema_version"] == "8.0"
+    assert result["schema_version"] == "9.0"
     assert first.read_bytes() == second.read_bytes()
     resolve_config(load_yaml(first), check_environment=False)
 
@@ -117,6 +117,60 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
         "heatstress-r",
         "heatstress-jl",
     ]
+    terrain = {
+        target["id"]: target["wind_terrain"]
+        for target in result["targets"]
+        if target["wind_terrain"] is not None
+    }
+    assert terrain == {
+        "argonne-liljegren-c": "urban",
+        "heatstress-jl": "urban",
+        "kwodzicki-pywbgt": "urban",
+        "mdljts-wbgt": "urban",
+    }
+
+
+def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Path) -> None:
+    generated = template_yaml()
+    assert generated.count("    wind_terrain: urban\n") == 4
+
+    omitted = generated.replace("    wind_terrain: urban\n", "")
+    resolved = resolve_config(
+        load_yaml(_write_config(tmp_path / "default.yaml", omitted)), check_environment=False
+    )
+    assert {
+        target.id: target.wind_terrain
+        for target in resolved.targets
+        if target.wind_terrain is not None
+    } == {
+        "argonne-liljegren-c": "urban",
+        "heatstress-jl": "urban",
+        "kwodzicki-pywbgt": "urban",
+        "mdljts-wbgt": "urban",
+    }
+
+    rural = generated.replace("    wind_terrain: urban", "    wind_terrain: rural", 1)
+    resolved = resolve_config(
+        load_yaml(_write_config(tmp_path / "rural.yaml", rural)), check_environment=False
+    )
+    assert resolved.targets[0].id == "argonne-liljegren-c"
+    assert resolved.targets[0].wind_terrain == "rural"
+
+    invalid = generated.replace("    wind_terrain: urban", "    wind_terrain: [urban]", 1)
+    diagnostics = _diagnostics(_write_config(tmp_path / "invalid-terrain.yaml", invalid))
+    assert any(
+        item.code == "CONFIG_SCHEMA" and item.field == "targets[0].wind_terrain"
+        for item in diagnostics
+    )
+
+    fixed = generated.replace(
+        "  - id: thermofeel\n", "  - id: thermofeel\n    wind_terrain: urban\n"
+    )
+    diagnostics = _diagnostics(_write_config(tmp_path / "fixed.yaml", fixed))
+    assert any(
+        item.code == "CONFIG_INCOMPATIBLE_FIELDS" and item.field == "targets[3].wind_terrain"
+        for item in diagnostics
+    )
 
 
 def test_parquet_storage_overrides_resolve_independently(tmp_path: Path) -> None:
@@ -189,7 +243,7 @@ def test_duplicate_yaml_field_is_rejected(tmp_path: Path) -> None:
 @pytest.mark.parametrize("version", ["2.0", "3.3", "4.1", "5.0", "5.1", 3, True])
 def test_unsupported_schema_version(version: object, tmp_path: Path) -> None:
     content = template_yaml().replace(
-        'schema_version: "8.0"', f"schema_version: {json.dumps(version)}"
+        'schema_version: "9.0"', f"schema_version: {json.dumps(version)}"
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     assert any(

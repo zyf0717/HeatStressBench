@@ -58,7 +58,7 @@
     ],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "argonne-liljegren-c-wbgt-native-v1",
+  "mapping_revision": "argonne-liljegren-c-wbgt-native-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "source_blob": "7bc6e6ddd76a538d6454b27e9b252667846e6c9b",
   "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",

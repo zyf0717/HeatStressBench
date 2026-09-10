@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -151,11 +152,16 @@ def _thermofeel(input_path: Path, component_evidence: bool):
     return row_ids, globe, wet, wbgt, precomponents
 
 
-def _kwodzicki_pywbgt(input_path: Path, component_evidence: bool):
+def _kwodzicki_pywbgt(input_path: Path, config_path: Path, component_evidence: bool):
     import pywbgt
     from metpy.units import units
 
     adapter = _adapter()
+    try:
+        config = json.loads(config_path.read_bytes())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuntimeError("run configuration differs") from error
+    urban = adapter.wind_terrain(config)
     if hasattr(adapter, "load"):
         loaded = adapter.load(input_path)
         row_ids, arrays, timestamps = loaded[:3]
@@ -172,7 +178,7 @@ def _kwodzicki_pywbgt(input_path: Path, component_evidence: bool):
         units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
         units.Quantity(arrays["wind_speed_m_s"], "meter/second"),
         method="liljegren",
-        urban=np.zeros(size, dtype=np.int32),
+        urban=np.full(size, urban, dtype=np.int32),
         gmt=0,
         avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
         zspeed=units.Quantity(10.0, "meter"),
@@ -244,6 +250,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("cycles", type=int)
     parser.add_argument("target", choices=("thermofeel", "kong-huber-pywbgt", "kwodzicki-pywbgt"))
+    parser.add_argument("config", type=Path)
     arguments = parser.parse_args()
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
@@ -259,7 +266,7 @@ def main() -> None:
         )
     else:
         row_ids, globe, wet, wbgt, precomponents = _kwodzicki_pywbgt(
-            arguments.input, component_evidence
+            arguments.input, arguments.config, component_evidence
         )
     with arguments.output.open("w", encoding="ascii", newline="\n") as stream:
         writer = csv.writer(stream, lineterminator="\n")

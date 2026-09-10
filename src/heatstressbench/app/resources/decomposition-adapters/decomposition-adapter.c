@@ -45,6 +45,7 @@ static void write_components(
     long cycles,
     int native_use,
     double vertical_temperature_difference_c,
+    int urban,
     int component_evidence
 )
 {
@@ -86,7 +87,7 @@ static void write_components(
                 row->radiation_w_m2, row->pressure_hpa, row->air_c,
                 relative_humidity, row->wind_m_s,
                 native_use ? 10.0 : 2.0,
-                vertical_temperature_difference_c, 0,
+                vertical_temperature_difference_c, urban,
                 &estimated_speed, &globe, &wet, &psychrometric, &wbgt
             );
 
@@ -168,6 +169,7 @@ int main(int argc, char **argv)
     double vertical_temperature_difference_c = native_use
         ? native_vertical_temperature_difference_c(argv[5])
         : 0.0;
+    int urban = native_wind_terrain_urban(argv[5]);
     const char *component_evidence_setting = getenv("HSB_COMPONENT_EVIDENCE");
     int component_evidence = component_evidence_setting == NULL ||
         strcmp(component_evidence_setting, "1") == 0;
@@ -186,7 +188,7 @@ int main(int argc, char **argv)
     InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
     write_components(
         argv[2], rows, row_count, cycles, native_use,
-        vertical_temperature_difference_c, component_evidence
+        vertical_temperature_difference_c, urban, component_evidence
     );
     free_input(rows, row_count);
     return 0;

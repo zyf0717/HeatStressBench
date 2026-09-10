@@ -85,7 +85,7 @@ outputs retain their producer-assigned permissions; recorded hashes, not read-on
 mode bits, provide tamper evidence. The exact input YAML bytes are retained as
 `input.yaml`.
 
-The stable v1 public surface is the documented `hsb` CLI, schema-8.0 YAML, and
+The stable v1 public surface is the documented `hsb` CLI, schema-9.0 YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and
 `heatstressbench.framework` are internal and may change without compatibility
 guarantees.
@@ -100,11 +100,13 @@ write-once execution manifest.
 
 ## Configuration
 
-The generated schema `8.0` file selects:
+The generated schema `9.0` file selects:
 
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
+- urban or rural native wind-height terrain for HeatStress.jl, Argonne C,
+  mdljts/wbgt, and Kwodzicki pywbgt, defaulting to urban;
 - one explicit run purpose: `comparison`, `decomposition`, or `performance`;
 - resolved resource limits and optional timeout;
 - Parquet result precision and floating-point encoding;
@@ -128,7 +130,7 @@ component surface available; both preserve the target's expression and operation
 order. Target recipes and capability records identify which strategy applies.
 
 Input YAML, resolved run manifests, and unit records require contract version
-`8.0` exactly. Other versions are rejected without migration or read-only
+`9.0` exactly. Other versions are rejected without migration or read-only
 fallback and require the HeatStressBench revision that created them. Mutable
 runtime state likewise requires `state.sqlite` format 4 exactly.
 
@@ -221,6 +223,12 @@ geometry. Set their YAML field to `10` for sensitivity runs. Targets with an
 internal conversion always receive 10 m wind and do not accept this field. NASA
 POWER stores both `WS2M` and `WS10M`: the three configurable targets select native
 `WS2M`, while all other targets continue to receive `WS10M`.
+
+HeatStress.jl, Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept
+`wind_terrain: urban` or `rural`; omission defaults to `urban`, and `hsb init`
+writes that default explicitly. Thermofeel and Kong-Huber PyWBGT retain their
+native urban conversion. HeatStress, HeatStressR, and meteor retain the host-side
+urban conversion and do not accept `wind_terrain`.
 
 Automatic global acquisitions are retained under
 `.hsb/acquired/era5-global/FROM_to_TO` by default.

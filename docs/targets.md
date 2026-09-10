@@ -58,7 +58,7 @@ flowchart TD
 
     capabilities["Target capabilities"] --> resolution["Resolve target-effective behavior"]
     semantics["Dataset semantics"] --> resolution
-    wind["Effective wind height"] --> resolution
+    wind["Effective wind height and terrain"] --> resolution
     resolution --> config["Immutable target configuration snapshot"]
 
     shard["Verified provider shard"] --> projection["Host-side target projection"]
@@ -76,11 +76,14 @@ HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
 YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
 from canonical 10 m wind with Thermofeel's public Liljegren conversion and
 earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
-Argonne C, thermofeel, Kwodzicki pywbgt, and Kong-Huber PyWBGT keep their built-in
-height treatment and always receive 10 m wind. mdljts/wbgt uses its public 2 m wind
-setting for generated, CSV,
-and decomposition data; NASA POWER and ERA5 use its native 10 m setting with the
-declared vertical-temperature adjustment.
+Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept `wind_terrain: urban` or
+`rural`; it defaults to urban and controls their native height treatment. They
+always receive 10 m wind, except that mdljts/wbgt uses its public 2 m setting for
+generated, CSV, and decomposition data. NASA POWER and ERA5 use mdljts/wbgt's
+native 10 m setting with the declared vertical-temperature adjustment.
+Thermofeel and Kong-Huber PyWBGT keep their built-in urban treatment and always
+receive 10 m wind. HeatStress, HeatStressR, and meteor use the host-side urban
+conversion when 2 m is selected.
 
 Decomposition-purpose adapters emit authoritative WBGT and component evidence
 in the same container invocation; no probe image or host source mount is used.

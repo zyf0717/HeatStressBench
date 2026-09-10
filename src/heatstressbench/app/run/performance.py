@@ -48,6 +48,7 @@ from heatstressbench.app.run.state import (
 from heatstressbench.app.run.units import ExecutionUnit
 from heatstressbench.app.run.units import execute_unit as execute_container_unit
 from heatstressbench.app.targets.capabilities import ResolvedTargetConfiguration
+from heatstressbench.app.wind import effective_wind_terrains
 from heatstressbench.errors import RunError
 from heatstressbench.framework.execution import (
     common_timeout,
@@ -155,6 +156,7 @@ def prepare(
     *,
     target_order: tuple[str, ...],
     wind_heights: dict[str, int] | None = None,
+    wind_terrains: dict[str, str] | None = None,
     rounds: int,
     warmup_cycles: int,
     cycles: int,
@@ -188,12 +190,14 @@ def prepare(
     dataset_path = dataset.root
     selected_range = date_range(dataset.start, dataset.end)
     resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
+    resolved_wind_terrains = effective_wind_terrains(target_order, wind_terrains)
     target_records, configurations = configured_targets(
         images,
         adapter.configuration_variant,
         target_order,
         expected_targets,
         wind_heights=resolved_wind_heights,
+        wind_terrains=resolved_wind_terrains,
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
     try:
@@ -259,6 +263,7 @@ def prepare(
                     "shard_order": shard_order,
                     "target_order": list(target_order),
                     "wind_height_m": resolved_wind_heights,
+                    "wind_terrain": resolved_wind_terrains,
                     "workloads": workload_manifest,
                     "result_format": "csv",
                     "result_schema_id": PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
@@ -446,9 +451,15 @@ def _resolved_workloads(
     expected = execution["workloads"]
     target_order_value = execution.get("target_order")
     wind_height_value = execution.get("wind_height_m")
-    if not isinstance(target_order_value, list) or not isinstance(wind_height_value, dict):
+    wind_terrain_value = execution.get("wind_terrain")
+    if (
+        not isinstance(target_order_value, list)
+        or not isinstance(wind_height_value, dict)
+        or not isinstance(wind_terrain_value, dict)
+    ):
         raise RunError("performance execution identity differs")
     target_order = tuple(target_order_value)
+    effective_wind_terrains(target_order, wind_terrain_value)
     wind_heights = effective_wind_heights(
         target_order,
         wind_height_value,

@@ -6,6 +6,7 @@ import pytest
 
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json
 
 _REALISTIC_GOLDENS = {
@@ -20,15 +21,15 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress-jl",
-    ): "b1f4351ee8886fcfe8028d7a87f55b2ed752ade82b7c765de283dabea377928c",
+    ): "a3c298d25525e0b2b2e228836c2460c71eddd27069e629076d01eb36207e267d",
     (
         "nasa-power",
         "argonne-liljegren-c",
-    ): "daf833f54587fa20fa39699b0d2d8f0388de811dd57f3d12f81e04ac6304786e",
+    ): "bdbb47bcea787e611db58fc5d951f95c50be2abd901a3a5b27271ef6558b92b7",
     (
         "nasa-power",
         "mdljts-wbgt",
-    ): "160723e5f6b414a425270b8a23fc0856dbd3ad19efca83b8022fb335da10d282",
+    ): "ccb164cfd6fb6dec11269ea3355840ff18616e19a296c5bd75df1a3626fb5cfe",
     (
         "nasa-power",
         "thermofeel",
@@ -40,15 +41,15 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "kwodzicki-pywbgt",
-    ): "291d1a99292e817a8e0f95109af4240b66db41bdc92cb0aafd4ce353e7bf816a",
+    ): "1efe4279dd5d88ad310769e06c3f4a8f34229218d4f6aba5f9f622a532b2ced5",
     ("era5", "heatstress"): "cc43323e953fcc600a7b84827f44c7245ae70195de3bc67525a79a73dd4ba5ff",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
-    ("era5", "heatstress-jl"): "327f45284572a3e6e13b781b8562543a6d2bd6170d7d71c524a750922926095e",
+    ("era5", "heatstress-jl"): "ea269071c888f7e609445a752d1d0612a7d8a1ab352b57810a10930e5011257b",
     (
         "era5",
         "argonne-liljegren-c",
-    ): "4a7c89e795f9be98e8deea6d106932f6b5e14fb1dcb358b91916f9ddb7a05be1",
-    ("era5", "mdljts-wbgt"): "225984b82d9ff6682a9473212b75e3bd4de6fe2bc5e6b624006bf1d6a382ce54",
+    ): "0bce4ddb3b001b2d80859453bc5130efbedb5e3c33b4091bd69066758e2fac9e",
+    ("era5", "mdljts-wbgt"): "2ce086bd1145415a8428e611125ac57426c131d8fba053baf7cce5a8752efb5d",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
     (
         "era5",
@@ -57,7 +58,7 @@ _REALISTIC_GOLDENS = {
     (
         "era5",
         "kwodzicki-pywbgt",
-    ): "c6d0b11427c89afce2593b20bb3db201dc02c13e0d8c132b43896d8ecde70e1d",
+    ): "b87a1621808c3888d1204fbc41db2e2f6530afd341d46b8dddd0bd5b83a89e22",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -141,23 +142,23 @@ def test_generated_resolution_comes_from_target_capability(target: str) -> None:
 def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
     generated = resolve_target_configuration("heatstress-jl", "generated")
     assert generated.value["capability"]["mapping_revision"] == (
-        "heatstress-jl-wbgt-liljegren-clearness-v2"
+        "heatstress-jl-wbgt-liljegren-clearness-v3"
     )
     assert (
         resolve_target_configuration("heatstress-jl", "nasa-power").value["mapping_revision"]
-        == "heatstress-jl-nasa-power-wind-height-v2"
+        == "heatstress-jl-nasa-power-wind-height-v3"
     )
     assert (
         resolve_target_configuration("heatstress-jl", "era5").value["mapping_revision"]
-        == "heatstress-jl-era5-global-wind-height-v3"
+        == "heatstress-jl-era5-global-wind-height-v4"
     )
 
 
 @pytest.mark.parametrize(
     ("variant", "mapping_revision"),
     (
-        ("nasa-power", "argonne-liljegren-c-nasa-power-native-v3"),
-        ("era5", "argonne-liljegren-c-era5-global-native-v3"),
+        ("nasa-power", "argonne-liljegren-c-nasa-power-native-v4"),
+        ("era5", "argonne-liljegren-c-era5-global-native-v4"),
     ),
 )
 def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
@@ -209,7 +210,7 @@ def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
     assert value["native_controls"] == {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
-        "terrain": "rural",
+        "terrain": "urban",
         "vertical_temperature_difference_c": "-0.052",
         "vertical_temperature_difference_policy": ("standard-environmental-lapse-rate-6.5k-per-km"),
         "vertical_temperature_difference_provenance": (
@@ -224,6 +225,29 @@ def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
         "wind_measurement_height_m": "10",
         "workers": "1",
     }
+
+
+@pytest.mark.parametrize(
+    "target", ("argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt")
+)
+@pytest.mark.parametrize("variant", ("generated", "decomposition", "nasa-power", "era5"))
+def test_selectable_wind_terrain_is_resolved_and_identity_bound(target: str, variant: str) -> None:
+    urban = resolve_target_configuration(target, variant)
+    rural = resolve_target_configuration(target, variant, wind_terrain="rural")
+
+    assert urban.value["controls"]["wind_terrain"] == {"kind": "scalar", "value": "urban"}
+    assert rural.value["controls"]["wind_terrain"] == {"kind": "scalar", "value": "rural"}
+    assert urban.id.endswith("-wind-terrain-urban-v4")
+    assert rural.id.endswith("-wind-terrain-rural-v4")
+    assert urban.sha256 != rural.sha256
+    if variant in {"nasa-power", "era5"}:
+        assert urban.value["native_controls"]["terrain"] == "urban"
+        assert rural.value["native_controls"]["terrain"] == "rural"
+
+
+def test_fixed_wind_terrain_target_rejects_selection() -> None:
+    with pytest.raises(TargetError, match="wind terrain is unavailable"):
+        resolve_target_configuration("thermofeel", "generated", wind_terrain="urban")
 
 
 @pytest.mark.parametrize("target", TARGETS)
