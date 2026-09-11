@@ -241,11 +241,15 @@ class NasaPowerShardedAdapter:
         output: Path,
         targets: tuple[str, ...] | None = None,
         wind_heights: Mapping[str, object] | None = None,
+        wind_terrains: Mapping[str, object] | None = None,
+        urban_mask: object | None = None,
     ) -> MaterializedShard:
         value = self._dataset(dataset)
         partition = self._shard(shard).partition
         selected_targets = TARGETS if targets is None else targets
         effective_heights = effective_wind_heights(selected_targets, wind_heights)
+        if urban_mask is not None or (wind_terrains and "auto" in wind_terrains.values()):
+            raise BundleError("wind_terrain: auto requires ERA5; specify urban or rural")
         if (
             not selected_targets
             or len(selected_targets) != len(set(selected_targets))

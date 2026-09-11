@@ -163,7 +163,9 @@ def _kwodzicki_pywbgt(input_path: Path, config_path: Path, component_evidence: b
         raise RuntimeError("run configuration differs") from error
     urban = adapter.wind_terrain(config)
     if hasattr(adapter, "load"):
-        loaded = adapter.load(input_path)
+        loaded = (
+            adapter.load(input_path, automatic=True) if urban is None else adapter.load(input_path)
+        )
         row_ids, arrays, timestamps = loaded[:3]
     else:
         row_ids, arrays, timestamps = adapter.read_input(input_path, decomposition=True)
@@ -178,7 +180,7 @@ def _kwodzicki_pywbgt(input_path: Path, config_path: Path, component_evidence: b
         units.Quantity(arrays["dew_point_c"], "degree_Celsius"),
         units.Quantity(arrays["wind_speed_m_s"], "meter/second"),
         method="liljegren",
-        urban=np.full(size, urban, dtype=np.int32),
+        urban=arrays["urban"] if urban is None else np.full(size, urban, dtype=np.int32),
         gmt=0,
         avg=float(getattr(adapter, "AVERAGING_PERIOD_MINUTES", 1.0)),
         zspeed=units.Quantity(10.0, "meter"),

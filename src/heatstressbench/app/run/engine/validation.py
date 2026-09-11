@@ -16,6 +16,7 @@ from heatstressbench.app.data.sharded import (
 )
 from heatstressbench.app.manifests import RUN_CONTRACT_VERSION
 from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
+from heatstressbench.app.run import terrain
 from heatstressbench.app.run.common import require_audit_workers, valid_image
 from heatstressbench.app.run.engine.planning import (
     owned_configuration,
@@ -102,6 +103,7 @@ def verify_shard(
     adapter: ShardedDatasetAdapter,
     dataset: object,
     shard: object,
+    urban_mask: object | None = None,
 ) -> VerifiedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-verify-{shard_id}-", dir=root.parent))
@@ -129,7 +131,16 @@ def verify_shard(
         )
         effective_wind_terrains(selected_targets, wind_terrains)
         materialized = adapter.materialize_target_shards(
-            dataset, shard, temporary / "workloads", selected_targets, wind_heights
+            dataset,
+            shard,
+            temporary / "workloads",
+            selected_targets,
+            wind_heights,
+            **(
+                {"wind_terrains": wind_terrains, "urban_mask": urban_mask}
+                if urban_mask is not None
+                else {}
+            ),
         )
         if set(materialized.targets) != set(selected_targets):
             raise RunError(f"run shard materialization differs: {shard_id}")
@@ -207,12 +218,16 @@ def verify_shard(
 
 _PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
 _PROCESS_DATASET: object | None = None
+_PROCESS_URBAN_MASK: object | None = None
 
 
-def initialize_verifier_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
-    global _PROCESS_ADAPTER, _PROCESS_DATASET
+def initialize_verifier_process(
+    adapter: ShardedDatasetAdapter, dataset: object, urban_mask: object | None = None
+) -> None:
+    global _PROCESS_ADAPTER, _PROCESS_DATASET, _PROCESS_URBAN_MASK
     _PROCESS_ADAPTER = adapter
     _PROCESS_DATASET = dataset
+    _PROCESS_URBAN_MASK = urban_mask
 
 
 def verify_shard_in_process(root: Path, run: dict[str, object], shard: object) -> VerifiedShard:
@@ -224,6 +239,7 @@ def verify_shard_in_process(root: Path, run: dict[str, object], shard: object) -
         _PROCESS_ADAPTER,
         _PROCESS_DATASET,
         shard,
+        _PROCESS_URBAN_MASK,
     )
 
 
@@ -234,15 +250,18 @@ def verify_shards(
     dataset: object,
     shards: tuple[object, ...],
     workers: int,
+    urban_mask: object | None = None,
 ) -> tuple[VerifiedShard, ...]:
     if workers == 1:
-        return tuple(verify_shard(root, run, adapter, dataset, shard) for shard in shards)
+        return tuple(
+            verify_shard(root, run, adapter, dataset, shard, urban_mask) for shard in shards
+        )
     process_verification = bool(getattr(adapter, "process_safe_materialization", False))
     executor = (
         ProcessPoolExecutor(
             max_workers=workers,
             initializer=initialize_verifier_process,
-            initargs=(adapter, dataset),
+            initargs=(adapter, dataset, urban_mask),
             mp_context=get_context("spawn"),
         )
         if process_verification
@@ -252,7 +271,7 @@ def verify_shards(
         (
             executor.submit(verify_shard_in_process, root, run, shard)
             if process_verification
-            else executor.submit(verify_shard, root, run, adapter, dataset, shard)
+            else executor.submit(verify_shard, root, run, adapter, dataset, shard, urban_mask)
         )
         for shard in shards
     ]
@@ -286,6 +305,7 @@ def verify_prepared(
     if persist:
         set_phase(root, "verifying", section="verification", status="running")
     run = load_manifest(root, terminal=True)
+    prepared = terrain.restore(root, run, prepared)
     adapter = prepared.adapter
     verified = prepared.value
     shards = run_shards(run, prepared)
@@ -340,7 +360,9 @@ def verify_prepared(
             or sha256_file(configuration_path) != configuration.get("sha256")
         ):
             raise RunError(f"sharded run configuration digest differs: {target}")
-    for result in verify_shards(root, run, adapter, verified, shards, resolved_workers):
+    for result in verify_shards(
+        root, run, adapter, verified, shards, resolved_workers, terrain.mask(prepared)
+    ):
         succeeded += result.succeeded
     expected_status = "succeeded" if succeeded == len(shards) * len(target_order) else "failed"
     if expected_status == "succeeded" and persist:

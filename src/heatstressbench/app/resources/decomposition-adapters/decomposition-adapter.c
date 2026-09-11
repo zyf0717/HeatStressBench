@@ -87,7 +87,7 @@ static void write_components(
                 row->radiation_w_m2, row->pressure_hpa, row->air_c,
                 relative_humidity, row->wind_m_s,
                 native_use ? 10.0 : 2.0,
-                vertical_temperature_difference_c, urban,
+                vertical_temperature_difference_c, urban < 0 ? row->urban : urban,
                 &estimated_speed, &globe, &wet, &psychrometric, &wbgt
             );
 
@@ -185,7 +185,7 @@ int main(int argc, char **argv)
         fail("result layout and evidence setting differ");
     }
     size_t row_count = 0;
-    InputRow *rows = read_input(argv[1], &row_count, 1, native_use);
+    InputRow *rows = read_input(argv[1], &row_count, 1, native_use, urban < 0);
     write_components(
         argv[2], rows, row_count, cycles, native_use,
         vertical_temperature_difference_c, urban, component_evidence

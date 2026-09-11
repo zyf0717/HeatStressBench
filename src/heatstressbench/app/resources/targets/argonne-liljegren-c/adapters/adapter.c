@@ -60,6 +60,7 @@ typedef struct {
     float longitude_deg_east;
     float latitude_deg_north;
     float pressure_hpa;
+    int urban;
 } InputRow;
 
 static void fail(const char *message)
@@ -134,13 +135,13 @@ static float parse_float(const char *text, const char *name, size_t ordinal)
     return value;
 }
 
-static int split_fields(char *line, char **fields)
+static int split_fields(char *line, char **fields, int field_count)
 {
     int count = 0;
     char *start = line;
     for (char *cursor = line;; ++cursor) {
         if (*cursor == ',' || *cursor == '\0') {
-            if (count >= FIELD_COUNT) {
+            if (count >= field_count) {
                 return count + 1;
             }
             fields[count++] = start;
@@ -168,7 +169,8 @@ static InputRow *read_input(
     const char *path,
     size_t *row_count,
     int decomposition,
-    int native_use
+    int native_use,
+    int automatic_terrain
 )
 {
     FILE *stream = fopen(path, "r");
@@ -183,7 +185,10 @@ static InputRow *read_input(
         fail("input CSV is empty");
     }
     strip_canonical_line(line, length);
-    if (strcmp(line, EXPECTED_HEADER) != 0) {
+    char expected_header[512];
+    snprintf(expected_header, sizeof(expected_header), "%s%s", EXPECTED_HEADER,
+             automatic_terrain ? ",urban" : "");
+    if (strcmp(line, expected_header) != 0) {
         fail("input header differs");
     }
 
@@ -206,8 +211,9 @@ static InputRow *read_input(
         }
 
         size_t ordinal = count + 1;
-        char *fields[FIELD_COUNT];
-        if (split_fields(line, fields) != FIELD_COUNT) {
+        char *fields[FIELD_COUNT + 1];
+        int field_count = FIELD_COUNT + automatic_terrain;
+        if (split_fields(line, fields, field_count) != field_count) {
             fail_row("input row width differs", ordinal);
         }
 
@@ -222,6 +228,11 @@ static InputRow *read_input(
         row->row_id = strdup(fields[0]);
         if (row->row_id == NULL) {
             fail("cannot allocate row ID");
+        }
+        if (automatic_terrain) {
+            if (strcmp(fields[10], "0") != 0 && strcmp(fields[10], "1") != 0)
+                fail_row("urban flag differs", ordinal);
+            row->urban = strcmp(fields[10], "1") == 0;
         }
         row->air_c = parse_float(fields[1], "air temperature", ordinal);
         row->dew_c = parse_float(fields[2], "dew point", ordinal);
@@ -403,7 +414,7 @@ int main(int argc, char **argv)
         fail("terrain control differs");
     }
     int urban = strcmp(argv[5], "1") == 0;
-    InputRow *rows = read_input(argv[1], &row_count, decomposition, 0);
+    InputRow *rows = read_input(argv[1], &row_count, decomposition, 0, 0);
     unsigned long long compute_duration_ns =
         write_results(argv[2], rows, row_count, cycles, urban);
     free_input(rows, row_count);

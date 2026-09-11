@@ -76,8 +76,10 @@ HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
 YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
 from canonical 10 m wind with Thermofeel's public Liljegren conversion and
 earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
-Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept `wind_terrain: urban` or
-`rural`; it defaults to urban and controls their native height treatment. They
+Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept `wind_terrain: urban`,
+`rural`, or `auto`; omission defaults to `auto`, which requires ERA5.
+Auto supplies per-row urban flags from the GURS 2020 mode on the ERA5 grid.
+Explicit settings override the raster and are required for non-ERA5 runs. They
 always receive 10 m wind, except that mdljts/wbgt uses its public 2 m setting for
 generated, CSV, and decomposition data. NASA POWER and ERA5 use mdljts/wbgt's
 native 10 m setting with the declared vertical-temperature adjustment.

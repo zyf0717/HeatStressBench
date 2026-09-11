@@ -28,6 +28,7 @@ from heatstressbench.app.provenance import (
     capture_source_identity,
     require_execution_source,
 )
+from heatstressbench.app.run import terrain
 from heatstressbench.app.run.common import now, valid_image, write_manifest
 from heatstressbench.app.run.engine.planning import (
     DEFAULT_MAXIMUM_ROWS_PER_SHARD,
@@ -88,6 +89,8 @@ def _materialize_workloads(
     target_order: tuple[str, ...],
     wind_heights: dict[str, int],
     output: Path,
+    wind_terrains: dict[str, str] | None = None,
+    urban_mask: object | None = None,
 ) -> tuple[dict[str, dict[str, object]], list[dict[str, object]]]:
     shards = execution_shards(adapter, dataset, maximum_rows)
     output.mkdir(parents=True)
@@ -97,7 +100,16 @@ def _materialize_workloads(
     for index, shard in enumerate(shards):
         temporary = output / f"shard-{index + 1:04d}"
         materialized = adapter.materialize_target_shards(
-            dataset, shard, temporary, target_order, wind_heights
+            dataset,
+            shard,
+            temporary,
+            target_order,
+            wind_heights,
+            **(
+                {"wind_terrains": wind_terrains, "urban_mask": urban_mask}
+                if urban_mask is not None
+                else {}
+            ),
         )
         shard_records.append(adapter.shard_record(shard))
         appended_profiles: set[str] = set()
@@ -190,7 +202,10 @@ def prepare(
     dataset_path = dataset.root
     selected_range = date_range(dataset.start, dataset.end)
     resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
-    resolved_wind_terrains = effective_wind_terrains(target_order, wind_terrains)
+    resolved_wind_terrains = effective_wind_terrains(
+        target_order, wind_terrains, variant=adapter.configuration_variant
+    )
+    dataset = terrain.resolve(dataset, resolved_wind_terrains)
     target_records, configurations = configured_targets(
         images,
         adapter.configuration_variant,
@@ -198,6 +213,7 @@ def prepare(
         expected_targets,
         wind_heights=resolved_wind_heights,
         wind_terrains=resolved_wind_terrains,
+        wind_terrain_source=terrain.record(dataset),
     )
     staging = Path(tempfile.mkdtemp(prefix="hsb-performance-resolve-", dir=output.parent))
     try:
@@ -208,6 +224,8 @@ def prepare(
             target_order,
             resolved_wind_heights,
             staging / "workloads",
+            resolved_wind_terrains,
+            terrain.mask(dataset),
         )
         workload_manifest = {
             target: {
@@ -236,6 +254,7 @@ def prepare(
                 input_record = {"path": "input.yaml", "sha256": sha256_file(input_path)}
             _configuration_paths(output, configurations)
             shutil.copytree(dataset_path, output / "dataset")
+            dataset = terrain.persist(output, dataset)
             dataset_record = dict(dataset.identity)
             dataset_record.update(dataset_metadata or {})
             dataset_record["source_path"] = "dataset"
@@ -264,6 +283,7 @@ def prepare(
                     "target_order": list(target_order),
                     "wind_height_m": resolved_wind_heights,
                     "wind_terrain": resolved_wind_terrains,
+                    "wind_terrain_raster": terrain.record(dataset),
                     "workloads": workload_manifest,
                     "result_format": "csv",
                     "result_schema_id": PERFORMANCE_OBSERVATIONS_SCHEMA_ID,
@@ -459,6 +479,7 @@ def _resolved_workloads(
     ):
         raise RunError("performance execution identity differs")
     target_order = tuple(target_order_value)
+    prepared_dataset = terrain.restore(root, manifest, prepared_dataset)
     effective_wind_terrains(target_order, wind_terrain_value)
     wind_heights = effective_wind_heights(
         target_order,
@@ -471,6 +492,8 @@ def _resolved_workloads(
         target_order,
         wind_heights,
         workspace,
+        wind_terrain_value,
+        terrain.mask(prepared_dataset),
     )
     identities = {
         target: {

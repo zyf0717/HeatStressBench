@@ -330,7 +330,7 @@ def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control
 
     assert "native_vertical_temperature_difference_c(argv[4])" in source
     assert "native_wind_terrain_urban(argv[4])" in source
-    assert "row->wind, 10.0, vertical_temperature_difference_c, urban," in source
+    assert "row->wind, 10.0, vertical_temperature_difference_c, row->urban," in source
     assert "row->wind_m_s, 2.0, 0.0, urban," in generated_source
     assert '\\"native_controls\\":{' in controls
     assert '\\"vertical_temperature_difference_c\\":\\"' in controls
@@ -340,7 +340,7 @@ def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control
     nasa = (adapters / "adapter-realistic.sh").read_text()
     era5 = (adapters / "adapter-era5.sh").read_text()
     assert "argonne-liljegren-c-nasa-power-native-v4" in nasa
-    assert "argonne-liljegren-c-era5-global-native-v4" in era5
+    assert "argonne-liljegren-c-era5-global-native-v5" in era5
     assert '"$3" "$4"' in nasa
     assert '"$3" "$4"' in era5
     assert "-0.052" not in nasa

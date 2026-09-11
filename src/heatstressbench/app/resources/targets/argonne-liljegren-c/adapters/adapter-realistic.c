@@ -9,7 +9,7 @@
 #include <string.h>
 #include <time.h>
 
-#define FIELDS 10
+#define FIELDS 11
 
 static void fail(const char *message);
 
@@ -23,7 +23,7 @@ extern float esat(double, int);
 typedef struct {
     char *id;
     float air, dew, wind, solar, lon, lat, pressure;
-    int year, month, day, hour, minute;
+    int year, month, day, hour, minute, urban;
 } Row;
 
 static void fail(const char *message)
@@ -67,7 +67,7 @@ static void timestamp(const char *text, Row *row)
     }
 }
 
-static Row *read_rows(const char *path, size_t *count_out)
+static Row *read_rows(const char *path, size_t *count_out, int urban)
 {
     const char *header = "row_id,air_temperature_c,dew_point_c,wind_speed_m_s,solar_radiation_w_m2,timestamp_utc,longitude_deg_east,latitude_deg_north,pressure_hpa,direct_fraction";
     FILE *stream = fopen(path, "r");
@@ -77,7 +77,11 @@ static Row *read_rows(const char *path, size_t *count_out)
     ssize_t length = getline(&line, &line_size, stream);
     if (length < 1 || line[length - 1] != '\n') fail("input header differs");
     line[--length] = '\0';
-    if (strcmp(line, header)) fail("input header differs");
+    if (urban < 0) {
+        size_t base_length = strlen(header);
+        if (strncmp(line, header, base_length) || strcmp(line + base_length, ",urban"))
+            fail("input header differs");
+    } else if (strcmp(line, header)) fail("input header differs");
     Row *rows = calloc(capacity, sizeof(*rows));
     if (!rows) fail("allocation failed");
     while ((length = getline(&line, &line_size, stream)) >= 0) {
@@ -90,9 +94,14 @@ static Row *read_rows(const char *path, size_t *count_out)
             rows = grown;
         }
         char *fields[FIELDS];
-        if (split(line, fields) != FIELDS || !fields[0][0])
+        if (split(line, fields) != (urban < 0 ? 11 : 10) || !fields[0][0])
             fail("input row differs");
         Row *row = &rows[count];
+        row->urban = urban;
+        if (urban < 0) {
+            if (strcmp(fields[10], "0") && strcmp(fields[10], "1")) fail("urban flag differs");
+            row->urban = fields[10][0] == '1';
+        }
         row->id = strdup(fields[0]);
         if (!row->id) fail("allocation failed");
         row->air = number(fields[1]); row->dew = number(fields[2]);
@@ -133,9 +142,14 @@ int main(int argc, char **argv)
     long cycles = cycle_count(argv[3]);
     double vertical_temperature_difference_c =
         native_vertical_temperature_difference_c(argv[4]);
-    int urban = native_wind_terrain_urban(argv[4]);
+    char *config = read_configuration(argv[4]);
+    int automatic = strstr(config, "\"wind_terrain\":{\"kind\":\"column\",\"value\":\"urban\"}") != NULL;
+    if (automatic && !strstr(config, "\"configuration_id\":\"hsb-resolved-wbgt-era5-"))
+        fail("automatic terrain requires ERA5");
+    free(config);
+    int urban = automatic ? -1 : native_wind_terrain_urban(argv[4]);
     size_t count = 0;
-    Row *rows = read_rows(argv[1], &count);
+    Row *rows = read_rows(argv[1], &count, urban);
     FILE *stream = fopen(argv[2], "w");
     if (!stream) fail("cannot open results");
     fprintf(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n");
@@ -148,7 +162,7 @@ int main(int argc, char **argv)
         clock_gettime(CLOCK_MONOTONIC, &compute_started);
         int status = calc_wbgt(row->year, row->month, row->day, row->hour, row->minute,
             0, 0, row->lat, row->lon, row->solar, row->pressure, row->air, rh,
-            row->wind, 10.0, vertical_temperature_difference_c, urban,
+            row->wind, 10.0, vertical_temperature_difference_c, row->urban,
             &speed, &globe, &wet, &psych, &wbgt);
         clock_gettime(CLOCK_MONOTONIC, &compute_finished);
         compute_duration_ns += elapsed_ns(compute_started, compute_finished);

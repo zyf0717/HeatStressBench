@@ -9,6 +9,7 @@ from heatstressbench.app.contracts import purpose_contract
 from heatstressbench.app.data.sharded import PreparedDataset, ShardedDatasetAdapter, prepare_dataset
 from heatstressbench.app.parquet import result_schema_id as parquet_result_schema_id
 from heatstressbench.app.results import result_store
+from heatstressbench.app.run import terrain
 from heatstressbench.app.run.engine.planning import (
     execution_shards,
     result_path,
@@ -89,7 +90,7 @@ def restore_dataset(
         or record.get("verification") != prepared.verification
     ):
         raise RunError("sharded run dataset identity differs")
-    return prepared
+    return terrain.restore(root, run, prepared)
 
 
 def run_shards(run: dict[str, object], prepared: PreparedDataset) -> tuple[object, ...]:

@@ -20,6 +20,7 @@ from heatstressbench.app.provenance import (
     require_execution_source,
 )
 from heatstressbench.app.results import result_store
+from heatstressbench.app.run import terrain
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.common import write_manifest as _write
 from heatstressbench.app.run.engine.planning import (
@@ -76,7 +77,9 @@ def prepare(
     ):
         raise RunError("run target order must be a distinct nonempty subset")
     resolved_wind_heights = effective_wind_heights(target_order, wind_heights)
-    resolved_wind_terrains = effective_wind_terrains(target_order, wind_terrains)
+    resolved_wind_terrains = effective_wind_terrains(
+        target_order, wind_terrains, variant=prepared.adapter.configuration_variant
+    )
     if (
         not isinstance(maximum_workers, int)
         or isinstance(maximum_workers, bool)
@@ -116,6 +119,7 @@ def prepare(
         effective_timeout = timeout_for_rows(
             max(int(adapter.shard_record(shard)["candidate_rows"]) for shard in shards)
         )
+    prepared = terrain.resolve(prepared, resolved_wind_terrains)
     target_records, configurations = configured_targets(
         images,
         adapter.configuration_variant,
@@ -123,6 +127,7 @@ def prepare(
         expected_targets,
         wind_heights=resolved_wind_heights,
         wind_terrains=resolved_wind_terrains,
+        wind_terrain_source=terrain.record(prepared),
     )
     dataset_availability = dataset_availability or (
         "bundled"
@@ -160,6 +165,7 @@ def prepare(
             destination.write_bytes(configuration.content)
             destination.chmod(0o444)
         bundled_dataset = output / "dataset"
+        prepared = terrain.persist(output, prepared)
         shutil.copytree(dataset_path, bundled_dataset)
         dataset_record = dict(prepared.identity)
         dataset_record.update(dataset_metadata or {})
@@ -203,6 +209,7 @@ def prepare(
                 "target_order": list(target_order),
                 "wind_height_m": resolved_wind_heights,
                 "wind_terrain": resolved_wind_terrains,
+                "wind_terrain_raster": terrain.record(prepared),
                 "timeout_seconds": effective_timeout,
             },
             "heatstressbench": source_identity,

@@ -57,9 +57,13 @@ static int native_wind_terrain_urban(const char *path)
     char *content = read_configuration(path);
     int urban_valid = strstr(content, urban_marker) != NULL;
     int rural_valid = strstr(content, rural_marker) != NULL;
-    if (urban_valid == rural_valid) fail("terrain control differs");
+    int automatic = strstr(content,
+        "\"wind_terrain\":{\"kind\":\"column\",\"value\":\"urban\"}") != NULL;
+    if (urban_valid + rural_valid + automatic != 1) fail("terrain control differs");
+    if (automatic && strstr(content, "\"configuration_id\":\"hsb-resolved-wbgt-era5-") == NULL)
+        fail("automatic terrain requires ERA5");
     free(content);
-    return urban_valid;
+    return automatic ? -1 : urban_valid;
 }
 
 #endif

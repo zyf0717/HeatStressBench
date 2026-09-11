@@ -6,11 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from heatstressbench.app.wind import CONFIGURABLE_WIND_TARGETS
 from heatstressbench.errors import RecordError, RunError
 from heatstressbench.framework.records import canonical_json, read_object, sha256_bytes
+
+if TYPE_CHECKING:
+    from heatstressbench.app.data.era5.gurs import TerrainGrid
 
 
 def effective_wind_heights(
@@ -90,6 +93,8 @@ class ShardedDatasetAdapter(Protocol):
         output: Path,
         targets: tuple[str, ...],
         wind_heights: Mapping[str, object] | None = None,
+        wind_terrains: Mapping[str, object] | None = None,
+        urban_mask: object | None = None,
     ) -> MaterializedShard: ...
 
 
@@ -104,6 +109,7 @@ class PreparedDataset:
     verification: dict[str, object]
     start: date | None = None
     end: date | None = None
+    terrain: TerrainGrid | None = None
 
 
 def prepare_dataset(
@@ -233,6 +239,8 @@ class SingleShardAdapter:
         output: Path,
         targets: tuple[str, ...] | None = None,
         wind_heights: Mapping[str, object] | None = None,
+        wind_terrains: Mapping[str, object] | None = None,
+        urban_mask: object | None = None,
     ) -> MaterializedShard:
         from heatstressbench.app.data.decomposition import project_decomposition_workload
         from heatstressbench.app.wbgt.realistic import (
@@ -250,6 +258,8 @@ class SingleShardAdapter:
         value = self._dataset(dataset)
         selected_targets = TARGETS if targets is None else targets
         effective_heights = effective_wind_heights(selected_targets, wind_heights)
+        if urban_mask is not None or (wind_terrains and "auto" in wind_terrains.values()):
+            raise RunError("wind_terrain: auto requires ERA5; specify urban or rural")
         if (
             not selected_targets
             or len(selected_targets) != len(set(selected_targets))

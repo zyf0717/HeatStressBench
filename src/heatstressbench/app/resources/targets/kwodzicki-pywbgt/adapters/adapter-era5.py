@@ -40,34 +40,42 @@ def fail(message: str) -> None:
     raise SystemExit(2)
 
 
-def wind_terrain(config: dict[str, object]) -> int:
+def wind_terrain(config: dict[str, object]) -> int | None:
     controls = config.get("controls")
     control = controls.get("wind_terrain") if isinstance(controls, dict) else None
     if control == {"kind": "scalar", "value": "urban"}:
         terrain = "urban"
     elif control == {"kind": "scalar", "value": "rural"}:
         terrain = "rural"
+    elif control == {"kind": "column", "value": "urban"}:
+        terrain = "auto"
     else:
         fail("terrain control differs")
     native = config.get("native_controls")
     if not isinstance(native, dict) or native.get("terrain") != terrain:
         fail("native terrain control differs")
-    return int(terrain == "urban")
+    return None if terrain == "auto" else int(terrain == "urban")
 
 
-def load(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray, np.ndarray]:
+def load(
+    path: Path, automatic: bool = False
+) -> tuple[list[str], dict[str, np.ndarray], np.ndarray, np.ndarray]:
     with path.open(encoding="ascii", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != HEADER:
+        if reader.fieldnames != HEADER + (["urban"] if automatic else []):
             fail("input header differs")
         records = list(reader)
     if not records or len({row["row_id"] for row in records}) != len(records):
         fail("input is empty or row identities differ")
+    if automatic and any(row.get("urban") not in {"0", "1"} for row in records):
+        fail("urban flag differs")
     names = [
         name for name in HEADER[1:] if name not in {"timestamp_utc", "source_interval_start_utc"}
     ]
     try:
         values = {name: np.asarray([float(row[name]) for row in records]) for name in names}
+        if automatic:
+            values["urban"] = np.asarray([int(row["urban"]) for row in records], dtype=np.int32)
         supplied_datetimes = [
             datetime.strptime(row["timestamp_utc"], "%Y-%m-%dT%H:%M:%SZ") for row in records
         ]
@@ -85,7 +93,9 @@ def load(path: Path) -> tuple[list[str], dict[str, np.ndarray], np.ndarray, np.n
     return [row["row_id"] for row in records], values, times, geometry_times
 
 
-def calculate(values: dict[str, np.ndarray], times: np.ndarray, urban: int) -> np.ndarray:
+def calculate(
+    values: dict[str, np.ndarray], times: np.ndarray, urban: int | np.ndarray
+) -> np.ndarray:
     size = len(times)
     result = pywbgt.wbgt(
         times,
@@ -97,7 +107,7 @@ def calculate(values: dict[str, np.ndarray], times: np.ndarray, urban: int) -> n
         units.Quantity(values["dew_point_c"], "degree_Celsius"),
         units.Quantity(values["wind_speed_m_s"], "meter/second"),
         method="liljegren",
-        urban=np.full(size, urban, dtype=np.int32),
+        urban=np.broadcast_to(np.asarray(urban, dtype=np.int32), (size,)),
         gmt=0,
         avg=AVERAGING_PERIOD_MINUTES,
         zspeed=units.Quantity(10.0, "meter"),
@@ -140,7 +150,9 @@ def main(arguments: list[str]) -> None:
     }:
         fail("timestamp control differs")
     urban = wind_terrain(config)
-    row_ids, values, times, _geometry_times = load(input_path)
+    row_ids, values, times, _geometry_times = load(input_path, automatic=urban is None)
+    if urban is None:
+        urban = values["urban"]
     results = output_dir / "results.csv"
     compute_duration_ns = 0
     with results.open("w", encoding="ascii", newline="\n") as stream:
@@ -155,7 +167,7 @@ def main(arguments: list[str]) -> None:
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()
     manifest = {
-        "adapter_revision": "kwodzicki-pywbgt-era5-global-native-v3",
+        "adapter_revision": "kwodzicki-pywbgt-era5-global-native-v4",
         "cycles": cycles,
         "compute_duration_ns": compute_duration_ns,
         "format_version": 1,

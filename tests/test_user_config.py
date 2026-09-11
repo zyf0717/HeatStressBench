@@ -135,6 +135,11 @@ def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Pat
     assert generated.count("    wind_terrain: urban\n") == 4
 
     omitted = generated.replace("    wind_terrain: urban\n", "")
+    diagnostics = _diagnostics(_write_config(tmp_path / "non-era5-default.yaml", omitted))
+    assert sum(item.field.endswith(".wind_terrain") for item in diagnostics if item.field) == 4
+    omitted = omitted.replace(
+        "preset: generator-n", "preset: era5-global\n  date_from: 2025-01-01\n  date_to: 2025-01-01"
+    )
     resolved = resolve_config(
         load_yaml(_write_config(tmp_path / "default.yaml", omitted)), check_environment=False
     )
@@ -143,10 +148,10 @@ def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Pat
         for target in resolved.targets
         if target.wind_terrain is not None
     } == {
-        "argonne-liljegren-c": "urban",
-        "heatstress-jl": "urban",
-        "kwodzicki-pywbgt": "urban",
-        "mdljts-wbgt": "urban",
+        "argonne-liljegren-c": "auto",
+        "heatstress-jl": "auto",
+        "kwodzicki-pywbgt": "auto",
+        "mdljts-wbgt": "auto",
     }
 
     rural = generated.replace("    wind_terrain: urban", "    wind_terrain: rural", 1)

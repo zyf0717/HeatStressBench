@@ -40,6 +40,8 @@ era5 = [
   "ecmwf-datastores-client==0.5.3",
   "netCDF4>=1.7.2,<2",
   "pyarrow==25.0.0",
+  "rasterio>=1.4.4,<2",
+  "rioxarray>=0.19,<1",
 ]
 analysis = [
   "pandas>=2.2,<3",
@@ -50,6 +52,7 @@ analysis = [
 [project.scripts]
 hsb = "heatstressbench.app.cli:main"
 hsb-era5-download = "heatstressbench.app.data.era5.global_source:main"
+hsb-gurs-download = "heatstressbench.app.data.era5.gurs:main"
 
 [project.urls]
 Documentation = "https://github.com/zyf0717/HeatStressBench/tree/main/docs"

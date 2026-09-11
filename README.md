@@ -105,8 +105,8 @@ The generated schema `9.0` file selects:
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
-- urban or rural native wind-height terrain for HeatStress.jl, Argonne C,
-  mdljts/wbgt, and Kwodzicki pywbgt, defaulting to urban;
+- `urban`, `rural`, or `auto` native wind-height terrain for HeatStress.jl, Argonne C,
+  mdljts/wbgt, and Kwodzicki pywbgt; `auto` is the default and requires ERA5;
 - one explicit run purpose: `comparison`, `decomposition`, or `performance`;
 - resolved resource limits and optional timeout;
 - Parquet result precision and floating-point encoding;
@@ -225,10 +225,22 @@ POWER stores both `WS2M` and `WS10M`: the three configurable targets select nati
 `WS2M`, while all other targets continue to receive `WS10M`.
 
 HeatStress.jl, Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept
-`wind_terrain: urban` or `rural`; omission defaults to `urban`, and `hsb init`
-writes that default explicitly. Thermofeel and Kong-Huber PyWBGT retain their
+`wind_terrain: urban`, `rural`, or `auto`; omission defaults to `auto`.
+ERA5 auto uses the mode of GURS 2020 settlement classes in each ERA5 cell,
+ignoring nodata. Urban wins ties; cells without settlements use rural terrain.
+Generated, CSV, NASA POWER, and decomposition runs require explicit `urban` or
+`rural`; `hsb init` writes `urban` for its generated-data starter configuration.
+Thermofeel and Kong-Huber PyWBGT retain their
 native urban conversion. HeatStress, HeatStressR, and meteor retain the host-side
 urban conversion and do not accept `wind_terrain`.
+
+The first ERA5 auto run downloads and verifies the approximately 760 MB raster
+under `.hsb/cache/gurs/11160893/`. To populate that cache beforehand, run
+`uv run --extra era5 hsb-gurs-download`. Aggregation uses bounded memory and is
+cached per grid. Each run stores its small boolean mask for verification and
+replay. Auto aggregation requires Rasterio linked to GDAL 3.11 or newer; standard
+current wheels provide this on Python 3.12 or newer. Explicit terrain settings
+continue to work with older GDAL. See [terrain data details](docs/data.md#automatic-era5-wind-terrain).
 
 Automatic global acquisitions are retained under
 `.hsb/acquired/era5-global/FROM_to_TO` by default.

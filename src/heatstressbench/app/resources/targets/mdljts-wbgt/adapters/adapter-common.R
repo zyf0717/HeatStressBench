@@ -52,14 +52,27 @@ mdljts_wind_terrain <- function(content) {
   if (urban) 1L else 0L
 }
 
-mdljts_read_input <- function(path, native_use) {
+mdljts_auto_terrain <- function(content) {
+  automatic <- grepl('"wind_terrain":{"kind":"column","value":"urban"}', content, fixed = TRUE)
+  if (automatic && !grepl('"configuration_id":"hsb-resolved-wbgt-era5-', content, fixed = TRUE)) {
+    mdljts_fail("automatic terrain requires ERA5")
+  }
+  automatic
+}
+
+mdljts_read_input <- function(path, native_use, automatic_terrain = FALSE) {
+  expected_header <- if (automatic_terrain) c(mdljts_expected_header, "urban") else mdljts_expected_header
   input <- tryCatch(
-    read.csv(path, stringsAsFactors = FALSE, check.names = FALSE),
+    read.csv(path, stringsAsFactors = FALSE, check.names = FALSE,
+             colClasses = if (automatic_terrain) c(urban = "character") else NA),
     error = function(error) mdljts_fail("input CSV is malformed")
   )
-  if (!identical(names(input), mdljts_expected_header) || nrow(input) == 0L ||
+  if (!identical(names(input), expected_header) || nrow(input) == 0L ||
       anyDuplicated(input$row_id) || any(!nzchar(input$row_id))) {
     mdljts_fail("input differs")
+  }
+  if (automatic_terrain && any(is.na(input$urban) | !input$urban %in% c("0", "1"))) {
+    mdljts_fail("urban flag differs")
   }
   numeric_fields <- setdiff(mdljts_expected_header, c("row_id", "timestamp_utc"))
   if (any(vapply(input[numeric_fields], function(value) {
@@ -100,7 +113,8 @@ mdljts_controls <- function(input, native_use, config_text) {
     zspeed = rep(if (native_use) 10 else 2, n),
     dT = rep(if (native_use) mdljts_native_dT(config_text) else 0, n),
     pressure = if (native_use) input$pressure_hpa else rep(1010, n),
-    urban = rep.int(mdljts_wind_terrain(config_text), n)
+    urban = if (mdljts_auto_terrain(config_text)) as.integer(input$urban)
+            else rep.int(mdljts_wind_terrain(config_text), n)
   )
 }
 
@@ -219,7 +233,7 @@ mdljts_performance <- function(native_use, adapter_revision) {
   if (is.na(cycles) || cycles < 1L || !dir.exists(args[[2L]]) ||
       !grepl("^sha256:[0-9a-f]{64}$", Sys.getenv("HSB_IMAGE_ID"))) mdljts_fail("invocation differs")
   config_text <- mdljts_config_text(args[[4L]], native_use)
-  workload <- mdljts_read_input(args[[1L]], native_use)
+  workload <- mdljts_read_input(args[[1L]], native_use, mdljts_auto_terrain(config_text))
   results_path <- file.path(args[[2L]], "results.csv")
   stream <- file(results_path, open = "wt", encoding = "UTF-8")
   on.exit(try(close(stream), silent = TRUE), add = TRUE)

@@ -36,6 +36,7 @@ from heatstressbench.app.run import state as run_state
 from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import BundleError, RunError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
@@ -292,6 +293,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
     assert result["status"] == "succeeded"
     assert calls == list(TARGETS) * 2
@@ -351,6 +353,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
         default_output,
         _images(),
         cycles=1,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
     assert default_result["execution"]["maximum_rows_per_shard"] == 1_055_544
     assert default_result["execution"]["timeout_seconds"] == 240
@@ -371,6 +374,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
             cycles=1,
             timeout=5,
             maximum_rows_per_shard=23,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
     with pytest.raises(RunError, match="maximum workers must be positive"):
         runs.start(
@@ -380,6 +384,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
             cycles=1,
             timeout=5,
             maximum_workers=0,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
     with pytest.raises(RunError, match="maximum materializers must be positive"):
         runs.start(
@@ -389,6 +394,7 @@ def test_sharded_run_writes_parquet_and_preserves_v1_dispatch(tmp_path: Path, mo
             cycles=1,
             timeout=5,
             maximum_materializers=0,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
 
 
@@ -405,6 +411,9 @@ def test_sharded_run_records_and_applies_parquet_overrides(tmp_path: Path, monke
         maximum_rows_per_shard=48,
         target_order=(TARGETS[0],),
         parquet={"float_encoding": "plain", "float_type": "float64"},
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection((TARGETS[0],)), "urban"
+        ),
     )
 
     assert result["execution"]["parquet"] == {
@@ -441,6 +450,9 @@ def test_sharded_run_can_select_targets(tmp_path: Path, monkeypatch) -> None:
         timeout=5,
         maximum_rows_per_shard=48,
         target_order=selected,
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection(selected), "urban"
+        ),
     )
 
     assert result["execution"]["target_order"] == list(selected)
@@ -500,6 +512,7 @@ def test_sharded_run_can_enable_heatstress_jl_diagnostics(tmp_path: Path, monkey
         cycles=1,
         timeout=5,
         diagnostics=True,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     assert result["execution"]["diagnostics"] is True
@@ -524,6 +537,7 @@ def test_run_date_range_limits_shards_and_is_reapplied(tmp_path: Path, monkeypat
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=48,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     assert result["execution"]["date_range"] == {
@@ -571,6 +585,7 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
             timeout=5,
             maximum_rows_per_shard=48,
             maximum_workers=2,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
     assert sorted(calls) == sorted(TARGETS * 2)
     assert runs.verify(output)["status"] == "failed"
@@ -581,9 +596,20 @@ def test_failed_unit_is_resumed_without_reexecuting_successes(tmp_path: Path, mo
     original_materialize = run_execution.materialize_shard
     materialized: list[str] = []
 
-    def track_materialization(root, adapter, verified, shard, targets, wind_heights=None):
+    def track_materialization(
+        root,
+        adapter,
+        verified,
+        shard,
+        targets,
+        wind_heights=None,
+        wind_terrains=None,
+        urban_mask=None,
+    ):
         materialized.append(adapter.shard_id(shard))
-        return original_materialize(root, adapter, verified, shard, targets, wind_heights)
+        return original_materialize(
+            root, adapter, verified, shard, targets, wind_heights, wind_terrains, urban_mask
+        )
 
     monkeypatch.setattr(run_execution, "materialize_shard", track_materialization)
     calls.clear()
@@ -606,6 +632,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
         timeout=5,
         maximum_rows_per_shard=48,
         maximum_workers=1,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
     runs.start(
         prepare_dataset(dataset),
@@ -616,6 +643,7 @@ def test_serial_and_concurrent_durable_results_are_identical(tmp_path: Path, mon
         maximum_rows_per_shard=48,
         maximum_materializers=2,
         maximum_workers=3,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     def inventory(root: Path) -> dict[str, str]:
@@ -640,6 +668,7 @@ def test_resume_adopts_result_promoted_before_state_checkpoint(tmp_path: Path, m
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=1_000_000,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
     key = "2025-01-01-0001::thermofeel"
     state = run_state.unit(output, key)
@@ -671,6 +700,7 @@ def test_run_verification_rejects_corrupted_parquet(tmp_path: Path, monkeypatch)
         cycles=1,
         timeout=5,
         maximum_rows_per_shard=1_000_000,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
     result = output / "results" / "2025-01-01" / "0001" / "thermofeel" / "results.parquet"
     result.write_bytes(result.read_bytes() + b"tamper")

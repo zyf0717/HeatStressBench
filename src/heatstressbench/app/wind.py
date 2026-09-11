@@ -16,7 +16,10 @@ CONFIGURABLE_WIND_TERRAIN_TARGETS = frozenset(
 
 
 def effective_wind_terrains(
-    targets: tuple[str, ...], values: Mapping[str, object] | None = None
+    targets: tuple[str, ...],
+    values: Mapping[str, object] | None = None,
+    *,
+    variant: str | None = None,
 ) -> dict[str, str]:
     """Validate and complete native wind-terrain selections."""
 
@@ -26,11 +29,14 @@ def effective_wind_terrains(
     supplied = {} if values is None else dict(values)
     if values is not None and set(supplied) != expected:
         raise RunError("target wind-terrain configuration differs")
-    result = {target: supplied.get(target, "urban") for target in targets if target in expected}
+    result = {target: supplied.get(target, "auto") for target in targets if target in expected}
     if any(
-        not isinstance(value, str) or value not in ("urban", "rural") for value in result.values()
+        not isinstance(value, str) or value not in ("urban", "rural", "auto")
+        for value in result.values()
     ):
         raise RunError("target wind terrain differs")
+    if variant is not None and variant != "era5" and "auto" in result.values():
+        raise RunError("wind_terrain: auto requires ERA5; specify urban or rural")
     return result
 
 

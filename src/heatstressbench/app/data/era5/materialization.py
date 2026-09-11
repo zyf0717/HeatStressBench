@@ -28,7 +28,7 @@ from heatstressbench.app.data.sharded import (
 )
 from heatstressbench.app.targets.registry import profiles as target_profiles
 from heatstressbench.app.wbgt.realistic import BASE_HEADER, JULIA_HEADER, KWODZICKI_PYWBGT_HEADER
-from heatstressbench.app.wind import wind_speed_2m_liljegren
+from heatstressbench.app.wind import effective_wind_terrains, wind_speed_2m_liljegren
 from heatstressbench.errors import BundleError
 from heatstressbench.framework.records import canonical_json, sha256_bytes, sha256_file
 
@@ -308,6 +308,10 @@ def _formatted_projection_columns(
         "longitude": np.asarray(invariants["longitude"])[cell_slice][cell_indices],
         "latitude": np.asarray(invariants["latitude"])[cell_slice][cell_indices],
     }
+    if "urban" in invariants:
+        columns["urban"] = np.where(
+            np.asarray(invariants["urban"])[cell_slice][cell_indices], "1", "0"
+        )
     for name in ("start", "midpoint", "end"):
         if name in invariants:
             columns[name] = np.asarray(invariants[name])[time_indices]
@@ -448,6 +452,8 @@ def materialize_target_shards(
     output: Path,
     targets: tuple[str, ...] | None = None,
     wind_heights: Mapping[str, object] | None = None,
+    wind_terrains: Mapping[str, object] | None = None,
+    urban_mask: object | None = None,
 ) -> MaterializedShard:
     """Vectorize one ERA5 shard directly into its container-ready CSV projections."""
 
@@ -460,20 +466,31 @@ def materialize_target_shards(
     ):
         raise BundleError("ERA5 target projection selection differs")
     effective_heights = effective_wind_heights(selected_targets, wind_heights)
+    terrains = (
+        effective_wind_terrains(selected_targets, wind_terrains, variant="era5")
+        if wind_terrains is not None
+        else {}
+    )
+    automatic = {target for target, value in terrains.items() if value == "auto"}
     target_projections = {
         target: (
             _PROJECTION_TARGETS[target]
             if effective_heights[target] == 10
             else f"{_PROJECTION_TARGETS[target]}-2m"
         )
+        + ("-auto" if target in automatic else "")
         for target in selected_targets
     }
     projection_specs = {
-        target_projections[target]: (_PROJECTION_TARGETS[target], effective_heights[target])
+        target_projections[target]: (
+            _PROJECTION_TARGETS[target],
+            effective_heights[target],
+            target in automatic,
+        )
         for target in selected_targets
     }
-    projection_names = frozenset(profile for profile, _height in projection_specs.values())
-    requested_heights = frozenset(height for _profile, height in projection_specs.values())
+    projection_names = frozenset(profile for profile, _height, _auto in projection_specs.values())
+    requested_heights = frozenset(height for _profile, height, _auto in projection_specs.values())
     timings = {
         "coverage_validation_ns": 0,
         "csv_close_ns": 0,
@@ -499,11 +516,25 @@ def materialize_target_shards(
         import pyarrow.csv as pa_csv
     except ImportError as error:
         raise BundleError("sharded ERA5 runs require the 'era5' extra") from error
+    if automatic and (
+        not isinstance(urban_mask, np.ndarray)
+        or urban_mask.dtype != np.bool_
+        or urban_mask.shape != (len(dataset.latitude), len(dataset.longitude))
+    ):
+        raise BundleError("ERA5 automatic wind terrain mask shape or dtype differs")
     phase_started = perf_counter_ns()
     batches = _source_batches(dataset, shard, valid_times)
     timings["source_read_ns"] = perf_counter_ns() - phase_started
     phase_started = perf_counter_ns()
     invariants = _projection_invariants(dataset, shard, valid_times, projection_names)
+    if automatic:
+        invariants["urban"] = np.asarray(
+            [
+                urban_mask[latitude, longitude]
+                for latitude, longitude, _fraction in invariants["cells"]
+            ],
+            dtype=np.bool_,
+        )
     timings["invariant_preparation_ns"] = perf_counter_ns() - phase_started
     paths = {name: output / f"{name}.csv" for name in projection_specs}
     row_digest = hashlib.sha256()
@@ -518,6 +549,8 @@ def materialize_target_shards(
         streams = {name: stack.enter_context(path.open("xb")) for name, path in paths.items()}
         for name in paths:
             header = _PROJECTION_HEADERS[projection_specs[name][0]]
+            if projection_specs[name][2]:
+                header = (*header, "urban")
             streams[name].write((",".join(header) + "\n").encode("ascii"))
         write_options = pa_csv.WriteOptions(include_header=False, quoting_style="none")
         timings["csv_setup_ns"] = perf_counter_ns() - phase_started
@@ -557,16 +590,22 @@ def materialize_target_shards(
                     for height in requested_heights:
                         height_profiles = frozenset(
                             profile
-                            for profile, candidate_height in projection_specs.values()
+                            for profile, candidate_height, _auto in projection_specs.values()
                             if candidate_height == height
                         )
                         height_columns = dict(columns)
                         height_columns["wind"] = columns[f"wind_{height}m"]
-                        for profile, projection in _arrow_projections(
-                            height_columns, height_profiles
-                        ).items():
-                            key = profile if height == 10 else f"{profile}-2m"
-                            projections[key] = projection
+                        base = _arrow_projections(height_columns, height_profiles)
+                        for key, (profile, candidate_height, auto) in projection_specs.items():
+                            if candidate_height == height:
+                                projection = base[profile]
+                                if auto:
+                                    import pyarrow as pa
+
+                                    projection = projection.append_column(
+                                        "urban", pa.array(columns["urban"], type=pa.string())
+                                    )
+                                projections[key] = projection
                     timings["projection_assembly_ns"] += perf_counter_ns() - phase_started
                     phase_started = perf_counter_ns()
                     for name, projection in projections.items():

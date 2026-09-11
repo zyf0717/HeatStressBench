@@ -40,6 +40,7 @@ from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.versions import resolve_version
 from heatstressbench.app.wbgt import realistic
 from heatstressbench.app.wbgt.realistic import TARGETS, project_canonical_workload
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import BundleError, ExecutionError, RunError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, read_object, sha256_file
@@ -345,7 +346,14 @@ def test_run_creation_requires_available_source(tmp_path: Path, monkeypatch) -> 
 
     output = tmp_path / "run"
     with pytest.raises(RunError, match="source unavailable"):
-        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
 
     assert not output.exists()
 
@@ -369,6 +377,7 @@ def test_prepared_dataset_handoff_skips_second_verification(tmp_path: Path, monk
         _images(),
         cycles=1,
         timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     assert result["status"] == "succeeded"
@@ -450,7 +459,14 @@ def test_run_default_timeout_uses_projected_row_count(tmp_path: Path, monkeypatc
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
 
-    run = runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=None)
+    run = runs.start(
+        prepare_dataset(dataset),
+        tmp_path / "run",
+        _images(),
+        cycles=1,
+        timeout=None,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
 
     assert run["execution"]["timeout_seconds"] == 240  # type: ignore[index]
 
@@ -477,7 +493,14 @@ def test_execution_makes_projected_workloads_container_readable(
     monkeypatch.setattr(realistic, "project_canonical_workload", restrictive_projector)
     monkeypatch.setattr(run_execution, "run_process", inspect_mode)
 
-    runs.start(prepare_dataset(dataset), tmp_path / "run", _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        tmp_path / "run",
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
 
     assert modes == [0o444] * len(TARGETS)
 
@@ -500,7 +523,14 @@ def test_run_finalization_does_not_chmod_retained_results(tmp_path: Path, monkey
     monkeypatch.setattr(Path, "chmod", reject_result_chmod)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
 
-    result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    result = runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     finalized = run_lifecycle.finalize(output, pairwise=False)
 
     assert result["status"] == "succeeded"
@@ -523,7 +553,14 @@ def test_run_success_resume_verify_and_closed_inventory(
 
     monkeypatch.setattr(run_execution, "set_phase", record_execution_phase)
     output = tmp_path / "run"
-    result = runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    result = runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     state = _state(output)
     assert state["format_version"] == 4
     assert state["phase"] == "finalizing"
@@ -610,7 +647,14 @@ def test_v5_run_manifests_are_rejected_by_all_run_interfaces(tmp_path: Path, mon
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     manifest_path = output / "run-manifest.json"
     manifest = read_object(manifest_path)
     manifest["manifest_version"] = "5.0"
@@ -648,7 +692,14 @@ def test_shared_run_loader_cross_validates_state_and_rejects_symlink_root(
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
     root = tmp_path / "run"
-    runs.start(prepare_dataset(dataset), root, _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        root,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
 
     loaded = load_run(root)
     assert loaded.root == root.resolve()
@@ -871,7 +922,14 @@ def test_finalize_source_mismatch_leaves_verified_run_finalizing(
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     state_before = _state_bytes(output)
     monkeypatch.setattr(
         provenance,
@@ -1190,6 +1248,7 @@ def test_decomposition_run_runs_once_per_target_serially(tmp_path: Path, monkeyp
         cycles=1,
         timeout=5,
         purpose="decomposition",
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     assert result["manifest_version"] == "9.0"
@@ -1241,6 +1300,9 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
         timeout=5,
         target_order=selected_targets,
         purpose="decomposition",
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection(selected_targets), "urban"
+        ),
     )
     run_lifecycle.finalize(output, pairwise=False)
     calls.clear()
@@ -1278,6 +1340,9 @@ def test_decomposition_finalize_always_writes_run_owned_analysis(
         target_order=TARGETS[:2],
         pairwise=False,
         purpose="decomposition",
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection(TARGETS[:2]), "urban"
+        ),
     )
 
     finalized = run_lifecycle.finalize(output, pairwise=False)
@@ -1305,6 +1370,9 @@ def test_decomposition_analysis_failure_resumes_without_rerunning_targets(
         target_order=TARGETS[:2],
         pairwise=False,
         purpose="decomposition",
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection(TARGETS[:2]), "urban"
+        ),
     )
     analyze = run_lifecycle.analyze_decomposition
     monkeypatch.setattr(
@@ -1333,7 +1401,14 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     monkeypatch.setattr(run_execution, "run_process", _fake_process(failures, calls))
     output = tmp_path / "run"
     with pytest.raises(RunError, match="failed execution units"):
-        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
     assert calls == list(TARGETS)
     partial = runs.verify(output)
     assert partial["status"] == "failed"
@@ -1359,7 +1434,14 @@ def test_resume_rejects_stale_source_and_audit_reports_it(tmp_path: Path, monkey
     monkeypatch.setattr(run_execution, "run_process", _fake_process(failures, calls))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
     failures.clear()
     calls.clear()
 
@@ -1379,7 +1461,14 @@ def test_verify_ignores_stale_source(tmp_path: Path, monkeypatch) -> None:
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     assert runs.verify(output)["status"] == "succeeded"
     audit = audit_run(
         output,
@@ -1395,7 +1484,14 @@ def test_verify_ignores_changed_upstream_identity_but_audit_reports_it(
     generate_bundle(dataset)
     monkeypatch.setattr(run_execution, "run_process", _fake_process())
     output = tmp_path / "run"
-    runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+    runs.start(
+        prepare_dataset(dataset),
+        output,
+        _images(),
+        cycles=1,
+        timeout=5,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+    )
     original = check_target
 
     def changed(target: str) -> dict[str, object]:
@@ -1419,7 +1515,14 @@ def test_resume_requires_image_availability_but_not_recorded_platform(
     monkeypatch.setattr(run_execution, "run_process", _fake_process(failures))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
 
     def inspect(reference: str) -> dict[str, object]:
         if mode == "absent":
@@ -1448,7 +1551,14 @@ def test_resume_inspects_stored_ids_without_resolving_mutable_tags(
     monkeypatch.setattr(run_execution, "run_process", _fake_process(failures))
     output = tmp_path / "run"
     with pytest.raises(RunError):
-        runs.start(prepare_dataset(dataset), output, _images(), cycles=1, timeout=5)
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
     failures.clear()
     inspected: list[str] = []
 

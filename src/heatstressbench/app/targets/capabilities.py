@@ -481,6 +481,7 @@ def resolve_target_configuration(
     *,
     wind_height_m: int = 10,
     wind_terrain: str | None = None,
+    wind_terrain_source: dict[str, object] | None = None,
 ) -> ResolvedTargetConfiguration:
     """Generate one immutable target-effective configuration without a static matrix."""
 
@@ -504,9 +505,11 @@ def resolve_target_configuration(
     ):
         raise TargetError(f"target wind height is unavailable: {target}/{wind_height_m}")
     if target in CONFIGURABLE_WIND_TERRAIN_TARGETS:
-        wind_terrain = "urban" if wind_terrain is None else wind_terrain
-        if not isinstance(wind_terrain, str) or wind_terrain not in ("urban", "rural"):
+        wind_terrain = "auto" if wind_terrain is None else wind_terrain
+        if not isinstance(wind_terrain, str) or wind_terrain not in ("urban", "rural", "auto"):
             raise TargetError(f"target wind terrain is unavailable: {target}/{wind_terrain}")
+        if wind_terrain == "auto" and variant != "era5":
+            raise TargetError("wind_terrain: auto requires ERA5; specify urban or rural")
     elif wind_terrain is not None:
         raise TargetError(f"target wind terrain is unavailable: {target}/{wind_terrain}")
     if variant == "generated":
@@ -523,12 +526,19 @@ def resolve_target_configuration(
     if wind_terrain is not None:
         controls = value["controls"]
         assert isinstance(controls, dict)
-        controls["wind_terrain"] = {"kind": "scalar", "value": wind_terrain}
+        controls["wind_terrain"] = (
+            {"kind": "column", "value": "urban"}
+            if wind_terrain == "auto"
+            else {"kind": "scalar", "value": wind_terrain}
+        )
+        if wind_terrain == "auto" and wind_terrain_source is not None:
+            value["wind_terrain_source"] = wind_terrain_source
         native_controls = value.get("native_controls")
         if isinstance(native_controls, dict):
             native_controls["terrain"] = wind_terrain
         value["configuration_id"] = (
-            f"hsb-resolved-wbgt-{variant}-{target}-wind-terrain-{wind_terrain}-v4"
+            f"hsb-resolved-wbgt-{variant}-{target}-wind-terrain-{wind_terrain}-"
+            f"v{5 if wind_terrain == 'auto' else 4}"
         )
     content = canonical_json(value)
     return ResolvedTargetConfiguration(

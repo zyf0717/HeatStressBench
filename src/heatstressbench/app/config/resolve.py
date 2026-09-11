@@ -38,7 +38,7 @@ from heatstressbench.app.wind import (
     CONFIGURABLE_WIND_TARGETS,
     CONFIGURABLE_WIND_TERRAIN_TARGETS,
 )
-from heatstressbench.errors import TargetError
+from heatstressbench.errors import BundleError, TargetError
 
 _TOP_FIELDS = {"schema_version", "metric", "dataset", "targets", "run", "analysis", "performance"}
 _DATASET_FIELDS = {"preset", "provider", "path", "mapping", "date_from", "date_to"}
@@ -409,19 +409,34 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                         )
                     )
                 wind_height = 10
-            wind_terrain = target_raw.get("wind_terrain", "urban")
+            wind_terrain = target_raw.get("wind_terrain", "auto")
             if target_id in CONFIGURABLE_WIND_TERRAIN_TARGETS:
-                if not isinstance(wind_terrain, str) or wind_terrain not in ("urban", "rural"):
+                if not isinstance(wind_terrain, str) or wind_terrain not in (
+                    "urban",
+                    "rural",
+                    "auto",
+                ):
                     diagnostics.append(
                         _diagnostic(
                             loaded,
                             "CONFIG_SCHEMA",
-                            f"{prefix}.wind_terrain must be urban or rural",
+                            f"{prefix}.wind_terrain must be urban, rural, or auto",
                             field=f"{prefix}.wind_terrain",
                             target=target_id,
                         )
                     )
-                    wind_terrain = "urban"
+                    wind_terrain = "auto"
+                if wind_terrain == "auto" and enabled and provider != "era5":
+                    diagnostics.append(
+                        _diagnostic(
+                            loaded,
+                            "CONFIG_INCOMPATIBLE_FIELDS",
+                            f"{prefix}.wind_terrain: auto requires ERA5",
+                            field=f"{prefix}.wind_terrain",
+                            target=target_id,
+                            hint="Specify wind_terrain: urban or rural for this dataset.",
+                        )
+                    )
             else:
                 if "wind_terrain" in target_raw:
                     diagnostics.append(
@@ -759,6 +774,15 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
             source_path,
             diagnostics,
         )
+        if any(target.enabled and target.wind_terrain == "auto" for target in resolved_targets):
+            from heatstressbench.app.data.era5.gurs import require_gdal
+
+            try:
+                require_gdal()
+            except BundleError as error:
+                diagnostics.append(
+                    _diagnostic(loaded, "DEPENDENCY_MISSING", str(error), field="targets")
+                )
     errors = [item for item in diagnostics if item.severity == "error"]
     if errors:
         raise DiagnosticError(diagnostics)

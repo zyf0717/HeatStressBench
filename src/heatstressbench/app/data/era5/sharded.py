@@ -523,11 +523,19 @@ class Era5ShardedAdapter:
         output: Path,
         targets: tuple[str, ...] | None = None,
         wind_heights: Mapping[str, object] | None = None,
+        wind_terrains: Mapping[str, object] | None = None,
+        urban_mask: object | None = None,
     ) -> MaterializedShard:
         from heatstressbench.app.data.era5.materialization import materialize_target_shards
 
         return materialize_target_shards(
-            self._dataset(dataset), self._shard(shard), output, targets, wind_heights
+            self._dataset(dataset),
+            self._shard(shard),
+            output,
+            targets,
+            wind_heights,
+            wind_terrains,
+            urban_mask,
         )
 
     @staticmethod

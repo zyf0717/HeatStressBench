@@ -27,5 +27,20 @@
   "mapping_revision": "mdljts-wbgt-r-public-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
-  "target_id": "mdljts-wbgt"
+  "target_id": "mdljts-wbgt",
+  "wind_terrain": {
+    "default": "auto",
+    "values": [
+      "urban",
+      "rural",
+      "auto"
+    ],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
 }

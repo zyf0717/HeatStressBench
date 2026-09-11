@@ -28,7 +28,11 @@ expected <- c(
   "solar_radiation_w_m2", "timestamp_utc", "longitude_deg_east",
   "latitude_deg_north", "pressure_hpa", "direct_fraction"
 )
-input <- read.csv(input_path, stringsAsFactors = FALSE, check.names = FALSE)
+automatic_terrain <- target == "mdljts-wbgt" &&
+  grepl('"wind_terrain":{"kind":"column","value":"urban"}', config_text, fixed = TRUE)
+if (automatic_terrain) expected <- c(expected, "urban")
+input <- read.csv(input_path, stringsAsFactors = FALSE, check.names = FALSE,
+                  colClasses = if (automatic_terrain) c(urban = "character") else NA)
 if (!identical(names(input), expected) || nrow(input) == 0L) fail("input differs")
 timestamps <- as.POSIXct(
   input$timestamp_utc,
@@ -267,7 +271,7 @@ if (target == "heatstress") {
 } else if (target == "mdljts-wbgt") {
   source("/opt/mdljts-adapter-common.R")
   config_text <- mdljts_config_text(args[[5L]], native_use)
-  workload <- mdljts_read_input(input_path, native_use)
+  workload <- mdljts_read_input(input_path, native_use, mdljts_auto_terrain(config_text))
   for (cycle in seq_len(cycles)) {
     result <- mdljts_call(workload, native_use, config_text)
     diagnostics <- if (component_evidence) mdljts_diagnostics(workload, result) else NULL

@@ -6,6 +6,7 @@ import pytest
 
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import TargetError
 from heatstressbench.framework.records import canonical_json
 
@@ -75,7 +76,11 @@ _GOLDEN_FIELDS = (
 @pytest.mark.parametrize("variant", ("generated", "decomposition", "nasa-power", "era5"))
 @pytest.mark.parametrize("target", TARGETS)
 def test_target_configurations_use_one_current_format(variant: str, target: str) -> None:
-    value = resolve_target_configuration(target, variant).value
+    value = resolve_target_configuration(
+        target,
+        variant,
+        wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    ).value
 
     assert value["format_version"] == 3
     assert str(value["configuration_id"]).endswith("-v4")
@@ -83,7 +88,11 @@ def test_target_configurations_use_one_current_format(variant: str, target: str)
 
 @pytest.mark.parametrize(("variant", "target"), _REALISTIC_GOLDENS)
 def test_realistic_resolution_preserves_effective_semantics(variant: str, target: str) -> None:
-    value = resolve_target_configuration(target, variant).value
+    value = resolve_target_configuration(
+        target,
+        variant,
+        wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    ).value
     normalized = {field: value[field] for field in _GOLDEN_FIELDS}
     assert (
         hashlib.sha256(canonical_json(normalized)).hexdigest()
@@ -100,9 +109,11 @@ def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
         "kong-huber-pywbgt",
         "thermofeel",
     ):
-        control = resolve_target_configuration(target, "era5").value["controls"][
-            "solar_geometry_midpoint"
-        ]
+        control = resolve_target_configuration(
+            target,
+            "era5",
+            wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+        ).value["controls"]["solar_geometry_midpoint"]
         assert control["effective"]["source_field"] == "solar_geometry_time_utc"
         assert control["effective"]["transformation"] == "identity-v1"
         assert control["transport"] == "midpoint timestamp"
@@ -115,7 +126,9 @@ def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
     assert "solar_geometry_midpoint" not in meteor["controls"]
     assert meteor["native_controls"]["solar_geometry"] == "calendar-date-latitude-1200-utc"
 
-    kwodzicki_pywbgt = resolve_target_configuration("kwodzicki-pywbgt", "era5").value
+    kwodzicki_pywbgt = resolve_target_configuration(
+        "kwodzicki-pywbgt", "era5", wind_terrain="urban"
+    ).value
     assert kwodzicki_pywbgt["controls"]["solar_geometry_midpoint"]["transport"] == (
         "interval-end timestamp minus half of 60-minute average"
     )
@@ -129,7 +142,11 @@ def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
 
 @pytest.mark.parametrize("target", TARGETS)
 def test_generated_resolution_comes_from_target_capability(target: str) -> None:
-    resolved = resolve_target_configuration(target, "generated")
+    resolved = resolve_target_configuration(
+        target,
+        "generated",
+        wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    )
     assert resolved.value["target_id"] == target
     assert resolved.value["source"] == {"schema_id": "hsb-wbgt-input-v1"}
     assert resolved.value["capability"] == {
@@ -140,16 +157,20 @@ def test_generated_resolution_comes_from_target_capability(target: str) -> None:
 
 
 def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
-    generated = resolve_target_configuration("heatstress-jl", "generated")
+    generated = resolve_target_configuration("heatstress-jl", "generated", wind_terrain="urban")
     assert generated.value["capability"]["mapping_revision"] == (
         "heatstress-jl-wbgt-liljegren-clearness-v3"
     )
     assert (
-        resolve_target_configuration("heatstress-jl", "nasa-power").value["mapping_revision"]
+        resolve_target_configuration("heatstress-jl", "nasa-power", wind_terrain="urban").value[
+            "mapping_revision"
+        ]
         == "heatstress-jl-nasa-power-wind-height-v3"
     )
     assert (
-        resolve_target_configuration("heatstress-jl", "era5").value["mapping_revision"]
+        resolve_target_configuration("heatstress-jl", "era5", wind_terrain="urban").value[
+            "mapping_revision"
+        ]
         == "heatstress-jl-era5-global-wind-height-v4"
     )
 
@@ -164,7 +185,7 @@ def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
 def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
     variant: str, mapping_revision: str
 ) -> None:
-    value = resolve_target_configuration("argonne-liljegren-c", variant).value
+    value = resolve_target_configuration("argonne-liljegren-c", variant, wind_terrain="urban").value
 
     assert value["mapping_revision"] == mapping_revision
     assert value["controls"]["wind_speed_10m_m_s"]["effective"] == {
@@ -232,7 +253,11 @@ def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
 )
 @pytest.mark.parametrize("variant", ("generated", "decomposition", "nasa-power", "era5"))
 def test_selectable_wind_terrain_is_resolved_and_identity_bound(target: str, variant: str) -> None:
-    urban = resolve_target_configuration(target, variant)
+    urban = resolve_target_configuration(
+        target,
+        variant,
+        wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    )
     rural = resolve_target_configuration(target, variant, wind_terrain="rural")
 
     assert urban.value["controls"]["wind_terrain"] == {"kind": "scalar", "value": "urban"}
@@ -252,7 +277,11 @@ def test_fixed_wind_terrain_target_rejects_selection() -> None:
 
 @pytest.mark.parametrize("target", TARGETS)
 def test_decomposition_resolution_is_target_explicit(target: str) -> None:
-    value = resolve_target_configuration(target, "decomposition").value
+    value = resolve_target_configuration(
+        target,
+        "decomposition",
+        wind_terrain="urban" if target in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    ).value
     assert value["target_id"] == target
     assert value["source"] == {"schema_id": "hsb-wbgt-decomposition-sweep-v2"}
     direct = value["controls"]["direct_fraction"]

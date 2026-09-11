@@ -23,6 +23,7 @@ from heatstressbench.app.data.sharded import (
     effective_wind_heights,
 )
 from heatstressbench.app.results import COMPONENT_SCHEMA_ID, result_store
+from heatstressbench.app.run import terrain
 from heatstressbench.app.run.common import now
 from heatstressbench.app.run.engine.attempts import adopt_orphan, attempt_state
 from heatstressbench.app.run.engine.planning import (
@@ -63,12 +64,16 @@ class PreparedShard:
 
 _PROCESS_ADAPTER: ShardedDatasetAdapter | None = None
 _PROCESS_DATASET: object | None = None
+_PROCESS_URBAN_MASK: object | None = None
 
 
-def initialize_materializer_process(adapter: ShardedDatasetAdapter, dataset: object) -> None:
-    global _PROCESS_ADAPTER, _PROCESS_DATASET
+def initialize_materializer_process(
+    adapter: ShardedDatasetAdapter, dataset: object, urban_mask: object | None = None
+) -> None:
+    global _PROCESS_ADAPTER, _PROCESS_DATASET, _PROCESS_URBAN_MASK
     _PROCESS_ADAPTER = adapter
     _PROCESS_DATASET = dataset
+    _PROCESS_URBAN_MASK = urban_mask
 
 
 def materialize_shard_in_process(
@@ -77,6 +82,7 @@ def materialize_shard_in_process(
     targets: tuple[str, ...],
     wind_heights: dict[str, int],
     submitted_at_ns: int,
+    wind_terrains: dict[str, str] | None = None,
 ) -> PreparedShard:
     if _PROCESS_ADAPTER is None or _PROCESS_DATASET is None:
         raise RunError("materializer process is not initialized")
@@ -88,6 +94,8 @@ def materialize_shard_in_process(
         targets,
         wind_heights,
         submitted_at_ns,
+        wind_terrains,
+        _PROCESS_URBAN_MASK,
     )
 
 
@@ -274,6 +282,8 @@ def materialize_shard(
     shard: object,
     targets: tuple[str, ...],
     wind_heights: dict[str, int],
+    wind_terrains: dict[str, str] | None = None,
+    urban_mask: object | None = None,
 ) -> PreparedShard:
     shard_id = adapter.shard_id(shard)
     temporary = Path(tempfile.mkdtemp(prefix=f".{root.name}-{shard_id}-", dir=root.parent))
@@ -285,6 +295,11 @@ def materialize_shard(
             temporary / "workloads",
             targets,
             effective_wind_heights(targets, wind_heights),
+            **(
+                {"wind_terrains": wind_terrains, "urban_mask": urban_mask}
+                if urban_mask is not None
+                else {}
+            ),
         )
         if (
             set(materialized.targets) != set(targets)
@@ -307,9 +322,13 @@ def materialize_queued_shard(
     targets: tuple[str, ...],
     wind_heights: dict[str, int],
     submitted_at_ns: int,
+    wind_terrains: dict[str, str] | None = None,
+    urban_mask: object | None = None,
 ) -> PreparedShard:
     started_at_ns = perf_counter_ns()
-    prepared = materialize_shard(root, adapter, dataset, shard, targets, wind_heights)
+    prepared = materialize_shard(
+        root, adapter, dataset, shard, targets, wind_heights, wind_terrains, urban_mask
+    )
     prepared.materialized.operational_timings_ns["materialization_queue_wait_ns"] = (
         started_at_ns - submitted_at_ns
     )
@@ -381,6 +400,8 @@ def _execute(
     if not isinstance(target_order, list) or not (root / STATE_FILENAME).is_file():
         raise RunError("run execution state is incomplete")
     selected_targets = tuple(target_order)
+    wind_terrains = execution_definition.get("wind_terrain")
+    urban_mask = terrain.mask(prepared_dataset)
     configured_wind_heights = execution_definition.get("wind_height_m")
     if not isinstance(configured_wind_heights, dict):
         raise RunError("run wind-height identity differs")
@@ -401,7 +422,7 @@ def _execute(
         ProcessPoolExecutor(
             max_workers=maximum_materializers,
             initializer=initialize_materializer_process,
-            initargs=(adapter, dataset),
+            initargs=(adapter, dataset, urban_mask),
             mp_context=get_context("spawn"),
         )
         if process_materialization
@@ -439,6 +460,7 @@ def _execute(
                     selected_targets,
                     wind_heights,
                     submitted_at_ns,
+                    wind_terrains,
                 )
                 if process_materialization
                 else materializer.submit(
@@ -450,6 +472,8 @@ def _execute(
                     selected_targets,
                     wind_heights,
                     submitted_at_ns,
+                    wind_terrains,
+                    urban_mask,
                 )
             )
             materializing[future] = shard
@@ -549,5 +573,6 @@ def execute(
     prepared_dataset: PreparedDataset,
     shards: tuple[object, ...],
 ) -> dict[str, object]:
+    prepared_dataset = terrain.restore(root, run, prepared_dataset)
     with keepalive(root):
         return _execute(root, run, prepared_dataset, shards)

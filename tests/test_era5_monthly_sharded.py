@@ -726,6 +726,54 @@ def test_source_batches_read_chunk_aligned_native_longitude_slabs() -> None:
         execution_shards(dataset, 23)
 
 
+def test_auto_terrain_follows_canonical_cells_after_source_longitude_rotation(tmp_path):
+    times = tuple(datetime(2025, 1, 1, hour, tzinfo=UTC) for hour in range(24))
+    day = Era5Day(date(2025, 1, 1), tmp_path / "unused.nc", "a" * 64, times)
+
+    class RotatedDataset:
+        latitude = (0.25,)
+        longitude = (-180.0, -90.0, 0.0, 90.0)
+        longitude_source_indices = (2, 3, 0, 1)
+        land_cells = tuple((0, index, 1.0) for index in range(4))
+
+        @contextmanager
+        def open_day(self, _day):
+            def load(_start, _stop):
+                values = {
+                    name: np.full((24, 1, 4), value)
+                    for name, value in {
+                        "t2m": 300.0,
+                        "d2m": 290.0,
+                        "u10": 1.0,
+                        "v10": 0.0,
+                        "sp": 100000.0,
+                        "ssrd": 1000000.0,
+                        "fdir": 500000.0,
+                    }.items()
+                }
+                values["u10"][:] = [1, 2, 3, 4]
+                return values
+
+            yield Era5ArrayLoader(1, load)
+
+    dataset = RotatedDataset()
+    shard = Era5ExecutionShard("2025-01-01-0001", day, 1, 0, 4, 96)
+    result = materialize_target_shards(
+        dataset,
+        shard,
+        tmp_path / "workloads",
+        ("argonne-liljegren-c",),
+        wind_terrains={"argonne-liljegren-c": "auto"},
+        urban_mask=np.asarray([[True, False, False, True]], dtype=bool),
+    )
+    with result.targets["argonne-liljegren-c"].path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert [
+        (float(row["longitude_deg_east"]), float(row["wind_speed_m_s"]), row["urban"])
+        for row in rows[::24]
+    ] == [(-180, 3, "1"), (-90, 4, "0"), (0, 1, "0"), (90, 2, "1")]
+
+
 def test_monthly_and_daily_readers_materialize_identical_rows(tmp_path: Path) -> None:
     acquisition, instantaneous, accumulated = _source(tmp_path)
     mask = acquisition.artifacts["raw/static/land-sea-mask.nc"]

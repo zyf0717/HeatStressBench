@@ -199,6 +199,7 @@ def write_bundle_manifest(
                 "logs",
                 "results",
                 "targets",
+                "terrain",
             )
         },
         "created_at_utc": created_at,

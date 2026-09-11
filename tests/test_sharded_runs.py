@@ -18,6 +18,7 @@ from heatstressbench.app.run.engine import planning as run_planning
 from heatstressbench.app.run.engine import validation as run_validation
 from heatstressbench.app.run.state import initialize as initialize_state
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import RunError
 from heatstressbench.framework import execution as framework_execution
 
@@ -226,6 +227,7 @@ def test_run_engine_rejects_raw_dataset_path(tmp_path: Path) -> None:
             {},
             cycles=1,
             timeout=1,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
 
 
@@ -245,6 +247,7 @@ def test_explicit_verification_workers_bound_shards_and_preserve_result_order(
         adapter: object,
         dataset: object,
         shard: object,
+        urban_mask: object = None,
     ) -> object:
         nonlocal active, maximum_active
         del run, adapter, dataset

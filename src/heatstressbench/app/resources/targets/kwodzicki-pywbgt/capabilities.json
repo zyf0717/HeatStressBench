@@ -102,5 +102,20 @@
   "mapping_revision": "kwodzicki-pywbgt-3.0.7-liljegren-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "2cdb656d4ca2019e4374239b0c3eb33df06bbfed",
-  "target_id": "kwodzicki-pywbgt"
+  "target_id": "kwodzicki-pywbgt",
+  "wind_terrain": {
+    "default": "auto",
+    "values": [
+      "urban",
+      "rural",
+      "auto"
+    ],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
 }

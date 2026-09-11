@@ -38,6 +38,7 @@ from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import recovery as run_recovery
 from heatstressbench.app.run.resolution import require_nasa_power_wind_heights
 from heatstressbench.app.wbgt.realistic import TARGETS
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import BundleError, RunError, VerificationError
 from heatstressbench.framework.execution import Measurement
 from heatstressbench.framework.records import canonical_json, sha256_file
@@ -556,6 +557,7 @@ def test_two_year_run_writes_annual_parquet_and_performance_combines_csv(
         cycles=1,
         timeout=5,
         pairwise=True,
+        wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
     )
 
     assert result["execution"]["result_format"] == "parquet"
@@ -587,6 +589,9 @@ def test_two_year_run_writes_annual_parquet_and_performance_combines_csv(
         maximum_rows_per_shard=1_055_544,
         input_bytes=None,
         dataset_availability="bundled",
+        wind_terrains=dict.fromkeys(
+            CONFIGURABLE_WIND_TERRAIN_TARGETS.intersection(TARGETS), "urban"
+        ),
     )
     assert performance_manifest["execution"]["result_format"] == "csv"
     assert [item["partition"] for item in performance_manifest["execution"]["shard_order"]] == [
@@ -630,6 +635,7 @@ def test_two_year_resume_reexecutes_only_failed_target_year(
             _images(),
             cycles=1,
             timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
         )
     failed = [key for key, value in run_state.iter_units(output) if value["status"] == "failed"]
     assert len(failed) == 1

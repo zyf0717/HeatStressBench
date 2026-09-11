@@ -34,7 +34,7 @@ write_adapter_report() {
   esac
   config_sha256=$(sha256sum "$config_path" | cut -d ' ' -f 1)
   printf '%s\n' \
-    "{\"adapter_revision\":\"${target_id}-purpose-adapter-v4\",\"cycles\":${cycles},\"format_version\":1,\"image_id\":\"${HSB_IMAGE_ID}\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"run_configuration_sha256\":\"${config_sha256}\",\"target_id\":\"${target_id}\"}" \
+    "{\"adapter_revision\":\"${target_id}-purpose-adapter-v5\",\"cycles\":${cycles},\"format_version\":1,\"image_id\":\"${HSB_IMAGE_ID}\",\"operation_id\":\"liljegren-outdoor-wbgt-v1\",\"run_configuration_sha256\":\"${config_sha256}\",\"target_id\":\"${target_id}\"}" \
     > "$output_dir/adapter-report.json"
 }
 

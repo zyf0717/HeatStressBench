@@ -14,8 +14,11 @@ config_text = read(config_path, String)
 native_use = occursin("\"mode\":\"native-use\"", config_text)
 urban = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}", config_text)
 rural = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}", config_text)
-urban == rural && fail("terrain control differs")
-terrain = urban ? Urban() : Rural()
+automatic_terrain = occursin("\"wind_terrain\":{\"kind\":\"column\",\"value\":\"urban\"}", config_text)
+Int(urban) + Int(rural) + Int(automatic_terrain) == 1 || fail("terrain control differs")
+if automatic_terrain && !occursin("\"configuration_id\":\"hsb-resolved-wbgt-era5-", config_text)
+    fail("automatic terrain requires ERA5")
+end
 diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
 diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
 diagnostics_enabled = diagnostics_setting == "1"
@@ -31,6 +34,7 @@ expected = [
     "solar_radiation_w_m2", "timestamp_utc", "longitude_deg_east",
     "latitude_deg_north", "pressure_hpa", "direct_fraction",
 ]
+automatic_terrain && push!(expected, "urban")
 lines = readlines(input_path)
 header = isempty(lines) ? String[] : split(lines[1], ",")
 all(name in header for name in expected) || fail("input differs")
@@ -39,6 +43,13 @@ rows = [split(line, ",") for line in lines[2:end]]
 column_index(name) = findfirst(==(name), header)
 text_column(name) = getindex.(rows, column_index(name))
 parse_column(name) = parse.(Float64, text_column(name))
+terrain = if automatic_terrain
+    flags = text_column("urban")
+    all(flag in ("0", "1") for flag in flags) || fail("urban flag differs")
+    [flag == "1" ? Urban() : Rural() for flag in flags]
+else
+    urban ? Urban() : Rural()
+end
 row_ids = text_column("row_id")
 air = parse_column("air_temperature_c")
 dew = parse_column("dew_point_c")

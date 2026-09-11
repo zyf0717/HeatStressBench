@@ -82,6 +82,43 @@ its storage path is not part of that identity.
 Standalone descriptor verification likewise requires
 `hsb data verify era5-global DESCRIPTOR --source ACQUISITION`.
 
+## Automatic ERA5 wind terrain
+
+For Argonne C, HeatStress.jl, Kwodzicki pywbgt, and mdljts/wbgt,
+`wind_terrain: auto` (the default) derives one boolean per ERA5 cell from
+[GURS_2020.tif](https://zenodo.org/records/11160893). Class 1 is urban, class 2
+is rural, and declared nodata 127 is excluded. Rasterio's `Resampling.mode`
+aggregates the contributing settlement pixels onto the exact ERA5 coordinate
+grid. `MODE_TIES=MIN` selects urban on ties; cells without settlement data are
+rural. This is settlement-only mode, with GDAL's standard approximate source
+footprints during reprojection, rather than an urban fraction of total land area.
+The 2020 classification applies to all ERA5 dates in the run.
+
+The first auto run streams the raster into
+`.hsb/cache/gurs/11160893/GURS_2020.tif`, checking its size and published MD5 before
+atomic publication. Download it separately with:
+
+```sh
+uv run --extra era5 hsb-gurs-download
+uv run --extra era5 hsb-gurs-download /data/GURS_2020.tif
+```
+
+The optional output path is for standalone acquisition; automatic runs use the
+default cache location. Corrupt cache entries are rebuilt, transfers retry at
+most three times, and concurrent writers fail with a lock-contention message.
+
+Aggregation reads a disk-backed raster band with a 64 MB warp-memory limit;
+the full-resolution raster is never loaded into a Python array. The coarse mask
+is cached by raster checksum, exact grid, aggregation revision, and GDAL version.
+Each run also stores `terrain/urban.npy` and binds its checksum and source
+metadata into the target configurations. Verification, resume, and exact reruns
+use the run-owned mask without downloading or reaggregating GURS.
+
+Install the `era5` extra. Auto aggregation requires GDAL >=3.11 for its tie
+policy; standard current Rasterio wheels meet this on Python >=3.12. Older GDAL
+installations can use explicit `urban` or `rural`, which bypass the raster.
+Non-ERA5 runs require an explicit terrain selection for these four targets.
+
 ## Canonical WBGT CSV
 
 Without a mapping file, CSV requires exactly these headers:

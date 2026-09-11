@@ -62,5 +62,20 @@
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "source_blob": "7bc6e6ddd76a538d6454b27e9b252667846e6c9b",
   "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
-  "target_id": "argonne-liljegren-c"
+  "target_id": "argonne-liljegren-c",
+  "wind_terrain": {
+    "default": "auto",
+    "values": [
+      "urban",
+      "rural",
+      "auto"
+    ],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
 }

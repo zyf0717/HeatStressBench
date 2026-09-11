@@ -85,5 +85,20 @@
   },
   "mapping_revision": "heatstress-jl-wbgt-liljegren-clearness-v3",
   "operation_id": "liljegren-outdoor-wbgt-v1",
-  "target_id": "heatstress-jl"
+  "target_id": "heatstress-jl",
+  "wind_terrain": {
+    "default": "auto",
+    "values": [
+      "urban",
+      "rural",
+      "auto"
+    ],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
 }

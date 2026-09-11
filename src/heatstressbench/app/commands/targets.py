@@ -14,6 +14,7 @@ from heatstressbench.app.run.units import ExecutionUnit, execute_unit
 from heatstressbench.app.targets.capabilities import resolve_target_configuration
 from heatstressbench.app.targets.service import check as check_target
 from heatstressbench.app.targets.service import prepare as prepare_target
+from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import RecordError
 from heatstressbench.framework.execution import (
     remove_tree,
@@ -41,7 +42,12 @@ def target(args: argparse.Namespace) -> int:
 
     result = check_target(args.target, args.version)
     target_id = result["target"]
-    configuration = resolve_target_configuration(str(target_id), args.variant, args.version)
+    configuration = resolve_target_configuration(
+        str(target_id),
+        args.variant,
+        args.version,
+        wind_terrain="urban" if target_id in CONFIGURABLE_WIND_TERRAIN_TARGETS else None,
+    )
     workload = Path(args.workload).resolve()
     try:
         row_count = sum(1 for _ in workload.open(encoding="ascii")) - 1

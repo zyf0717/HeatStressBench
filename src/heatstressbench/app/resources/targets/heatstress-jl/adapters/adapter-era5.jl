@@ -20,6 +20,7 @@ function fail(message)
 end
 
 function wind_terrain(config_text)
+    occursin("\"wind_terrain\":{\"kind\":\"column\",\"value\":\"urban\"}", config_text) && return nothing
     urban = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"urban\"}", config_text)
     rural = occursin("\"wind_terrain\":{\"kind\":\"scalar\",\"value\":\"rural\"}", config_text)
     urban == rural && fail("terrain control differs")
@@ -50,11 +51,18 @@ diagnostics_setting = get(ENV, "HSB_DIAGNOSTICS", "0")
 diagnostics_setting in ("0", "1") || fail("diagnostics setting is invalid")
 diagnostics_enabled = diagnostics_setting == "1"
 terrain = wind_terrain(config_text)
+automatic_terrain = isnothing(terrain)
 
 lines = readlines(input_path)
-!isempty(lines) && split(lines[1], ",") == EXPECTED_HEADER || fail("input header differs")
+expected_header = automatic_terrain ? [EXPECTED_HEADER; "urban"] : EXPECTED_HEADER
+!isempty(lines) && split(lines[1], ",") == expected_header || fail("input header differs")
 rows = [split(line, ",") for line in lines[2:end]]
-!isempty(rows) && all(length(row) == 11 for row in rows) || fail("input rows differ")
+!isempty(rows) && all(length(row) == length(expected_header) for row in rows) || fail("input rows differ")
+if automatic_terrain
+    flags = getindex.(rows, 12)
+    all(flag -> flag in ("0", "1"), flags) || fail("urban flag differs")
+    terrain = [flag == "1" ? Urban() : Rural() for flag in flags]
+end
 row_ids = getindex.(rows, 1)
 length(unique(row_ids)) == length(row_ids) || fail("row identities differ")
 column(index) = parse.(Float64, getindex.(rows, index))
@@ -87,8 +95,8 @@ options = (;
     config=liljegren_config,
     threaded=false,
 )
+compute_duration_ns = Ref{Int}(0)
 try
-    compute_duration_ns = Ref{Int}(0)
     open(results_path, "w") do stream
         write(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
         diagnostics_enabled && write(
@@ -152,7 +160,7 @@ open(joinpath(output_dir, "adapter-report.json"), "w") do stream
     print(
         stream,
         "{\"adapter_revision\":\"heatstress-jl-v", TARGET_VERSION,
-        "-era5-global-wind-height-v3\",",
+        "-era5-global-wind-height-v4\",",
         "\"cycles\":", cycles, ",",
         "\"compute_duration_ns\":", compute_duration_ns[], ",",
         diagnostics_manifest,
