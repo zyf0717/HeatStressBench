@@ -237,6 +237,7 @@ def test_run_terrain_tampering_is_rejected(tmp_path, terrain_grid, monkeypatch, 
     manifest = read_object(root / "run-manifest.json")
     path = root / terrain.MASK_PATH
     if damage == "missing":
+        path.chmod(0o644)  # Windows cannot unlink a read-only artifact.
         path.unlink()
     elif damage == "content":
         path.chmod(0o644)
