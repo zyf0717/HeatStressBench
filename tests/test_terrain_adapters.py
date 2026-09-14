@@ -137,7 +137,9 @@ end
         (package / "R/kernel.R").write_text("""
 wbgt <- function(...) {
   args <- list(...)
+  pressure <- args[[11L]]
   urban <- args[[17L]]
+  stopifnot(all(pressure >= 800 & pressure <= 2000))
   stopifnot(is.integer(urban), length(urban) == length(args[[1L]]))
   list(status = rep.int(0L, length(urban)), Twbg = 30 + urban, Tg = 30 + urban, Tnwb = 30 + urban)
 }
@@ -178,7 +180,7 @@ wbgt <- function(...) {
     return target, command, environment, purpose
 
 
-def run_adapter(adapter, root, selection, flags):
+def run_adapter(adapter, root, selection, flags, pressures=None):
     target, command, environment, purpose = adapter
     root.mkdir(parents=True)
     config = resolve_target_configuration(target, "era5", wind_terrain=selection)
@@ -195,8 +197,9 @@ def run_adapter(adapter, root, selection, flags):
     with (root / "input.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow((*header, "urban") if automatic else header)
-        for index, flag in enumerate(flags):
-            row = [f"row-{index}", 30, 20, 1, 300, "2025-01-01T00:30:00Z", 0, 0, 1000, 0.5]
+        pressures = [1000] * len(flags) if pressures is None else pressures
+        for index, (flag, pressure) in enumerate(zip(flags, pressures, strict=True)):
+            row = [f"row-{index}", 30, 20, 1, 300, "2025-01-01T00:30:00Z", 0, 0, pressure, 0.5]
             if target == "heatstress-jl":
                 row.append(150)
             elif target == "kwodzicki-pywbgt":
@@ -235,7 +238,7 @@ def run_adapter(adapter, root, selection, flags):
     with (output / "results.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     assert [row["row_id"] for row in rows] == [f"row-{i}" for i in range(len(flags))] * 2
-    return result, [float(row["wbgt_c"]) for row in rows]
+    return result, [float(row["wbgt_c"]) if row["wbgt_c"] else None for row in rows]
 
 
 def test_native_adapters_receive_per_row_urban_flags(adapter, tmp_path):
@@ -250,6 +253,51 @@ def test_uniform_auto_matches_scalar_native_input(adapter, tmp_path, selection, 
     automatic, actual = run_adapter(adapter, tmp_path / "auto", "auto", [flag] * 3)
     assert scalar.returncode == automatic.returncode == 0, scalar.stderr + automatic.stderr
     assert actual == expected == [30 + int(flag)] * 6
+
+
+def test_mdljts_adapter_isolates_out_of_range_pressures(adapter, tmp_path):
+    target, _command, _environment, purpose = adapter
+    if target != "mdljts-wbgt":
+        pytest.skip("mdljts-specific pressure-domain regression")
+    root = tmp_path / "pressure-domain"
+    result, values = run_adapter(
+        adapter,
+        root,
+        "auto",
+        ["1", "0", "1", "0", "1"],
+        pressures=[799.9, 800, 1000, 2000, 2000.1],
+    )
+    assert result.returncode == 0, result.stderr
+    assert values == [None, 30, 31, 30, None] * 2
+    with (root / "output/results.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    components = ("wbgt",) if purpose == "performance" else ("wbgt", "tg", "tnwb")
+    for component in components:
+        assert [row[f"{component}_status"] for row in rows] == [
+            "invalid-input",
+            "ok",
+            "ok",
+            "ok",
+            "invalid-input",
+        ] * 2
+
+    invalid_root = tmp_path / "all-invalid-pressure-domain"
+    result, values = run_adapter(
+        adapter,
+        invalid_root,
+        "auto",
+        ["0", "1"],
+        pressures=[700, 2100],
+    )
+    assert result.returncode == 0, result.stderr
+    assert values == [None, None] * 2
+    with (invalid_root / "output/results.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    for component in components:
+        assert [row[f"{component}_status"] for row in rows] == [
+            "invalid-input",
+            "invalid-input",
+        ] * 2
 
 
 @pytest.mark.parametrize("flag", ["", "true", "1.0", "2", "-1"])

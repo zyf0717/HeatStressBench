@@ -16,6 +16,7 @@
     "globe_diameter_m": "0.0508",
     "humidity_mapping": "100 * esat(Tdew + 273.15, 0) / esat(Tair + 273.15, 0)",
     "minimum_wind_speed_m_s": "0.13",
+    "pressure_domain_hpa": "800 through 2000 inclusive; out-of-range rows are invalid-input",
     "surface_albedo": "0.45"
   },
   "input": {
@@ -24,7 +25,7 @@
     "ignored_transport_fields": ["direct_fraction"],
     "timestamp_precision": "integer UTC hour"
   },
-  "mapping_revision": "mdljts-wbgt-r-public-v2",
+  "mapping_revision": "mdljts-wbgt-r-public-v3",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "cd672a886880b67f3f27bdbf75038d8f7ff0bac2",
   "target_id": "mdljts-wbgt",

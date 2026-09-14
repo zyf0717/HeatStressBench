@@ -136,29 +136,56 @@ mdljts_component <- function(value, status, n) {
   list(status = normalized, value = value)
 }
 
+mdljts_expand_component <- function(component, selected, n) {
+  status <- rep("invalid-input", n)
+  value <- rep(NA_real_, n)
+  status[selected] <- component$status
+  value[selected] <- component$value
+  list(status = status, value = value)
+}
+
 mdljts_call <- function(workload, native_use, config_text) {
   n <- nrow(workload$input)
   controls <- mdljts_controls(workload$input, native_use, config_text)
+  selected <- which(controls$pressure >= 800 & controls$pressure <= 2000)
+  if (length(selected) == 0L) {
+    invalid <- list(status = rep("invalid-input", n), value = rep(NA_real_, n))
+    return(list(wbgt = invalid, tg = invalid, tnwb = invalid, controls = controls))
+  }
   result <- tryCatch(
     wbgt::wbgt(
-      workload$year, workload$month, workload$day, workload$hour, workload$minute,
-      controls$gmt, controls$avg,
-      workload$input$latitude_deg_north, workload$input$longitude_deg_east,
-      workload$input$solar_radiation_w_m2, controls$pressure,
-      workload$input$air_temperature_c, workload$relative_humidity,
-      workload$input$wind_speed_m_s, controls$zspeed, controls$dT, controls$urban
+      workload$year[selected], workload$month[selected], workload$day[selected],
+      workload$hour[selected], workload$minute[selected], controls$gmt[selected],
+      controls$avg[selected], workload$input$latitude_deg_north[selected],
+      workload$input$longitude_deg_east[selected],
+      workload$input$solar_radiation_w_m2[selected], controls$pressure[selected],
+      workload$input$air_temperature_c[selected], workload$relative_humidity[selected],
+      workload$input$wind_speed_m_s[selected], controls$zspeed[selected],
+      controls$dT[selected], controls$urban[selected]
     ),
     error = function(error) NULL
   )
   if (is.null(result) || !is.list(result)) {
-    failed <- list(status = rep("target-error", n), value = rep(NA_real_, n))
-    return(list(wbgt = failed, tg = failed, tnwb = failed, controls = controls))
+    failed <- list(status = rep("target-error", length(selected)),
+                   value = rep(NA_real_, length(selected)))
+    return(list(
+      wbgt = mdljts_expand_component(failed, selected, n),
+      tg = mdljts_expand_component(failed, selected, n),
+      tnwb = mdljts_expand_component(failed, selected, n),
+      controls = controls
+    ))
   }
   status <- result$status
   list(
-    wbgt = mdljts_component(result$Twbg, status, n),
-    tg = mdljts_component(result$Tg, status, n),
-    tnwb = mdljts_component(result$Tnwb, status, n),
+    wbgt = mdljts_expand_component(
+      mdljts_component(result$Twbg, status, length(selected)), selected, n
+    ),
+    tg = mdljts_expand_component(
+      mdljts_component(result$Tg, status, length(selected)), selected, n
+    ),
+    tnwb = mdljts_expand_component(
+      mdljts_component(result$Tnwb, status, length(selected)), selected, n
+    ),
     controls = controls
   )
 }

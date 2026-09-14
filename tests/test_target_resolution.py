@@ -30,7 +30,7 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "mdljts-wbgt",
-    ): "ccb164cfd6fb6dec11269ea3355840ff18616e19a296c5bd75df1a3626fb5cfe",
+    ): "90a2a45044918c0b2be20f7b7d17993b530c501778e36e275f37251a1ebc45fe",
     (
         "nasa-power",
         "thermofeel",
@@ -50,7 +50,7 @@ _REALISTIC_GOLDENS = {
         "era5",
         "argonne-liljegren-c",
     ): "0bce4ddb3b001b2d80859453bc5130efbedb5e3c33b4091bd69066758e2fac9e",
-    ("era5", "mdljts-wbgt"): "2ce086bd1145415a8428e611125ac57426c131d8fba053baf7cce5a8752efb5d",
+    ("era5", "mdljts-wbgt"): "7f2dd57a6c3ce8f655719541439f4f3ba88f36555d2e8890856d763a2e145c98",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
     (
         "era5",
