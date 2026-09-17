@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from hashlib import sha256
 from pathlib import Path
@@ -414,9 +413,21 @@ def prepare(
                 raise TargetError("build arguments must not override target identity")
             command += ["--build-arg", item]
         command += [str(context)]
-        completed = subprocess.run(command, check=False, stdout=sys.stderr, stderr=sys.stderr)
-        if completed.returncode:
-            raise TargetError(f"target image build failed with exit {completed.returncode}")
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as build_log:
+            completed = subprocess.run(
+                command,
+                check=False,
+                stdout=build_log,
+                stderr=subprocess.STDOUT,
+            )
+            if completed.returncode:
+                build_log.seek(0)
+                lines = build_log.read().splitlines()
+                excerpt = "\n".join(lines[-40:]).strip()
+                detail = f"\nDocker build output (last 40 lines):\n{excerpt}" if excerpt else ""
+                raise TargetError(
+                    f"target image build failed: {target_id} (exit {completed.returncode}){detail}"
+                )
     except FileNotFoundError as error:
         raise TargetError("Docker is unavailable") from error
     finally:

@@ -950,7 +950,7 @@ def test_finalize_source_mismatch_leaves_verified_run_finalizing(
 
 
 def test_unlisted_cran_image_records_downloaded_source_identity(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, capsys, monkeypatch
 ) -> None:
     config_path = tmp_path / "run.yaml"
     content = template_yaml().replace("enabled: true", "enabled: false")
@@ -1008,7 +1008,41 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
     ]
     assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
     assert images["meteor"]["target_version"] == "0.4-6"
+    progress = capsys.readouterr().err
+    assert "[images 1/1] meteor 0.4-6: building..." in progress
+    assert "[images 1/1] meteor 0.4-6: ready" in progress
+    assert "Images ready: 1/1" in progress
     assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
+
+
+def test_image_resolution_reports_cached_targets(tmp_path: Path, capsys, monkeypatch) -> None:
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(template_yaml(), encoding="utf-8")
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+
+    monkeypatch.setattr(
+        run_resolution,
+        "inspect_image",
+        lambda reference: {
+            "reference": reference,
+            "resolved_id": "sha256:" + "d" * 64,
+            "platform": PLATFORM,
+        },
+    )
+    monkeypatch.setattr(
+        run_resolution,
+        "prepare_target",
+        lambda *args, **kwargs: pytest.fail("cached targets must not be rebuilt"),
+    )
+
+    images = run_resolution.resolve_images(config, tmp_path)
+
+    first = config.enabled_targets[0]
+    progress = capsys.readouterr().err
+    assert len(images) == 9
+    assert f"[images 1/9] {first.id} {first.requested_version}: cached" in progress
+    assert "building" not in progress
+    assert progress.endswith("Images ready: 9/9\n")
 
 
 def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:
@@ -1089,7 +1123,9 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     third_reservation.unlink()
 
 
-def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
+def test_era5_existing_nested_file_is_reused_as_acquisition(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
     acquisition = tmp_path / "acquired"
     nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
     nested.parent.mkdir(parents=True)
@@ -1139,9 +1175,12 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     assert sources == [acquisition]
     assert metadata["input_source"] == {"kind": "acquisition"}
     assert prepared.value is prepared_values[0]
+    assert "remote acquisition" not in capsys.readouterr().err
 
 
-def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeypatch) -> None:
+def test_era5_automatic_acquisition_uses_durable_default(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         template_yaml().replace(
@@ -1183,6 +1222,12 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
 
     assert acquired == [durable]
     assert classification == "external-content-addressed"
+    progress = capsys.readouterr().err
+    assert (
+        "Starting or resuming ERA5 remote acquisition "
+        "(2025-01-01 through 2025-01-31)..." in progress
+    )
+    assert f"Acquisition path: {durable}" in progress
 
 
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:

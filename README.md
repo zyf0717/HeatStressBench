@@ -98,7 +98,11 @@ ERA5, decomposition, and performance examples. Edit `targets` and
 The first run acquires sources and builds missing Docker images for every enabled
 target, including Kong-Huber in the default configuration. This requires network
 access and can take substantial time and disk space. Matching existing images
-are reused; no separate image-build command is needed:
+are reused; no separate image-build command is needed. For remote datasets, the
+CLI announces the acquisition date range and destination before provider requests
+begin, followed by provider submission and download events. Image preparation
+reports each target as `cached`, `building`, then `ready`; successful raw Docker
+build logs are suppressed, while failures include the final diagnostic lines:
 
 ```sh
 uv run hsb run .hsb/configs/run.yaml

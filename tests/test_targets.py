@@ -161,6 +161,36 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     assert result["image_id"] == "sha256:" + "a" * 64
 
 
+def test_target_build_suppresses_success_output_and_reports_failure_excerpt(
+    capsys, monkeypatch
+) -> None:
+    failure = False
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[:2] == ["docker", "build"]:
+            output = kwargs["stdout"]
+            output.write("verbose docker build output\nfinal diagnostic\n")  # type: ignore[attr-defined]
+            assert kwargs["stderr"] is subprocess.STDOUT
+            return subprocess.CompletedProcess(command, 17 if failure else 0, "", "")
+        return subprocess.CompletedProcess(command, 0, "sha256:" + "a" * 64 + "\n", "")
+
+    monkeypatch.setattr(targets.subprocess, "run", run)
+    targets.prepare(
+        "kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[]
+    )
+    assert "verbose docker build output" not in capsys.readouterr().err
+
+    failure = True
+    with pytest.raises(TargetError) as caught:
+        targets.prepare(
+            "kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[]
+        )
+    message = str(caught.value)
+    assert "target image build failed: kwodzicki-pywbgt (exit 17)" in message
+    assert "Docker build output (last 40 lines)" in message
+    assert "final diagnostic" in message
+
+
 def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
     commands: list[list[str]] = []
 
@@ -576,6 +606,13 @@ def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
     assert "MAX_BLOCK_ROWS = 262_144" in adapter
     assert "WBGT.pyx" in dockerfile and "coszenith.pyx" in dockerfile
     assert "-fopenmp" in build_wrapper and "-Ofast" in build_wrapper
+    assert '"-g0"' in build_wrapper
+    assert 'SOURCE / "WBGT.c"' in build_wrapper
+    assert 'SOURCE / "coszenith.c"' in build_wrapper
+    assert "from Cython.Build import cythonize" not in build_wrapper
+    assert "/opt/venv/bin/cython WBGT.pyx" in dockerfile
+    assert "/opt/venv/bin/cython coszenith.pyx" in dockerfile
+    assert dockerfile.index("cython WBGT.pyx") < dockerfile.index("build_ext.py build_ext")
     assert "-fno-finite-math-only" not in build_wrapper
     assert "target-source/src/WBGT.c" not in dockerfile
     assert "target-source/src/coszenith.c" not in dockerfile
