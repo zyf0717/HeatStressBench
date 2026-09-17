@@ -85,8 +85,11 @@ def execute_config(path: Path) -> dict[str, object]:
                     dataset_metadata=dataset.metadata,
                     purpose=config.purpose,
                 )
-        except Exception:
-            lifecycle.write_failure_bundle(output)
+        except BaseException as error:
+            try:
+                lifecycle.write_failure_bundle(output)
+            except Exception as bundle_error:
+                error.add_note(f"could not write failure bundle: {bundle_error}")
             raise
         return lifecycle.finalize(output, pairwise=config.pairwise)
     finally:
@@ -274,8 +277,11 @@ def resume_run(
             )
         else:
             resumed = engine.resume(root, external_source=external_source)
-    except Exception:
-        lifecycle.write_failure_bundle(root)
+    except BaseException as error:
+        try:
+            lifecycle.write_failure_bundle(root)
+        except Exception as bundle_error:
+            error.add_note(f"could not write failure bundle: {bundle_error}")
         raise
     analysis = manifest.get("analysis")
     pairwise = isinstance(analysis, dict) and analysis.get("pairwise") is True

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from heatstressbench import __version__
 from heatstressbench.app.commands import configuration, data, runs, targets
 from heatstressbench.app.commands.common import emit, positive_integer
+from heatstressbench.app.config import INIT_DATASETS, INIT_PURPOSES
 from heatstressbench.app.diagnostics import DiagnosticError, render_diagnostics
 from heatstressbench.errors import HeatStressBenchError
 
@@ -27,8 +28,61 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--debug", action="store_true")
     commands = root.add_subparsers(dest="command", required=True)
 
-    init_command = _command(commands.add_parser("init"), configuration.initialize)
-    init_command.add_argument("output", nargs="?", default="run.yaml")
+    init_parser = commands.add_parser(
+        "init",
+        description=(
+            "Create a provider- and purpose-aware run configuration. Missing choices are "
+            "prompted in an interactive terminal; non-interactive use must supply them as flags. "
+            "Relative path inputs use the invocation directory and are stored relative to CONFIG."
+        ),
+        epilog=(
+            "examples:\n"
+            "  hsb init\n"
+            "  hsb init .hsb/configs/run.yaml --dataset generator-n --purpose comparison\n"
+            "  hsb init .hsb/configs/csv.yaml --dataset csv --purpose comparison "
+            "--dataset-path input.csv\n"
+            "  hsb init .hsb/configs/era5.yaml --dataset era5-global --purpose comparison "
+            "--from 2025-01-01 --to 2025-01-31"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    init_command = _command(init_parser, configuration.initialize)
+    init_command.add_argument(
+        "output",
+        nargs="?",
+        metavar="CONFIG",
+        help="configuration path (default: .hsb/configs/run.yaml)",
+    )
+    init_command.add_argument(
+        "--dataset",
+        choices=INIT_DATASETS,
+        help="dataset to configure; decomposition purpose implies decomposition-sweep",
+    )
+    init_command.add_argument("--purpose", choices=INIT_PURPOSES, help="run purpose")
+    init_command.add_argument(
+        "--dataset-path",
+        metavar="PATH",
+        help="CSV source or existing NASA POWER/ERA5 acquisition",
+    )
+    init_command.add_argument(
+        "--mapping", metavar="PATH", help="optional JSON column/unit mapping for CSV"
+    )
+    init_command.add_argument(
+        "--from", dest="date_from", metavar="YYYY-MM-DD", help="first remote execution date"
+    )
+    init_command.add_argument(
+        "--to", dest="date_to", metavar="YYYY-MM-DD", help="last remote execution date"
+    )
+    init_command.add_argument(
+        "--output-root",
+        metavar="PATH",
+        help="run output directory (default: .hsb/runs)",
+    )
+    init_command.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace an existing configuration without prompting",
+    )
     init_command.add_argument("--json", action="store_true", dest="json_output")
 
     validate_command = _command(commands.add_parser("validate"), configuration.validate)

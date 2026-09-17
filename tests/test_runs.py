@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,6 +53,79 @@ def _state(root: Path) -> dict[str, object]:
 
 def _state_bytes(root: Path) -> bytes:
     return canonical_json(_state(root))
+
+
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_target_source_preserves_bytes_with_windows_git_defaults(
+    tmp_path: Path, monkeypatch, autocrlf: str
+) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("Git is required for source acquisition")
+    global_config = tmp_path / "gitconfig"
+    global_config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    git("-C", str(upstream), "init", "--quiet")
+    git("-C", str(upstream), "config", "core.autocrlf", "false")
+    git("-C", str(upstream), "config", "core.eol", "lf")
+    files = {
+        ".gitattributes": b"attributed.pyx text\nraw.bin -text\n",
+        "WBGT.pyx": b"# pinned source\nvalue = 1\n",
+        "attributed.pyx": b"# explicitly text\nvalue = 2\n",
+        "raw.bin": b"\x00preserve\r\nbytes\n",
+    }
+    for name, content in files.items():
+        (upstream / name).write_bytes(content)
+    git("-C", str(upstream), "add", ".")
+    git(
+        "-C",
+        str(upstream),
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "-m",
+        "Pinned source",
+    )
+    commit = git("-C", str(upstream), "rev-parse", "HEAD")
+    global_bytes = f"[core]\n\tautocrlf = {autocrlf}\n\teol = crlf\n".encode()
+    global_config.write_bytes(global_bytes)
+    control = tmp_path / "control"
+    git("clone", "--quiet", str(upstream), str(control))
+    assert (control / "attributed.pyx").read_bytes() == files["attributed.pyx"].replace(
+        b"\n", b"\r\n"
+    )
+    monkeypatch.setattr(
+        run_resolution,
+        "check_target",
+        lambda *args: {
+            "recipe": {
+                "acquisition": {"mode": "git-exact-commit", "url": str(upstream)},
+                "revision": {"commit": commit},
+            }
+        },
+    )
+
+    source = run_resolution.target_source("kong-huber-pywbgt", "v1.0.0", tmp_path)
+
+    assert source is not None
+    for name, content in files.items():
+        assert (source / name).read_bytes() == content
+    assert git("-C", str(source), "rev-parse", "HEAD") == commit
+    assert global_config.read_bytes() == global_bytes
 
 
 def test_external_dataset_source_is_resolved_by_content_identity(
@@ -129,6 +203,7 @@ def _mount(command: list[str], destination: str) -> Path:
 def _fake_process(
     fail: set[str] | None = None,
     calls: list[str] | None = None,
+    missing_evidence: bool = False,
 ):
     failures = fail if fail is not None else set()
 
@@ -186,7 +261,7 @@ def _fake_process(
                                 row["wind_speed_m_s"],
                                 row["pressure_hpa"],
                                 "0.8",
-                                "20.0",
+                                "" if missing_evidence else "20.0",
                             )
                         )
                         + "\n"
@@ -949,7 +1024,7 @@ def test_finalize_source_mismatch_leaves_verified_run_finalizing(
 
 
 def test_unlisted_cran_image_records_downloaded_source_identity(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, capsys, monkeypatch
 ) -> None:
     config_path = tmp_path / "run.yaml"
     content = template_yaml().replace("enabled: true", "enabled: false")
@@ -1007,7 +1082,41 @@ def test_unlisted_cran_image_records_downloaded_source_identity(
     ]
     assert images["meteor"]["reference"] == f"heatstressbench/meteor:{expected_tag}"
     assert images["meteor"]["target_version"] == "0.4-6"
+    progress = capsys.readouterr().err
+    assert "[images 1/1] meteor 0.4-6: building..." in progress
+    assert "[images 1/1] meteor 0.4-6: ready" in progress
+    assert "Images ready: 1/1" in progress
     assert images["meteor"]["version_resolution"]["source_artifact"] == artifact
+
+
+def test_image_resolution_reports_cached_targets(tmp_path: Path, capsys, monkeypatch) -> None:
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(template_yaml(), encoding="utf-8")
+    config = resolve_config(load_yaml(config_path), check_environment=False)
+
+    monkeypatch.setattr(
+        run_resolution,
+        "inspect_image",
+        lambda reference: {
+            "reference": reference,
+            "resolved_id": "sha256:" + "d" * 64,
+            "platform": PLATFORM,
+        },
+    )
+    monkeypatch.setattr(
+        run_resolution,
+        "prepare_target",
+        lambda *args, **kwargs: pytest.fail("cached targets must not be rebuilt"),
+    )
+
+    images = run_resolution.resolve_images(config, tmp_path)
+
+    first = config.enabled_targets[0]
+    progress = capsys.readouterr().err
+    assert len(images) == 9
+    assert f"[images 1/9] {first.id} {first.requested_version}: cached" in progress
+    assert "building" not in progress
+    assert progress.endswith("Images ready: 9/9\n")
 
 
 def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:
@@ -1088,7 +1197,9 @@ def test_run_output_uses_local_timestamp_and_numeric_collision_suffix(
     third_reservation.unlink()
 
 
-def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monkeypatch) -> None:
+def test_era5_existing_nested_file_is_reused_as_acquisition(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
     acquisition = tmp_path / "acquired"
     nested = acquisition / "raw" / "2025" / "01" / "instantaneous.nc"
     nested.parent.mkdir(parents=True)
@@ -1138,9 +1249,12 @@ def test_era5_existing_nested_file_is_reused_as_acquisition(tmp_path: Path, monk
     assert sources == [acquisition]
     assert metadata["input_source"] == {"kind": "acquisition"}
     assert prepared.value is prepared_values[0]
+    assert "remote acquisition" not in capsys.readouterr().err
 
 
-def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeypatch) -> None:
+def test_era5_automatic_acquisition_uses_durable_default(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         template_yaml().replace(
@@ -1182,6 +1296,12 @@ def test_era5_automatic_acquisition_uses_durable_default(tmp_path: Path, monkeyp
 
     assert acquired == [durable]
     assert classification == "external-content-addressed"
+    progress = capsys.readouterr().err
+    assert (
+        "Starting or resuming ERA5 remote acquisition "
+        "(2025-01-01 through 2025-01-31)..." in progress
+    )
+    assert f"Acquisition path: {durable}" in progress
 
 
 def test_failed_run_bundle_is_preserved_across_resume(tmp_path: Path, monkeypatch) -> None:
@@ -1323,13 +1443,16 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
     assert not (output / "diagnostics" / "recovery-bundle-001.json").exists()
 
 
+@pytest.mark.parametrize("missing_evidence", [False, True])
 def test_decomposition_finalize_always_writes_run_owned_analysis(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, missing_evidence: bool
 ) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     output = tmp_path / "run"
-    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    monkeypatch.setattr(
+        run_execution, "run_process", _fake_process(missing_evidence=missing_evidence)
+    )
     images = _images()
     runs.start(
         prepare_dataset(dataset),
@@ -1350,6 +1473,7 @@ def test_decomposition_finalize_always_writes_run_owned_analysis(
     assert set(finalized["analyses"]) == {"decomposition"}
     assert (output / "analysis" / "decomposition" / "report.md").is_file()
     assert not (output / "analysis" / "pairwise").exists()
+    runs.verify(output, workers=1, persist=False)
 
 
 def test_decomposition_analysis_failure_resumes_without_rerunning_targets(
@@ -1424,6 +1548,60 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     retried_state = run_state.unit(output, "generator-n-all::heatstress-jl")
     assert retried_state is not None
     assert len(retried_state["attempts"]) == 2
+
+
+def test_interrupt_after_all_units_complete_is_terminal_and_resumable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    calls: list[str] = []
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
+    output = tmp_path / "run"
+    record_summary = run_execution.record_scheduler_summary
+
+    def interrupt_after_scheduler(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run_execution, "record_scheduler_summary", interrupt_after_scheduler)
+    with pytest.raises(KeyboardInterrupt):
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
+
+    state = _state(output)
+    assert calls == list(TARGETS)
+    assert state["phase"] == "failed"
+    assert state["finished_at_utc"] is not None
+    assert state["execution"]["status"] == "failed"
+    assert state["execution"]["failure"] == "KeyboardInterrupt"
+    assert {unit["status"] for unit in state["units"].values()} == {"succeeded"}
+
+    run_state.set_phase(output, "running", section="execution", status="running")
+    with pytest.raises(RunError, match="execution is not terminal"):
+        runs.resume(output)
+
+    run_state.set_phase(
+        output,
+        "failed",
+        section="execution",
+        status="failed",
+        failure="KeyboardInterrupt",
+        terminal=True,
+    )
+    monkeypatch.setattr(run_execution, "record_scheduler_summary", record_summary)
+    calls.clear()
+    resumed = runs.resume(output)
+
+    assert resumed["resumed_execution"] is False
+    assert resumed["status"] == "succeeded"
+    assert calls == []
 
 
 def test_resume_rejects_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:

@@ -152,7 +152,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-saturation-vapour-pressure",
         "Wet-bulb saturation vapour pressure",
         "hPa",
-        "tnwb_status",
+        "wet_bulb_saturation_vapour_pressure_hpa__status",
         "wet_bulb_saturation_vapour_pressure_hpa",
         1.0,
         "target-native/replayed",
@@ -161,7 +161,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-pressure-margin",
         "Wet-bulb pressure margin P-esat(Tnwb)",
         "hPa",
-        "tnwb_status",
+        "wet_bulb_pressure_margin_hpa__status",
         "wet_bulb_pressure_margin_hpa",
         1.0,
         "derived-comparable-diagnostic",
@@ -170,7 +170,7 @@ PRECOMPONENT_METRICS = (
         "wet-bulb-vapour-pressure-ratio",
         "Wet-bulb vapour-pressure ratio",
         "1",
-        "tnwb_status",
+        "wet_bulb_vapour_pressure_ratio__status",
         "wet_bulb_vapour_pressure_ratio",
         0.1,
         "derived-comparable-diagnostic",
@@ -248,11 +248,11 @@ def read_component_frame(path: Path) -> Any:
     wet_ok = frame["tnwb_status"].eq("ok")
     for column in RAW_PRECOMPONENTS:
         values = pd.to_numeric(frame[column], errors="coerce")
-        if column == "wet_bulb_saturation_vapour_pressure_hpa":
-            if values[wet_ok].isna().any() or frame.loc[~wet_ok, column].ne("").any():
-                raise RunError(f"wet-bulb diagnostic semantics differ: {path}")
-        elif np.isinf(values.to_numpy(dtype=float)).any():
-            raise RunError(f"precomponent is infinite: {path}/{column}")
+        present = frame[column].ne("")
+        if not np.isfinite(values[present].to_numpy(dtype=float)).all():
+            raise RunError(f"precomponent is malformed or non-finite: {path}/{column}")
+        if column == "wet_bulb_saturation_vapour_pressure_hpa" and (present & ~wet_ok).any():
+            raise RunError(f"wet-bulb diagnostic semantics differ: {path}")
         frame[column] = values
     return frame
 
@@ -395,10 +395,9 @@ def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
         if not np.isfinite(air_c).all():
             raise RunError(f"precomponent air-temperature coverage differs for {target}")
         for column in RAW_PRECOMPONENTS:
-            if column != "wet_bulb_saturation_vapour_pressure_hpa":
-                frame[f"{column}__status"] = np.where(
-                    np.isfinite(frame[column]), "ok", "non-convergent"
-                )
+            frame[f"{column}__status"] = np.where(
+                np.isfinite(frame[column]), "ok", "non-convergent"
+            )
         solar = frame["effective_solar_radiation_w_m2"].to_numpy(dtype=float)
         direct = frame["effective_direct_fraction"].to_numpy(dtype=float)
         cosine = frame["cosine_solar_zenith"].to_numpy(dtype=float)
@@ -447,11 +446,18 @@ def derive_precomponents(run_path: Path, frames: dict[str, Any]) -> None:
         wet_saturation = frame["wet_bulb_saturation_vapour_pressure_hpa"].to_numpy(dtype=float)
         pressure = frame["effective_pressure_hpa"].to_numpy(dtype=float)
         air_vapour = frame["air_vapour_pressure_hpa"].to_numpy(dtype=float)
-        wet_ok = frame["tnwb_status"].eq("ok").to_numpy()
         margin = pressure - wet_saturation
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = (wet_saturation - air_vapour) / margin
-        if not np.isfinite(margin[wet_ok]).all() or not np.isfinite(ratio[wet_ok]).all():
-            raise RunError(f"wet-bulb pole diagnostics are non-finite for {target}")
-        frame["wet_bulb_pressure_margin_hpa"] = margin
-        frame["wet_bulb_vapour_pressure_ratio"] = ratio
+        # Finite target results do not guarantee finite derived diagnostics.
+        # Track each diagnostic independently without reclassifying the target.
+        for column, values in (
+            ("wet_bulb_pressure_margin_hpa", margin),
+            ("wet_bulb_vapour_pressure_ratio", ratio),
+        ):
+            frame[f"{column}__status"] = np.where(
+                np.isnan(values),
+                "non-convergent",
+                np.where(np.isfinite(values), "ok", "non-finite"),
+            )
+            frame[column] = np.where(np.isfinite(values), values, np.nan)

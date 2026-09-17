@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -241,6 +242,14 @@ def resolve_dataset(config: ResolvedConfig, workspace: Path) -> ResolvedDataset:
             if provider_id == "era5" and preset_id == "era5-global"
             else workspace / "acquisition"
         )
+        provider_label = {"era5": "ERA5", "nasa-power": "NASA POWER"}.get(provider_id, provider_id)
+        print(
+            f"Starting or resuming {provider_label} remote acquisition "
+            f"({config.dataset.date_from} through {config.dataset.date_to})...\n"
+            f"Acquisition path: {source}",
+            file=sys.stderr,
+            flush=True,
+        )
         implementation.acquire(
             preset_path, source, config.dataset.date_from, config.dataset.date_to
         )
@@ -303,6 +312,9 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
     source.mkdir()
     commands = (
         ["git", "-C", str(source), "init", "--quiet"],
+        # Preserve pinned source hashes across host Git line-ending defaults.
+        ["git", "-C", str(source), "config", "--local", "core.autocrlf", "false"],
+        ["git", "-C", str(source), "config", "--local", "core.eol", "lf"],
         ["git", "-C", str(source), "fetch", "--quiet", "--depth=1", url, commit],
         ["git", "-C", str(source), "checkout", "--quiet", "--detach", commit],
     )
@@ -321,7 +333,9 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
 
 def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[str, object]]:
     images = {}
-    for target in config.enabled_targets:
+    targets = config.enabled_targets
+    total = len(targets)
+    for ordinal, target in enumerate(targets, start=1):
         checked = check_target(target.id, target.requested_version)
         recipe = checked["recipe"]
         assert isinstance(recipe, dict)
@@ -363,6 +377,11 @@ def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[st
         try:
             image = inspect_image(reference)
         except ExecutionError:
+            print(
+                f"[images {ordinal}/{total}] {target.id} {target.requested_version}: building...",
+                file=sys.stderr,
+                flush=True,
+            )
             prepare_target(
                 target.id,
                 version=target.requested_version,
@@ -378,6 +397,14 @@ def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[st
                 ),
             )
             image = inspect_image(reference)
+            status = "ready"
+        else:
+            status = "cached"
+        print(
+            f"[images {ordinal}/{total}] {target.id} {target.requested_version}: {status}",
+            file=sys.stderr,
+            flush=True,
+        )
         version_resolution = dict(checked["version"])
         version_resolution["support"] = target.version_support
         if artifact is not None:
@@ -385,6 +412,7 @@ def resolve_images(config: ResolvedConfig, workspace: Path) -> dict[str, dict[st
         image["target_version"] = target.requested_version
         image["version_resolution"] = version_resolution
         images[target.id] = image
+    print(f"Images ready: {total}/{total}", file=sys.stderr, flush=True)
     return images
 
 

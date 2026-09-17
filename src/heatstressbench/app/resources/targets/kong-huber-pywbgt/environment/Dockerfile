@@ -39,6 +39,8 @@ RUN test "$(sha256sum WBGT.pyx | cut -d' ' -f1)" = e9f29001b83a0973f6b6a303fd5c0
     && test "$(sha256sum setupWBGT.py | cut -d' ' -f1)" = 3f28b852911025337fdb3313f47fe9dd9c41934c5ae63025f042f31523d7c74e \
     && test "$(sha256sum setupcoszenith.py | cut -d' ' -f1)" = 1c5c61583bd8cedf1c772fdadcc3e0d53525792d30e817b9676fa9a932145ff0 \
     && test "$(sha256sum /build/LICENSE | cut -d' ' -f1)" = 1349a4b6148492b44f629e64eed676612e234fe9a839e4f3b277c1482c8849f1 \
+    && /opt/venv/bin/cython WBGT.pyx \
+    && /opt/venv/bin/cython coszenith.pyx \
     && /opt/venv/bin/python /build/build_ext.py build_ext --inplace \
     && test "$(sha256sum WBGT.pyx | cut -d' ' -f1)" = e9f29001b83a0973f6b6a303fd5c0b71fcaab5c829fdf2584a2dc764eb853dff \
     && test "$(sha256sum coszenith.pyx | cut -d' ' -f1)" = 838714ae3a7a0a84bc7d1bbac1ae16bfdc4ba8b871b6018af749b2fc53892a51 \
@@ -65,11 +67,11 @@ RUN sed -i \
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/target /opt/target
 COPY --from=build /build/LICENSE /usr/share/licenses/kong-huber-pywbgt/LICENSE
-COPY adapter.py adapter-realistic.py adapter-era5.py decomposition-adapter.py adapter-dispatch.sh /opt/
+COPY adapter.py runner.py adapter-dispatch.sh /opt/
 RUN PYTHONPATH=/opt/target /opt/venv/bin/python -c \
         "import WBGT,coszenith,numpy,scipy,xarray,cftime; assert numpy.__version__=='1.22.2'; assert scipy.__version__=='1.8.0'; assert xarray.__version__=='2022.3.0'; assert cftime.__version__=='1.6.0'" \
     && for extension in /opt/target/*.so; do ldd "$extension" | tee /tmp/ldd; ! grep -F 'not found' /tmp/ldd; done \
-    && chmod 0555 /opt/adapter.py /opt/adapter-realistic.py /opt/adapter-era5.py /opt/decomposition-adapter.py /opt/adapter-dispatch.sh \
+    && chmod 0555 /opt/adapter.py /opt/runner.py /opt/adapter-dispatch.sh \
     && chmod -R a-w /opt/venv /opt/target /usr/share/licenses/kong-huber-pywbgt \
     && chmod a-w /opt
 
@@ -82,6 +84,5 @@ ENV OMP_NUM_THREADS=1
 ENV MKL_NUM_THREADS=1
 ENV PYTHONPATH=/opt/target
 ENV HSB_ADAPTER_RUNTIME=python
-ENV HSB_ADAPTER_SUFFIX=py
 USER 65532:65532
 ENTRYPOINT ["/opt/adapter-dispatch.sh"]

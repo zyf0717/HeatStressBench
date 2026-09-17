@@ -46,3 +46,10 @@ Comparison adapters emit the strict header
 Each `ok` status requires a finite value and every non-`ok` status requires an empty
 value. Performance adapters use a WBGT-only transport inside the unit and retain a
 bounded report containing native duration, coverage, statuses, and result digest.
+
+`ok` describes the transport status, not scientific validity. HSB preserves finite
+target outputs without imposing physical plausibility bounds. Decomposition's
+additional evidence fields are independently optional: blank means unavailable
+or non-finite, even when the corresponding target result is `ok`. Present evidence
+must be numeric and finite. Analysis tracks each diagnostic's availability
+separately; unavailable evidence does not change target values or statuses.

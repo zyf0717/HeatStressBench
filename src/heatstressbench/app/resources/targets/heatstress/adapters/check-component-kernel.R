@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: Apache-2.0
 
 suppressPackageStartupMessages(library(HeatStress))
-source("/opt/component-kernel.R", local = TRUE)
+source("/opt/adapter.R", local = TRUE)
 
 timestamps <- rep(
   as.POSIXct("2025-03-20T00:00:00Z", format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC") +

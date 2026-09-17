@@ -17,6 +17,7 @@ from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import planning as run_planning
 from heatstressbench.app.run.engine import validation as run_validation
 from heatstressbench.app.run.state import initialize as initialize_state
+from heatstressbench.app.run.state import read_run_state
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import RunError
@@ -341,7 +342,7 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
 
 
 def test_shard_affine_scheduler_bounds_and_orders_work(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shards = tuple(FakeShard(f"part-{index}", f"part-{index}", 1, 1) for index in range(4))
     metrics_lock = threading.Lock()
@@ -452,6 +453,12 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     assert 2 <= maximum_temporaries <= 4
     assert live_temporaries == 0
     assert calls == {shard.id: list(TARGETS) for shard in shards}
+    progress = capsys.readouterr().err
+    assert "Run plan: 4 pending shards, 36 pending target units" in progress
+    assert progress.count("[materialized ") == 1
+    assert progress.count("[shards ") == 4
+    assert "[targets " not in progress
+    assert progress.endswith("Shard execution complete: 4/4\n")
     events = [
         json.loads(line) for line in (root / "operational-timings.jsonl").read_text().splitlines()
     ]
@@ -462,6 +469,77 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     assert summary[0]["max_materializing"] <= 2
     assert summary[0]["max_executing"] <= 2
     assert summary[0]["max_prepared_waiting"] <= 2
+
+
+def test_small_run_reports_target_progress(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shard = FakeShard("part-1", "part-1", 1, 1)
+
+    class ExecutingAdapter(FakeAdapter):
+        def materialize_target_shards(
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
+            wind_heights: object = None,
+        ) -> MaterializedShard:
+            del dataset, shard, wind_heights
+            return _materialized(output, targets)
+
+    root = tmp_path / "run"
+    _initialize_run(root)
+    run = _run_definition(1, 1)
+    monkeypatch.setattr(run_execution, "execute_unit", lambda *_args: True)
+    monkeypatch.setattr(run_execution, "seal_verification_coverage", lambda *_args: {})
+
+    adapter = ExecutingAdapter()
+    run_execution.execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), (shard,))
+
+    progress = capsys.readouterr().err
+    assert progress.count("[targets ") == len(TARGETS)
+    assert f"[targets 1/{len(TARGETS)}] part-1/{TARGETS[0]}: complete" in progress
+    assert f"[targets {len(TARGETS)}/{len(TARGETS)}] part-1/{TARGETS[-1]}: complete" in progress
+
+
+def test_slow_shard_reports_heartbeat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shard = FakeShard("slow", "slow", 1, 1)
+    first_target = True
+
+    class ExecutingAdapter(FakeAdapter):
+        def materialize_target_shards(
+            self,
+            dataset: object,
+            shard: object,
+            output: Path,
+            targets: tuple[str, ...],
+            wind_heights: object = None,
+        ) -> MaterializedShard:
+            del dataset, shard, wind_heights
+            return _materialized(output, targets)
+
+    def execute_unit(*_args: object) -> bool:
+        nonlocal first_target
+        if first_target:
+            first_target = False
+            threading.Event().wait(0.05)
+        return True
+
+    root = tmp_path / "run"
+    _initialize_run(root)
+    run = _run_definition(1, 1)
+    monkeypatch.setattr(run_execution, "_PROGRESS_HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(run_execution, "execute_unit", execute_unit)
+    monkeypatch.setattr(run_execution, "seal_verification_coverage", lambda *_args: {})
+
+    adapter = ExecutingAdapter()
+    run_execution.execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), (shard,))
+
+    progress = capsys.readouterr().err
+    assert "[run] 0/1 shards complete; 1 running, 0 materializing" in progress
 
 
 def test_saturated_execution_backpressures_parallel_materialization(
@@ -629,3 +707,11 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
         run_execution.execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), (shard,))
 
     assert not tuple(tmp_path.glob(f".{root.name}-*"))
+    state = read_run_state(root)
+    assert state["phase"] == "failed"
+    assert state["finished_at_utc"] is not None
+    assert state["execution"] == {
+        "completed_at_utc": state["finished_at_utc"],
+        "failure": "KeyboardInterrupt",
+        "status": "failed",
+    }

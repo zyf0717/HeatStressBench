@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Build-time equivalence check for the version-pinned component composition."""
 
 import numpy as np

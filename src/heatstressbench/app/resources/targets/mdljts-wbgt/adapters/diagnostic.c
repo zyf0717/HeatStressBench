@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
@@ -9,7 +8,7 @@
 
 #include "wbgt.h"
 
-#define FIELDS 15
+#define FIELDS 16
 
 static void fail(const char *message)
 {
@@ -66,7 +65,7 @@ int main(int argc, char **argv)
     const char *header =
         "row_id,year,month,day,hour,minute,latitude_deg_north,longitude_deg_east,"
         "air_temperature_c,relative_humidity_percent,wind_speed_m_s,"
-        "solar_radiation_w_m2,pressure_hpa,tnwb_status,tnwb_c";
+        "solar_radiation_w_m2,pressure_hpa,tnwb_status,tnwb_c,urban";
     char *line = NULL;
     size_t capacity = 0;
     ssize_t length = getline(&line, &capacity, input);
@@ -98,6 +97,8 @@ int main(int argc, char **argv)
         double wind = number(fields[10]);
         double solar = number(fields[11]);
         double pressure = number(fields[12]);
+        int urban = integer(fields[15]);
+        if (urban != 0 && urban != 1) fail("diagnostic terrain differs");
         if (humidity < 0.0 || humidity > 100.0 || wind < 0.0 || solar < 0.0 || pressure <= 0.0) {
             fail("diagnostic input differs");
         }
@@ -110,7 +111,7 @@ int main(int argc, char **argv)
         double effective_wind = wind;
         if (zspeed != REF_HEIGHT) {
             int stability = stab_srdt(cza > 0.0, wind, solar, dT);
-            effective_wind = est_wind_speed(wind, zspeed, stability, 0);
+            effective_wind = est_wind_speed(wind, zspeed, stability, urban);
         }
         effective_wind = fmax(effective_wind, MIN_SPEED);
         double air_vapour = humidity / 100.0 * esat(air + 273.15, 0);

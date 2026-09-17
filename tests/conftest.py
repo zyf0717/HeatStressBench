@@ -33,3 +33,10 @@ def symlink_or_skip() -> Callable[[Path, Path], None]:
             raise
 
     return create
+
+
+@pytest.fixture(autouse=True)
+def _adapter_runtime_imports(monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).parents[1] / "src/heatstressbench/app/resources/adapter-shared")
+    )

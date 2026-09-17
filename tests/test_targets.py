@@ -36,23 +36,10 @@ def test_target_configuration_is_independent_of_run_purpose(variant: str) -> Non
 
 
 def test_target_invocation_adapters_require_current_configuration_format() -> None:
-    resources = Path(targets.__file__).parents[1] / "resources/targets"
-    adapters = [
-        path
-        for path in resources.glob("*/adapters/adapter*")
-        if path.suffix in {".R", ".jl", ".py", ".sh"}
-    ]
-
-    assert adapters
-    for adapter in adapters:
-        content = adapter.read_text()
-        if 'source("/opt/mdljts-adapter-common.R")' in content:
-            content += (adapter.parent / "adapter-common.R").read_text()
-        assert (
-            '"format_version":3' in content
-            or '\\"format_version\\":3' in content
-            or 'config.get("format_version") != 3' in content
-        ), adapter
+    resources = Path(targets.__file__).parents[1] / "resources"
+    dispatch = (resources / "adapter-shared/adapter-dispatch.sh").read_text()
+    assert '"format_version":3[,}]' in dispatch
+    assert '"$6"' in dispatch
 
 
 def test_single_blob_source_uses_canonical_git_bytes(monkeypatch, tmp_path: Path) -> None:
@@ -174,6 +161,36 @@ def test_package_prepare_passes_only_upstream_package_identity(monkeypatch) -> N
     assert result["image_id"] == "sha256:" + "a" * 64
 
 
+def test_target_build_suppresses_success_output_and_reports_failure_excerpt(
+    capsys, monkeypatch
+) -> None:
+    failure = False
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[:2] == ["docker", "build"]:
+            output = kwargs["stdout"]
+            output.write("verbose docker build output\nfinal diagnostic\n")  # type: ignore[attr-defined]
+            assert kwargs["stderr"] is subprocess.STDOUT
+            return subprocess.CompletedProcess(command, 17 if failure else 0, "", "")
+        return subprocess.CompletedProcess(command, 0, "sha256:" + "a" * 64 + "\n", "")
+
+    monkeypatch.setattr(targets.subprocess, "run", run)
+    targets.prepare(
+        "kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[]
+    )
+    assert "verbose docker build output" not in capsys.readouterr().err
+
+    failure = True
+    with pytest.raises(TargetError) as caught:
+        targets.prepare(
+            "kwodzicki-pywbgt", source=None, image="hsb/kwodzicki-pywbgt:test", build_args=[]
+        )
+    message = str(caught.value)
+    assert "target image build failed: kwodzicki-pywbgt (exit 17)" in message
+    assert "Docker build output (last 40 lines)" in message
+    assert "final diagnostic" in message
+
+
 def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
     commands: list[list[str]] = []
 
@@ -275,25 +292,15 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
     assert {target: targets.check(target)["upstream"]["kind"] for target in expected} == expected
 
 
-def test_normal_image_contains_all_dataset_adapters() -> None:
-    targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
-    for target in (
-        "heatstress",
-        "heatstress-r",
-        "heatstress-jl",
-        "argonne-liljegren-c",
-        "mdljts-wbgt",
-        "meteor",
-        "kong-huber-pywbgt",
-        "kwodzicki-pywbgt",
-        "thermofeel",
-    ):
-        environment = targets_root / target / "environment"
-        assert sorted(path.name for path in environment.glob("Dockerfile*")) == ["Dockerfile"]
-        dockerfile = (environment / "Dockerfile").read_text(encoding="utf-8")
-        assert "adapter-dispatch.sh" in dockerfile
-        assert "adapter-realistic" in dockerfile
-        assert "adapter-era5" in dockerfile
+def test_normal_image_contains_one_target_adapter_and_shared_runner() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    for target, suffix in targets._ADAPTER_SUFFIX.items():
+        root = resources / "targets" / target
+        assert sorted(p.name for p in (root / "environment").glob("Dockerfile*")) == ["Dockerfile"]
+        dockerfile = (root / "environment/Dockerfile").read_text()
+        assert "adapter-dispatch.sh" in dockerfile and f"runner.{suffix}" in dockerfile
+        assert sorted(p.name for p in (root / "adapters").glob("adapter*")) == [f"adapter.{suffix}"]
+        assert "adapter-realistic" not in dockerfile and "adapter-era5" not in dockerfile
 
 
 @pytest.mark.parametrize(
@@ -313,56 +320,35 @@ def test_normal_image_contains_all_dataset_adapters() -> None:
 def test_target_build_identity_includes_shared_adapter_dispatcher(target: str) -> None:
     checked = targets.check(target)
     files = {str(item["path"]): item for item in checked["files"]}
-    dispatch = Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
+    dispatch = Path(targets.__file__).parents[1] / "resources/adapter-shared/adapter-dispatch.sh"
 
-    assert files["adapter-dispatch.sh"] == {
-        "path": "adapter-dispatch.sh",
+    assert files["adapter-shared/adapter-dispatch.sh"] == {
+        "path": "adapter-shared/adapter-dispatch.sh",
         "sha256": sha256(dispatch.read_bytes()).hexdigest(),
         "size": dispatch.stat().st_size,
     }
 
 
 def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control() -> None:
-    adapters = Path(targets.__file__).parents[1] / "resources/targets/argonne-liljegren-c/adapters"
-    source = " ".join((adapters / "adapter-realistic.c").read_text().split())
-    generated_source = " ".join((adapters / "adapter.c").read_text().split())
-    controls = (adapters / "native-controls.h").read_text()
-
-    assert "native_vertical_temperature_difference_c(argv[4])" in source
-    assert "native_wind_terrain_urban(argv[4])" in source
-    assert "row->wind, 10.0, vertical_temperature_difference_c, row->urban," in source
-    assert "row->wind_m_s, 2.0, 0.0, urban," in generated_source
-    assert '\\"native_controls\\":{' in controls
-    assert '\\"vertical_temperature_difference_c\\":\\"' in controls
-    assert "-0.052" not in source
-    assert "-0.052" not in controls
-
-    nasa = (adapters / "adapter-realistic.sh").read_text()
-    era5 = (adapters / "adapter-era5.sh").read_text()
-    assert "argonne-liljegren-c-nasa-power-native-v4" in nasa
-    assert "argonne-liljegren-c-era5-global-native-v5" in era5
-    assert '"$3" "$4"' in nasa
-    assert '"$3" "$4"' in era5
-    assert "-0.052" not in nasa
-    assert "-0.052" not in era5
-
-
-def test_argonne_liljegren_c_native_component_helper_resolves_declared_lapse_rate_control() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    source = " ".join(
-        (resources / "decomposition-adapters/decomposition-adapter.c").read_text().split()
-    )
-    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
-
-    assert "native_use ? native_vertical_temperature_difference_c(argv[5]) : 0.0" in source
-    assert "native_use ? -1.0 : 0.0" not in source
+    source = (resources / "targets/argonne-liljegren-c/adapters/adapter.c").read_text()
+    assert "native_vertical_temperature_difference_c(config_path) : 0.0" in source
+    assert "workload->native_use ? 10.0 : 2.0" in source
+    assert "workload->temperature_difference" in source
     assert "-0.052" not in source
-    assert '"$component_mode" "$6"' in dispatch
+
+
+def test_shared_runners_do_not_dispatch_on_scientific_target_ids() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    for runner in (resources / "adapter-shared").glob("runner.*"):
+        source = runner.read_text()
+        for target in targets._ADAPTER_SUFFIX:
+            assert target not in source
 
 
 def test_mdljts_public_adapter_normalizes_wrapper_output_without_reinvoking_solver() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets/mdljts-wbgt"
-    adapter = (resources / "adapters/adapter-common.R").read_text()
+    adapter = (resources / "adapters/adapter.R").read_text()
     diagnostic = (resources / "adapters/diagnostic.c").read_text()
 
     assert adapter.count("wbgt::wbgt(") == 1
@@ -390,151 +376,93 @@ def test_argonne_liljegren_c_decomposition_preserves_projected_row_ids() -> None
     assert "free(rows[index].row_id);" in source
 
 
-def test_comparison_dispatch_runs_exactly_one_component_adapter_per_target() -> None:
-    dispatch = (
-        Path(targets.__file__).parents[1] / "resources/targets/adapter-dispatch.sh"
-    ).read_text()
-
-    comparison = dispatch.split('if [ "$4" = comparison ] || [ "$4" = decomposition ]', 1)[1]
-    comparison = comparison.split('else\n  [ "$4" = performance ]', 1)[0]
-    assert 'run_adapter "$@"' not in comparison
-    assert "native_components" not in dispatch
-    assert 'write_adapter_report "$target_id" "$2" "$5" "$6"' in comparison
-    assert 'component_path="$2/results.csv"' in comparison
-    assert 'component_path="$2/evidence.csv"' in comparison
-    assert "chmod 0444" not in comparison
-    assert ".components.csv.tmp" not in dispatch
+def test_dispatch_uses_one_runner_for_every_purpose() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    dispatch = (resources / "adapter-shared/adapter-dispatch.sh").read_text()
+    for name in ("runner.py", "runner.R", "runner.jl"):
+        assert dispatch.count("/opt/" + name) == 1
+    assert dispatch.count('/opt/adapter "$@"') == 1
+    assert "HSB_SELECTED_ADAPTER" not in dispatch
     assert "awk" not in dispatch
 
 
 def test_split_component_targets_compose_wbgt_without_repeating_solves() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-    python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
-
-    meteor = r_adapter.split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1]
-    thermofeel = python_adapter.split("def _thermofeel", 1)[1].split("def _kwodzicki_pywbgt", 1)[0]
+    meteor = (
+        (resources / "targets/meteor/adapters/adapter.R")
+        .read_text()
+        .split("components <- function", 1)[1]
+    )
+    thermofeel = (
+        (resources / "targets/thermofeel/adapters/adapter.py")
+        .read_text()
+        .split("def components", 1)[1]
+    )
     assert "compute(meteor::WBGT)" not in meteor
-    assert meteor.count("compute(meteor::Tg)") == 1
-    assert meteor.count("compute(meteor::Tnwb)") == 1
-    assert "wbgt <- 0.7 * wet + 0.2 * globe + 0.1 * input$air_temperature_c" in meteor
-    assert "adapter.calculate(arrays, timestamps)" not in thermofeel
-    assert "wbgt_c = 0.1 * air_c + 0.2 * globe + 0.7 * wet" in thermofeel
-    assert "thermofeel.calculate_wind_speed_2m_liljegren" in thermofeel
+    assert meteor.count("compute(meteor::Tg)") == meteor.count("compute(meteor::Tnwb)") == 1
+    assert "0.7 * wet + 0.2 * globe + 0.1 * input$air_temperature_c" in meteor
+    assert "calculate_wbgt_liljegren(" not in thermofeel
+    assert thermofeel.count("globe = solve_globe(") == thermofeel.count("wet = solve_wetbulb(") == 1
+    assert "0.1 * air_c + 0.2 * globe + 0.7 * wet" in thermofeel
 
 
 def test_meteor_adapters_precompute_latitude_groups_once() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    sources = (
-        (resources / "targets/meteor/adapters/adapter.R").read_text(),
-        (resources / "decomposition-adapters/decomposition-adapter.R")
-        .read_text()
-        .split("} else {\n  suppressPackageStartupMessages(library(meteor))", 1)[1],
-    )
-
-    for source in sources:
-        assert "latitude_values <- unique(input$latitude_deg_north)" in source
-        assert "latitude_groups <- unname(split(" in source
-        assert "match(input$latitude_deg_north, latitude_values)" in source
-        assert "which(input$latitude_deg_north == latitude)" not in source
+    source = (resources / "targets/meteor/adapters/adapter.R").read_text()
+    assert source.count("latitude_values <- unique(input$latitude_deg_north)") == 1
+    assert "match(input$latitude_deg_north, latitude_values)" in source
+    assert "which(input$latitude_deg_north == latitude)" not in source
 
 
 def test_r_component_serializer_is_vectorized_and_bounded() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-
-    assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in adapter
-    assert "write_row <-" not in adapter
-    assert 'writeLines(do.call(paste, c(columns, sep = ",")), stream)' in adapter
-    assert "write_cycle(stream, cycle, result$Tg, result$Tnwb, result$data)" in adapter
-    heatstress_r = adapter.split('} else if (target == "heatstress-r") {', 1)[1].split(
-        "} else {", 1
-    )[0]
-    assert heatstress_r.count("result <- wbgt.Liljegren(") == 1
+    source = (resources / "adapter-shared/runner.R").read_text()
+    assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in source
+    assert "by = SERIALIZATION_CHUNK_ROWS" in source
+    assert 'writeLines(do.call(paste, c(columns, sep = ",")), stream)' in source
+    assert 'fields[ok] <- sprintf("%.17g"' in source
+    assert 'Sys.which("sha256sum")' in source
+    assert 'Sys.which("shasum")' in source
 
 
-def test_r_performance_serializers_are_vectorized_and_bounded() -> None:
-    resources = Path(targets.__file__).parents[1] / "resources/targets"
-    adapters = [
-        resources / target / "adapters" / name
-        for target, names in {
-            "heatstress": ("adapter.R", "adapter-realistic.R", "adapter-era5.R"),
-            "heatstress-r": ("adapter-common.R", "adapter-realistic.R", "adapter-era5.R"),
-            "meteor": ("adapter.R",),
-        }.items()
-        for name in names
-    ]
-
-    for adapter in adapters:
-        source = adapter.read_text()
-        assert "SERIALIZATION_CHUNK_ROWS <- 50000L" in source
-        assert "by = SERIALIZATION_CHUNK_ROWS" in source
-        assert 'fields[ok] <- sprintf("%.17g"' in source
-        assert (
-            'paste(cycle, input$row_id[ordinals], ordinals, statuses[ordinals], fields, sep = ",")'
-            in source
-        )
+def test_r_purposes_share_the_same_bounded_serializer() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    source = (resources / "adapter-shared/runner.R").read_text()
+    assert source.count("write_result(stream, cycle,") == 1
+    assert "emit(seq_along(workload$row_ids), result)" in source
+    assert "workload$components(emit)" in source
 
 
 def test_heatstress_performance_adapters_retain_native_public_calls() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    adapters = resources / "targets/heatstress/adapters"
-    sources = [
-        (adapters / name).read_text()
-        for name in ("adapter.R", "adapter-realistic.R", "adapter-era5.R")
-    ]
-    for source in sources:
-        assert "result <- tryCatch(calculate_batch(rows)" in source
-        assert "scalar <- tryCatch(calculate_batch(ordinal)" in source
-        assert "wbgt.Liljegren(" in source
-        assert "MAX_CELL_BATCH_ROWS <- 24L" in source
-        assert "component-kernel.R" not in source
+    source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
+    assert "result <- tryCatch(calculate_batch(rows)" in source
+    assert "scalar <- tryCatch(calculate_batch(ordinal)" in source
+    assert source.count("wbgt.Liljegren(") == 1
+    assert "MAX_CELL_BATCH_ROWS <- 24L" in source
 
 
 def test_heatstress_nonperformance_purposes_use_bounded_component_kernel() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    adapters = resources / "targets/heatstress/adapters"
-    kernel = (adapters / "component-kernel.R").read_text()
-    recipe = json.loads((resources / "targets/heatstress/recipe.json").read_bytes())
+    source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
+    assert "COMPONENT_CHUNK_ROWS <- 49152L" in source
+    assert "by = COMPONENT_CHUNK_ROWS" in source
+    assert "prepare_heatstress_components(input, timestamps, ordinals)" in source
+    assert "calculate_heatstress_components(input, timestamps, plan)" in source
+    assert source.count("fTg(") == source.count("fTnwb(") == 1
+    assert 'sprintf("%a", input$latitude_deg_north[active_rows])' in source
+    assert "input$longitude_deg_east[active_rows]" not in source
     dockerfile = (resources / "targets/heatstress/environment/Dockerfile").read_text()
-    decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-    heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
-        '} else if (target == "heatstress-r") {', 1
-    )[0]
-
-    assert 'source("/opt/component-kernel.R", local = TRUE)' in heatstress_decomposition
-    assert "by = COMPONENT_CHUNK_ROWS" in heatstress_decomposition
-    assert "prepare_heatstress_components(input, timestamps, ordinals)" in heatstress_decomposition
-    assert "calculate_heatstress_components(input, timestamps, plan)" in heatstress_decomposition
-    assert "result$globe, result$wet, result$data, result$errors" in heatstress_decomposition
-    assert "COMPONENT_CHUNK_ROWS <- 49152L" in kernel
-    assert "rows = seq_len(nrow(input))" in kernel
-    assert "humidity <- dewp2hurs(air, dew)" in kernel
-    assert "calZenith(" in kernel
-    assert kernel.count("fTg(") == 1
-    assert kernel.count("fTnwb(") == 1
-    assert "0.7 * wet + 0.2 * globe + 0.1 * air" in kernel
-    assert 'sprintf("%a", input$latitude_deg_north[active_rows])' in kernel
-    assert "input$longitude_deg_east[active_rows]" not in kernel
-    assert recipe["component_interface"]["symbols"] == [
-        "dewp2hurs",
-        "calZenith",
-        "fTg",
-        "fTnwb",
-    ]
     assert "Rscript --vanilla /opt/check-component-kernel.R" in dockerfile
 
 
 def test_heatstress_decomposition_layers_evidence_on_component_kernel() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    decomposition = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-    heatstress_decomposition = decomposition.split('if (target == "heatstress") {', 1)[1].split(
-        '} else if (target == "heatstress-r") {', 1
-    )[0]
-
-    assert "if (component_evidence) {" in heatstress_decomposition
-    assert "preprocess <- function(ordinal, wet)" in heatstress_decomposition
-    assert "wbgt.Liljegren(" not in heatstress_decomposition
+    source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
+    assert "if (component_evidence) {" in source
+    assert "preprocess <- function(ordinal, wet)" in source
+    assert "if (component_evidence) preprocess else NULL" in source
+    assert "wbgt.Liljegren(" not in source.split("\n  components <- function", 1)[1]
 
 
 def test_target_images_enforce_component_composition_equivalence() -> None:
@@ -544,7 +472,9 @@ def test_target_images_enforce_component_composition_equivalence() -> None:
     meteor_dockerfile = (root / "meteor/environment/Dockerfile").read_text()
     thermofeel_dockerfile = (root / "thermofeel/environment/Dockerfile").read_text()
 
-    assert "stopifnot(identical(direct, composed))" in meteor_check
+    assert "stopifnot(equivalent(direct, composed))" in meteor_check
+    assert "tolerance = 64 * .Machine$double.eps" in meteor_check
+    assert "check.attributes = TRUE" in meteor_check
     assert "0.7 * wet + 0.2 * globe + 0.1 * workload$temp" in meteor_check
     assert "np.array_equal(direct_k, composed_k, equal_nan=True)" in thermofeel_check
     assert "0.1 * round_tripped_air_c + 0.2 * globe_c + 0.7 * wet_c" in thermofeel_check
@@ -580,12 +510,8 @@ def test_component_composition_provenance_is_explicit() -> None:
 def test_changed_shared_adapters_are_bound_into_image_identity(target: str, suffix: str) -> None:
     checked = targets.check(target)
     files = {str(item["path"]): item for item in checked["files"]}
-    adapter = (
-        Path(targets.__file__).parents[1]
-        / "resources/decomposition-adapters"
-        / f"decomposition-adapter.{suffix}"
-    )
-    path = f"decomposition-adapters/decomposition-adapter.{suffix}"
+    adapter = Path(targets.__file__).parents[1] / "resources/adapter-shared" / f"runner.{suffix}"
+    path = f"adapter-shared/runner.{suffix}"
 
     assert files[path] == {
         "path": path,
@@ -628,28 +554,15 @@ def test_packaged_target_build_identity_excludes_generated_bytecode() -> None:
         )
 
 
-def test_comparison_dispatch_only_retains_precursor_evidence_for_decomposition() -> None:
+def test_comparison_only_retains_precursor_evidence_for_decomposition() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
-
-    assert "component_evidence=0" in dispatch
-    purpose_case = dispatch.split("component_evidence=0", 1)[1].split(
-        'case "${HSB_ADAPTER_RUNTIME}"', 1
-    )[0]
-    assert 'if [ "$4" = decomposition ]' in purpose_case
-    assert "component_evidence=1" in purpose_case
-    assert "result_layout=evidence" in purpose_case
-    assert dispatch.count('HSB_COMPONENT_EVIDENCE="$component_evidence"') == 4
-    assert dispatch.count('HSB_RESULT_LAYOUT="$result_layout"') == 4
-
-    r_adapter = (resources / "decomposition-adapters/decomposition-adapter.R").read_text()
-    python_adapter = (resources / "decomposition-adapters/decomposition-adapter.py").read_text()
-    julia_adapter = (resources / "decomposition-adapters/decomposition-adapter.jl").read_text()
-    c_adapter = (resources / "decomposition-adapters/decomposition-adapter.c").read_text()
-    assert "if (component_evidence) {\n    namespace <- asNamespace" in r_adapter
-    assert "if component_evidence:\n        from metpy.calc" in python_adapter
-    assert "if component_evidence\n    air_vapour_pressure" in julia_adapter
-    assert "if (component_evidence) {\n                double effective_solar" in c_adapter
+    for target, suffix in targets._ADAPTER_SUFFIX.items():
+        source = (resources / "targets" / target / "adapters" / f"adapter.{suffix}").read_text()
+        assert (
+            "component_evidence" in source
+            or "purpose == DECOMPOSITION" in source
+            or 'purpose == "decomposition"' in source
+        )
 
 
 def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> None:
@@ -663,24 +576,15 @@ def test_derived_direct_fraction_targets_ignore_decomposition_transport() -> Non
 
 def test_configurable_native_wind_terrain_reaches_each_target_adapter() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
-
-    argonne = (resources / "targets/argonne-liljegren-c/adapters/native-controls.h").read_text()
-    assert '\\"wind_terrain\\"' in argonne
-    assert "native_wind_terrain_urban" in argonne
-
-    julia = (resources / "targets/heatstress-jl/adapters/adapter-realistic.jl").read_text()
-    assert "terrain = wind_terrain(config_text)" in julia
-    assert "terrain=terrain" in julia
-
-    mdljts = (resources / "targets/mdljts-wbgt/adapters/adapter-common.R").read_text()
-    assert "mdljts_wind_terrain(config_text)" in mdljts
-
-    kwodzicki = (resources / "targets/kwodzicki-pywbgt/adapters/adapter-realistic.py").read_text()
-    assert "urban = wind_terrain(config)" in kwodzicki
-    assert "urban=np.full(size, urban, dtype=np.int32)" in kwodzicki
-
-    dispatch = (resources / "targets/adapter-dispatch.sh").read_text()
-    assert '"$target_id" "$6"' in dispatch
+    for target, marker in (
+        ("argonne-liljegren-c", "workload->urban"),
+        ("heatstress-jl", "terrain=terrain"),
+        ("mdljts-wbgt", "mdljts_wind_terrain(config_text)"),
+        ("kwodzicki-pywbgt", "urban = wind_terrain(config)"),
+    ):
+        suffix = targets._ADAPTER_SUFFIX[target]
+        source = (resources / "targets" / target / "adapters" / f"adapter.{suffix}").read_text()
+        assert marker in source
 
 
 def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
@@ -704,6 +608,13 @@ def test_kong_huber_adapter_preserves_qualified_target_behavior() -> None:
     assert "MAX_BLOCK_ROWS = 262_144" in adapter
     assert "WBGT.pyx" in dockerfile and "coszenith.pyx" in dockerfile
     assert "-fopenmp" in build_wrapper and "-Ofast" in build_wrapper
+    assert '"-g0"' in build_wrapper
+    assert 'SOURCE / "WBGT.c"' in build_wrapper
+    assert 'SOURCE / "coszenith.c"' in build_wrapper
+    assert "from Cython.Build import cythonize" not in build_wrapper
+    assert "/opt/venv/bin/cython WBGT.pyx" in dockerfile
+    assert "/opt/venv/bin/cython coszenith.pyx" in dockerfile
+    assert dockerfile.index("cython WBGT.pyx") < dockerfile.index("build_ext.py build_ext")
     assert "-fno-finite-math-only" not in build_wrapper
     assert "target-source/src/WBGT.c" not in dockerfile
     assert "target-source/src/coszenith.c" not in dockerfile
@@ -806,13 +717,29 @@ def test_kong_huber_component_path_avoids_redundant_direct_solve(monkeypatch) ->
     assert calls == {"direct": 1, "globe": 1, "wet": 1}
     assert np.allclose(direct_only[0], 29.165)
 
+    def unexpected_evidence(*args):
+        pytest.fail("comparison must not compute precursor evidence")
+
+    monkeypatch.setattr(adapter, "_saturation_pressure_pa", unexpected_evidence)
+    monkeypatch.setattr(adapter, "_effective_wind", unexpected_evidence)
+    globe, wet, wbgt, evidence, stats = adapter.calculate_components(
+        arrays, timestamps, include_evidence=False
+    )
+    assert calls == {"direct": 1, "globe": 2, "wet": 2}
+    assert stats["calls"] == 1
+    assert evidence == ()
+    for actual, expected in zip((wbgt, globe, wet), components[:3], strict=True):
+        assert actual.tobytes() == expected.tobytes()
+
 
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:
-    resources = Path(targets.__file__).parents[1] / "resources/targets"
+    resources = Path(targets.__file__).parents[1] / "resources"
+    runner = (resources / "adapter-shared/runner.py").read_text()
+    assert 'config.get("target_id") != target_id' in runner
+    assert "target_id != target.TARGET_ID" in runner
     for target in ("kong-huber-pywbgt", "kwodzicki-pywbgt", "thermofeel"):
-        adapter = (resources / f"{target}/adapters/adapter.py").read_text()
-        assert f'config.get("target_id") != "{target}"' in adapter
-        assert 'config.get("targets"' not in adapter
+        source = (resources / "targets" / target / "adapters/adapter.py").read_text()
+        assert f'TARGET_ID = "{target}"' in source
 
 
 def test_target_images_use_semantic_multi_architecture_bases() -> None:

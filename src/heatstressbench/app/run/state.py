@@ -442,3 +442,36 @@ def set_phase(
                 lifecycle["completed_at_utc"] = now()
 
     return update_run_state(root, mutate)
+
+
+def _fail_running_execution(root: Path, failure: str) -> dict[str, object]:
+    def mutate(state: dict[str, object]) -> None:
+        execution = state["execution"]
+        assert isinstance(execution, dict)
+        if execution.get("status") != "running":
+            return
+        completed = now()
+        state["phase"] = "failed"
+        state["finished_at_utc"] = completed
+        execution["status"] = "failed"
+        execution["failure"] = failure
+        execution["completed_at_utc"] = completed
+
+    return update_run_state(root, mutate)
+
+
+@contextmanager
+def running_execution(root: Path) -> Iterator[None]:
+    """Checkpoint any controlled escape from active execution as terminal failure."""
+
+    try:
+        set_phase(root, "running", section="execution", status="running")
+        yield
+    except BaseException as error:
+        detail = str(error).strip()
+        failure = type(error).__name__ + (f": {detail}" if detail else "")
+        try:
+            _fail_running_execution(root, failure)
+        except Exception as checkpoint_error:
+            error.add_note(f"could not checkpoint interrupted execution: {checkpoint_error}")
+        raise

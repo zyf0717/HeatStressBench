@@ -18,7 +18,7 @@ def _write(path: Path, value: dict[str, object]) -> None:
 
 
 def generate(output: Path) -> tuple[Path, ...]:
-    """Write the comparison, performance, and decomposition v5 configurations."""
+    """Write comparison, performance, and decomposition configs for the current schema."""
 
     output.mkdir(parents=True, exist_ok=True)
     template = yaml.safe_load(template_yaml())

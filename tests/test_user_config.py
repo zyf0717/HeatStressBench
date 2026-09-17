@@ -9,7 +9,7 @@ import pytest
 
 from heatstressbench.app.cli import main
 from heatstressbench.app.config import load_yaml, resolve_config, template_yaml
-from heatstressbench.app.datasets.canonical import FIELDS
+from heatstressbench.app.datasets.canonical import CANONICAL_UNITS, FIELDS
 from heatstressbench.app.diagnostics import DiagnosticError
 from heatstressbench.app.targets.versions import default_version
 
@@ -23,6 +23,37 @@ def _diagnostics(path: Path) -> tuple:
     with pytest.raises(DiagnosticError) as caught:
         resolve_config(load_yaml(path), check_environment=False)
     return caught.value.diagnostics
+
+
+class _InteractiveInput(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class _NonInteractiveInput(io.StringIO):
+    def isatty(self) -> bool:
+        return False
+
+
+def _canonical_csv(path: Path) -> None:
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(FIELDS)
+    writer.writerow(
+        (
+            "row-1",
+            "35",
+            "25",
+            "1",
+            "800",
+            "2026-08-09T12:00:00Z",
+            "103.8",
+            "1.3",
+            "1013.25",
+            "0.8",
+        )
+    )
+    path.write_text(stream.getvalue(), encoding="utf-8")
 
 
 def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> None:
@@ -73,13 +104,501 @@ def test_init_writes_deterministic_valid_template(tmp_path: Path, capsys, monkey
     monkeypatch.chdir(tmp_path)
     first = tmp_path / "first.yaml"
     second = tmp_path / "second.yaml"
-    assert main(["init", str(first)]) == 0
+    options = ["--dataset", "generator-n", "--purpose", "comparison"]
+    assert main(["init", str(first), *options]) == 0
     capsys.readouterr()
-    assert main(["init", str(second), "--json"]) == 0
+    assert main(["init", str(second), *options, "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["schema_version"] == "9.0"
+    assert result["dataset"] == "generator-n"
+    assert result["purpose"] == "comparison"
+    assert result["output_root"] == str(tmp_path / ".hsb" / "runs")
     assert first.read_bytes() == second.read_bytes()
+    assert '  output_root: ".hsb/runs"\n' in first.read_text(encoding="utf-8")
     resolve_config(load_yaml(first), check_environment=False)
+
+
+def test_init_interactive_defaults_show_options(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _InteractiveInput("\n\n\n\n")
+    )
+
+    assert main(["init"]) == 0
+
+    captured = capsys.readouterr()
+    assert "Configuration path" in captured.err
+    assert "Run purpose:" in captured.err
+    assert "1) comparison (default)" in captured.err
+    assert "Dataset:" in captured.err
+    assert "1) generator-n (default)" in captured.err
+    assert "Run output root" in captured.err
+    assert captured.err.index("Configuration path") < captured.err.index("Run purpose:")
+    assert captured.err.index("Dataset:") < captured.err.index("Run output root")
+    path = tmp_path / ".hsb" / "configs" / "run.yaml"
+    resolved = resolve_config(load_yaml(path), check_environment=False)
+    assert resolved.dataset.preset == "generator-n"
+    assert resolved.purpose == "comparison"
+    assert resolved.output_root == tmp_path / ".hsb" / "runs"
+    assert '  output_root: "../runs"\n' in path.read_text(encoding="utf-8")
+
+
+def test_init_noninteractive_uses_default_config_and_output_paths(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                "--dataset",
+                "generator-n",
+                "--purpose",
+                "comparison",
+                "--json",
+            ]
+        )
+        == 0
+    )
+
+    result = json.loads(capsys.readouterr().out)
+    config = tmp_path / ".hsb" / "configs" / "run.yaml"
+    assert result["config"] == str(config)
+    assert result["output_root"] == str(tmp_path / ".hsb" / "runs")
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.output_root == tmp_path / ".hsb" / "runs"
+
+
+def test_init_explicit_paths_skip_path_prompts(tmp_path: Path, capsys, monkeypatch) -> None:
+    config = tmp_path / "config.yaml"
+    output_root = tmp_path / "custom-runs"
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _InteractiveInput("\n\n")
+    )
+
+    assert main(["init", str(config), "--output-root", str(output_root)]) == 0
+
+    prompts = capsys.readouterr().err
+    assert "Configuration path" not in prompts
+    assert "Run output root" not in prompts
+    assert resolve_config(load_yaml(config), check_environment=False).output_root == output_root
+
+
+def test_init_noninteractive_requires_explicit_options(tmp_path: Path, capsys, monkeypatch) -> None:
+    path = tmp_path / "run.yaml"
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert main(["init", str(path)]) == 2
+
+    assert not path.exists()
+    assert "--purpose" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("arguments", "preset", "purpose", "terrain", "pairwise"),
+    [
+        (
+            [
+                "--dataset",
+                "nasa-power",
+                "--purpose",
+                "comparison",
+                "--from",
+                "2025-01-01",
+                "--to",
+                "2025-01-31",
+            ],
+            "nasa-power",
+            "comparison",
+            "urban",
+            True,
+        ),
+        (
+            [
+                "--dataset",
+                "era5-global",
+                "--purpose",
+                "comparison",
+                "--from",
+                "2025-01-01",
+                "--to",
+                "2025-01-31",
+            ],
+            "era5-global",
+            "comparison",
+            "auto",
+            False,
+        ),
+        (
+            ["--dataset", "generator-n", "--purpose", "performance"],
+            "generator-n",
+            "performance",
+            "urban",
+            False,
+        ),
+        (
+            ["--purpose", "decomposition"],
+            "decomposition-sweep",
+            "decomposition",
+            "urban",
+            True,
+        ),
+    ],
+)
+def test_init_noninteractive_provider_and_purpose_templates(
+    tmp_path: Path,
+    monkeypatch,
+    arguments: list[str],
+    preset: str,
+    purpose: str,
+    terrain: str,
+    pairwise: bool,
+) -> None:
+    path = tmp_path / f"{preset}-{purpose}.yaml"
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert main(["init", str(path), *arguments]) == 0
+
+    resolved = resolve_config(load_yaml(path), check_environment=False)
+    assert resolved.dataset.preset == preset
+    assert resolved.purpose == purpose
+    assert {
+        target.wind_terrain for target in resolved.targets if target.wind_terrain is not None
+    } == {terrain}
+    assert resolved.pairwise is pairwise
+    if purpose == "performance":
+        assert resolved.performance is not None
+        assert (
+            resolved.performance.rounds,
+            resolved.performance.warmup_cycles,
+            resolved.performance.cycles,
+            resolved.performance.cpu,
+        ) == (5, 1, 1, None)
+
+
+@pytest.mark.parametrize(
+    ("dataset", "purpose"),
+    [
+        ("generator-n", "comparison"),
+        ("generator-n", "performance"),
+        ("csv", "comparison"),
+        ("csv", "performance"),
+        ("nasa-power", "comparison"),
+        ("nasa-power", "performance"),
+        ("era5-global", "comparison"),
+        ("era5-global", "performance"),
+        ("decomposition-sweep", "decomposition"),
+    ],
+)
+def test_init_supports_every_dataset_purpose_combination(
+    tmp_path: Path, monkeypatch, dataset: str, purpose: str
+) -> None:
+    source = tmp_path / "observations.csv"
+    _canonical_csv(source)
+    config = tmp_path / f"{dataset}-{purpose}.yaml"
+    arguments = ["--dataset", dataset, "--purpose", purpose]
+    if dataset == "csv":
+        arguments.extend(("--dataset-path", source.name))
+    elif dataset in {"nasa-power", "era5-global"}:
+        arguments.extend(("--from", "2025-01-01", "--to", "2025-01-31"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert main(["init", str(config), *arguments]) == 0
+
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.purpose == purpose
+    assert resolved.pairwise is (purpose != "performance" and dataset != "era5-global")
+    if dataset == "csv":
+        assert resolved.dataset.provider == "csv"
+    else:
+        assert resolved.dataset.preset == dataset
+
+
+def test_init_interactive_era5_automatic_source(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "era5.yaml"
+    answers = "\n4\n\n2025-01-01\n2025-01-31\n\n"
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _InteractiveInput(answers)
+    )
+
+    assert main(["init", str(path)]) == 0
+
+    resolved = resolve_config(load_yaml(path), check_environment=False)
+    assert resolved.dataset.preset == "era5-global"
+    assert resolved.dataset.path is None
+    assert resolved.dataset.date_from.isoformat() == "2025-01-01"  # type: ignore[union-attr]
+    assert resolved.dataset.date_to.isoformat() == "2025-01-31"  # type: ignore[union-attr]
+
+
+def test_init_csv_path_and_mapping(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.csv"
+    mapping = tmp_path / "mapping.json"
+    config = tmp_path / "csv.yaml"
+    _canonical_csv(source)
+    mapping.write_text(
+        json.dumps(
+            {
+                "columns": dict(zip(FIELDS, FIELDS, strict=True)),
+                "constants": {},
+                "format_version": 1,
+                "units": CANONICAL_UNITS,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                str(config),
+                "--dataset",
+                "csv",
+                "--purpose",
+                "comparison",
+                "--dataset-path",
+                source.name,
+                "--mapping",
+                mapping.name,
+            ]
+        )
+        == 0
+    )
+
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.dataset.provider == "csv"
+    assert resolved.dataset.path == source
+    assert resolved.dataset.mapping == mapping
+
+
+def test_init_rebases_relative_csv_paths_from_invocation_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "source #1.csv"
+    mapping = tmp_path / "mapping #1.json"
+    config = tmp_path / ".hsb" / "configs" / "csv.yaml"
+    _canonical_csv(source)
+    mapping.write_text(
+        json.dumps(
+            {
+                "columns": dict(zip(FIELDS, FIELDS, strict=True)),
+                "constants": {},
+                "format_version": 1,
+                "units": CANONICAL_UNITS,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                ".hsb/configs/csv.yaml",
+                "--dataset",
+                "csv",
+                "--purpose",
+                "comparison",
+                "--dataset-path",
+                source.name,
+                "--mapping",
+                mapping.name,
+            ]
+        )
+        == 0
+    )
+
+    content = config.read_text(encoding="utf-8")
+    assert '  path: "../../source #1.csv"' in content
+    assert '  mapping: "../../mapping #1.json"' in content
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.dataset.path == source
+    assert resolved.dataset.mapping == mapping
+    assert resolved.output_root == tmp_path / ".hsb" / "runs"
+
+
+def test_init_rebases_existing_remote_acquisition(tmp_path: Path, monkeypatch) -> None:
+    acquisition = tmp_path / ".hsb" / "acquired" / "era5-global" / "2025-01"
+    acquisition.mkdir(parents=True)
+    config = tmp_path / ".hsb" / "configs" / "era5.yaml"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                ".hsb/configs/era5.yaml",
+                "--dataset",
+                "era5-global",
+                "--purpose",
+                "comparison",
+                "--dataset-path",
+                ".hsb/acquired/era5-global/2025-01",
+            ]
+        )
+        == 0
+    )
+
+    assert '  path: "../acquired/era5-global/2025-01"' in config.read_text(encoding="utf-8")
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.dataset.path == acquisition
+
+
+def test_init_preserves_absolute_paths_and_custom_output_root(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.csv"
+    output_root = tmp_path / "external runs"
+    config = tmp_path / "nested" / "csv.yaml"
+    _canonical_csv(source)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                str(config),
+                "--dataset",
+                "csv",
+                "--purpose",
+                "comparison",
+                "--dataset-path",
+                str(source),
+                "--output-root",
+                str(output_root),
+            ]
+        )
+        == 0
+    )
+
+    content = config.read_text(encoding="utf-8")
+    assert f"  path: {json.dumps(str(source))}" in content
+    assert f"  output_root: {json.dumps(str(output_root))}" in content
+    resolved = resolve_config(load_yaml(config), check_environment=False)
+    assert resolved.dataset.path == source
+    assert resolved.output_root == output_root
+
+
+def test_init_rebases_relative_custom_output_root(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / "nested" / "configs" / "run.yaml"
+    output_root = tmp_path / "artifacts" / "runs"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                "nested/configs/run.yaml",
+                "--dataset",
+                "generator-n",
+                "--purpose",
+                "comparison",
+                "--output-root",
+                "artifacts/runs",
+            ]
+        )
+        == 0
+    )
+
+    assert '  output_root: "../../artifacts/runs"' in config.read_text(encoding="utf-8")
+    assert resolve_config(load_yaml(config), check_environment=False).output_root == output_root
+
+
+def test_init_falls_back_to_absolute_paths_when_relative_path_is_unavailable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = tmp_path / ".hsb" / "configs" / "run.yaml"
+    output_root = tmp_path / ".hsb" / "runs"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.os.path.relpath",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("different drives")),
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                ".hsb/configs/run.yaml",
+                "--dataset",
+                "generator-n",
+                "--purpose",
+                "comparison",
+            ]
+        )
+        == 0
+    )
+
+    assert f"  output_root: {json.dumps(str(output_root))}" in config.read_text(encoding="utf-8")
+    assert resolve_config(load_yaml(config), check_environment=False).output_root == output_root
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--dataset", "generator-n", "--purpose", "comparison", "--mapping", "map.json"],
+        [
+            "--dataset",
+            "generator-n",
+            "--purpose",
+            "comparison",
+            "--dataset-path",
+            "source.csv",
+        ],
+        ["--dataset", "decomposition-sweep", "--purpose", "comparison"],
+        [
+            "--dataset",
+            "era5-global",
+            "--purpose",
+            "comparison",
+            "--from",
+            "2025-02-01",
+            "--to",
+            "2025-01-01",
+        ],
+    ],
+)
+def test_init_rejects_incompatible_options(
+    tmp_path: Path, capsys, monkeypatch, arguments: list[str]
+) -> None:
+    path = tmp_path / "invalid.yaml"
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert main(["init", str(path), *arguments]) == 2
+
+    assert not path.exists()
+    assert "INIT_INPUT" in capsys.readouterr().err
 
 
 def test_generated_output_root_is_config_relative(tmp_path: Path) -> None:
@@ -497,8 +1016,94 @@ def test_csv_header_diagnostic_recommends_explicit_mapping(tmp_path: Path) -> No
     assert "dataset.mapping" in (diagnostic.hint or "")
 
 
-def test_init_refuses_to_overwrite_existing_file(tmp_path: Path, capsys) -> None:
-    path = _write_config(tmp_path / "run.yaml", "owned by user\n")
-    assert main(["init", str(path)]) == 2
-    assert "OUTPUT_EXISTS" in capsys.readouterr().err
+def test_init_declines_overwrite_before_remaining_prompts(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    path = tmp_path / ".hsb" / "configs" / "run.yaml"
+    path.parent.mkdir(parents=True)
+    _write_config(path, "owned by user\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _InteractiveInput("\n\n")
+    )
+
+    assert main(["init"]) == 2
+
+    error = capsys.readouterr().err
+    assert "Overwrite? [y/N]" in error
+    assert error.index("Configuration path") < error.index("Overwrite? [y/N]")
+    assert "OUTPUT_EXISTS" in error
+    assert "Run purpose" not in error
     assert path.read_text(encoding="utf-8") == "owned by user\n"
+
+
+def test_init_confirms_overwrite_before_remaining_prompts(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    path = _write_config(tmp_path / "run.yaml", "replace me\n")
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _InteractiveInput("y\n\n\n\n")
+    )
+
+    assert main(["init", str(path)]) == 0
+
+    prompts = capsys.readouterr().err
+    assert prompts.index("Overwrite? [y/N]") < prompts.index("Run purpose:")
+    assert resolve_config(load_yaml(path), check_environment=False).purpose == "comparison"
+    assert "replace me" not in path.read_text(encoding="utf-8")
+
+
+def test_init_noninteractive_refuses_to_overwrite_existing_file(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    path = _write_config(tmp_path / "run.yaml", "owned by user\n")
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                str(path),
+                "--dataset",
+                "generator-n",
+                "--purpose",
+                "comparison",
+            ]
+        )
+        == 2
+    )
+
+    error = capsys.readouterr().err
+    assert "Overwrite?" not in error
+    assert "OUTPUT_EXISTS" in error
+    assert path.read_text(encoding="utf-8") == "owned by user\n"
+
+
+def test_init_noninteractive_overwrites_with_explicit_flag(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    path = _write_config(tmp_path / "run.yaml", "replace me\n")
+    monkeypatch.setattr(
+        "heatstressbench.app.commands.configuration.sys.stdin", _NonInteractiveInput("")
+    )
+
+    assert (
+        main(
+            [
+                "init",
+                str(path),
+                "--dataset",
+                "generator-n",
+                "--purpose",
+                "comparison",
+                "--overwrite",
+            ]
+        )
+        == 0
+    )
+
+    assert "Overwrite?" not in capsys.readouterr().err
+    assert resolve_config(load_yaml(path), check_environment=False).purpose == "comparison"
+    assert "replace me" not in path.read_text(encoding="utf-8")

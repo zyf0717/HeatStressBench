@@ -26,8 +26,9 @@ capability provenance.
 
 Large textual results must use deterministic bounded serialization without an
 optional high-performance dependency. Tests must cover chunk boundaries, multiple
-cycles, numeric precision, statuses, and row order. Solver invocation counts and
-result bytes must remain invariant across transport-only refactors.
+cycles, numeric precision, statuses, and row order. Solver invocation counts, schemas, exact numeric values, statuses, and input/cycle
+ordering must remain invariant across transport-only refactors. Formatting may
+change only when parsed values remain exactly equal.
 
 Run-output integrity must not depend on POSIX ownership or read-only mode bits.
 Every current result artifact records a safe relative path, role, SHA-256, and byte
@@ -36,3 +37,12 @@ must use the full `hsb verify` path.
 Current adapters must emit `adapter-report.json` with `target_id` and the exact image
 identity. Do not add manifest-name fallbacks, aggregate target-configuration fallbacks,
 or runtime defaults for fields resolved into the run manifest.
+
+
+Adapter implementation lives in `app/resources/adapter-shared/` and one primary
+`targets/<target>/adapters/adapter.<language>` per target. See the
+[runner contract](../src/heatstressbench/app/resources/adapter-shared/README.md)
+for hook ownership, timing boundaries, and qualification requirements. Dataset
+profiles select target-owned controls, not separate adapter executables. Keep
+scientific branches out of shared runners. The mdljts C diagnostic helper and
+build-time equivalence checks remain separate native/verification sources.

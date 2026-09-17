@@ -158,30 +158,26 @@ def test_target_environments_have_informational_runtime_records_without_locks() 
 
 
 def test_adapters_validate_operation_without_fixed_configuration_digest() -> None:
-    for path in (ROOT / "src/heatstressbench/app/resources/targets").glob("*/adapters/adapter*"):
-        if path.suffix == ".c":
-            continue
-        content = path.read_text(encoding="utf-8")
-        if 'source("/opt/mdljts-adapter-common.R")' in content:
-            content += (path.parent / "adapter-common.R").read_text(encoding="utf-8")
-        assert "EXPECTED_CONFIG" not in content
-        assert "liljegren-outdoor-wbgt-v1" in content
+    dispatch = (
+        ROOT / "src/heatstressbench/app/resources/adapter-shared/adapter-dispatch.sh"
+    ).read_text()
+    assert "EXPECTED_CONFIG" not in dispatch
+    assert "liljegren-outdoor-wbgt-v1" in dispatch
+    assert dispatch.index("run configuration differs") < dispatch.index(
+        'case "${HSB_ADAPTER_RUNTIME}"'
+    )
 
 
 def test_adapter_reports_bind_immutable_image_identity() -> None:
-    adapters = ROOT / "src/heatstressbench/app/resources/targets"
-    for path in adapters.glob("*/adapters/adapter*"):
-        if path.suffix == ".c":
-            continue
-        content = path.read_text(encoding="utf-8")
-        if 'source("/opt/mdljts-adapter-common.R")' in content:
-            content += (path.parent / "adapter-common.R").read_text(encoding="utf-8")
-        assert "adapter-report" in content, path
-        assert "HSB_IMAGE_ID" in content, path
-        assert "image_id" in content, path
+    shared = ROOT / "src/heatstressbench/app/resources/adapter-shared"
+    for name in ("runner.py", "runner.R", "runner.jl", "adapter-dispatch.sh"):
+        content = (shared / name).read_text()
+        assert "adapter-report.json" in content
+        assert "HSB_IMAGE_ID" in content
+        assert "image_id" in content
 
 
 def test_shell_adapters_use_lf_line_endings() -> None:
-    targets = ROOT / "src/heatstressbench/app/resources/targets"
-    for path in targets.glob("*/adapters/*.sh"):
+    shared = ROOT / "src/heatstressbench/app/resources/adapter-shared"
+    for path in shared.glob("*.sh"):
         assert b"\r\n" not in path.read_bytes(), path

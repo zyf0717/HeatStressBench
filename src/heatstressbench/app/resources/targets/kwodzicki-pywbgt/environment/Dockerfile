@@ -34,8 +34,8 @@ RUN apt-get update \
         "import pathlib,subprocess; paths=[path for path in pathlib.Path('/opt/venv').rglob('*.so') if not path.name.startswith(('omppool.','tbbpool.'))]; assert paths; checked=[(path,subprocess.run(['ldd',str(path)],check=True,capture_output=True,text=True).stdout) for path in paths]; missing=[(str(path),output) for path,output in checked if 'not found' in output]; assert not missing,missing" \
     && chmod -R a-w /opt/venv
 
-COPY adapter.py adapter-realistic.py adapter-era5.py realistic_timestamp.py decomposition-adapter.py adapter-dispatch.sh /opt/
-RUN chmod 0555 /opt/adapter.py /opt/adapter-realistic.py /opt/adapter-era5.py /opt/decomposition-adapter.py /opt/adapter-dispatch.sh \
+COPY adapter.py runner.py adapter-dispatch.sh /opt/
+RUN chmod 0555 /opt/adapter.py /opt/runner.py /opt/adapter-dispatch.sh \
     && chmod a-w /opt
 
 ENV HOME=/tmp
@@ -50,6 +50,5 @@ ENV OPENBLAS_NUM_THREADS=1
 ENV OMP_NUM_THREADS=1
 ENV MKL_NUM_THREADS=1
 ENV HSB_ADAPTER_RUNTIME=python
-ENV HSB_ADAPTER_SUFFIX=py
 USER 65532:65532
 ENTRYPOINT ["/opt/adapter-dispatch.sh"]

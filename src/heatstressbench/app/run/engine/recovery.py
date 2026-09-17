@@ -19,7 +19,7 @@ from heatstressbench.app.run.engine.planning import (
 )
 from heatstressbench.app.run.evidence import committed_artifacts_present
 from heatstressbench.app.run.manifests import load_run
-from heatstressbench.app.run.state import incomplete_units, unit_keys
+from heatstressbench.app.run.state import incomplete_units, set_phase, unit_keys
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.app.wind import effective_wind_terrains
 from heatstressbench.errors import ExecutionError, RunError
@@ -225,6 +225,10 @@ def resume(
     shards = run_shards(run, prepared)
     needs_execution = bool(execution_candidates(root, run, prepared.adapter, shards))
     if not needs_execution:
+        if run.get("status") not in {"failed", "succeeded"}:
+            raise RunError("run execution is not terminal")
+        if run.get("status") == "failed":
+            set_phase(root, "finalizing", section="execution", status="succeeded")
         return {**verify_prepared(root, prepared), "resumed_execution": False}
     require_images(run, prepared.adapter, shards, root)
     return {**execute(root, run, prepared, shards), "resumed_execution": True}

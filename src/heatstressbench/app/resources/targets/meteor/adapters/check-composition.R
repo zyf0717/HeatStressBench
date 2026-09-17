@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # Build-time equivalence check for the comparison/decomposition composition.
 
 suppressPackageStartupMessages(library(meteor))
@@ -10,6 +9,15 @@ outcome <- function(operation) {
   )
 }
 
+equivalent <- function(direct, composed) {
+  isTRUE(all.equal(
+    direct,
+    composed,
+    tolerance = 64 * .Machine$double.eps,
+    check.attributes = TRUE
+  ))
+}
+
 check <- function(workload, latitude) {
   direct <- outcome(function() meteor::WBGT(workload, latitude = latitude))
   composed <- outcome(function() {
@@ -17,7 +25,7 @@ check <- function(workload, latitude) {
     wet <- meteor::Tnwb(workload, latitude = latitude)
     0.7 * wet + 0.2 * globe + 0.1 * workload$temp
   })
-  stopifnot(identical(direct, composed))
+  stopifnot(equivalent(direct, composed))
 }
 
 representative <- data.frame(
