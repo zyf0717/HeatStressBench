@@ -9,7 +9,7 @@ permissions:
 jobs:
   linux-amd64:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
@@ -29,7 +29,7 @@ jobs:
       - name: Generate release-candidate configurations
         shell: bash
         run: uv run python scripts/generate_release_candidate_configs.py .hsb/configs
-      - name: Validate and run all eight targets
+      - name: Validate and run all nine targets
         shell: bash
         run: |
           for config in .hsb/configs/release-*.yaml; do

@@ -1,41 +1,106 @@
 # Releasing HeatStressBench
 
-The release workflow is tag-triggered but must not be used until every gate below
-is complete.
+Releases are published on GitHub, with optional Zenodo archival. There is no PyPI
+publication step. The tag-triggered workflow builds and attests the wheel, sdist,
+target catalogue, release notes, and checksums, then prepares a **draft** GitHub
+release. Publication is a separate review action.
 
-## Release candidate
+## Qualification scope
 
-1. Start from a clean checkout and run `uv lock --check`, both Ruff checks, the
-   complete pytest suite, `uv build`, and `twine check`.
-2. Run the `Release candidate target qualification` workflow. Retain its Linux
-   AMD64 evidence artifact. Its checked-in generator validates the comparison,
-   performance, and decomposition configurations against the current schema before
-   target execution.
-3. Repeat the generated comparison, performance, and decomposition configurations
-   on Windows x86-64 with Docker Desktop Linux containers and on Apple Silicon with
-   native Linux ARM64 containers.
-4. On each host, exercise a small NASA POWER and ERA5 fixture, verification,
-   interrupted-run resume, and analysis regeneration. Confirm the recorded image
-   platform and terminal bundle hashes.
-5. Do not require numerical identity between CPU architectures. Contract coverage,
-   statuses, deterministic same-platform reruns, and decomposition recomposition
-   must pass. A target failure blocks support for that platform.
+Linux x86-64 with native `linux/amd64` Docker containers is the initial qualified
+target platform. Windows 11 x86-64 with Docker Desktop Linux containers and macOS
+Apple Silicon with native `linux/arm64/v8` containers remain pending end-to-end
+qualification. Controller CI on those hosts does not qualify their target images.
+Record successful evidence before expanding the platform claims in README.md and
+RELEASE_NOTES.md. Record the host OS and the actual Docker architecture; emulated
+AMD64 execution on Apple Silicon is not native ARM64 qualification.
 
-The full 2001–2025 NASA POWER benchmark is not a release gate.
+## Candidate checkout and offline checks
 
-## Go-live prerequisites
+Use the same clean commit on every host. Before the tag exists, check out the
+candidate branch; after publication, use the annotated release tag. Do not pull or
+edit source between running, resuming, verifying, and regenerating an analysis:
+mutating run operations require the original controller source identity.
 
-1. Replace `1.0.0.dev0` with `1.0.0` in the single package version source and in
-   `CITATION.cff`.
-2. Build and install both distributions from a clean checkout. Recheck that the
-   `heatstressbench` PyPI name is available.
-3. Enable GitHub private vulnerability reporting and branch/tag protection.
-4. Keep the repository private until go-live. Then make it public, configure the
-   protected GitHub `release` environment, and configure the PyPI pending Trusted
-   Publisher for `.github/workflows/release.yml` and that environment.
-5. Create and push an annotated `v1.0.0` tag. The workflow validates tag/version
-   equality, builds once, creates provenance/checksum/BOM evidence, publishes the
-   same wheel and sdist to PyPI, then publishes the draft GitHub release.
+```sh
+git status --short
+git rev-parse HEAD
+uv sync --locked --all-extras --dev
+uv lock --check
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+uv build
+uvx --from twine==7.0.0 twine check dist/heatstressbench-1.0.0-py3-none-any.whl dist/heatstressbench-1.0.0.tar.gz
+docker info --format '{{.OSType}}/{{.Architecture}}'
+```
 
-Never rebuild artifacts locally after publication. A failed workflow is resumed
-from its retained artifacts or superseded by a new release version.
+These commands also work in PowerShell. On Windows, use an LF-preserving checkout
+(`git config core.autocrlf false` before checkout) and start Docker Desktop with
+Linux containers. See CONTRIBUTING.md for host setup and symlink-test permissions.
+CI separately installs and smoke-tests both distributions in clean environments.
+
+## Nine-target end-to-end checks
+
+Generate the same schema-validated inputs on each host, then execute all three
+purposes. Source acquisition and image builds require network access on first use.
+
+```sh
+uv run python scripts/generate_release_candidate_configs.py .hsb/configs
+uv run hsb doctor .hsb/configs/release-comparison.yaml
+uv run hsb run .hsb/configs/release-comparison.yaml
+uv run hsb doctor .hsb/configs/release-performance.yaml
+uv run hsb run .hsb/configs/release-performance.yaml
+uv run hsb doctor .hsb/configs/release-decomposition.yaml
+uv run hsb run .hsb/configs/release-decomposition.yaml
+```
+
+The generated configurations write runs beneath `.hsb/qualification/`. Retain the
+exact run paths printed by each command. For each run, execute `hsb status RUN
+--json` and `hsb verify RUN --workers 2` through `uv run`; all nine targets must
+complete. Regenerate comparison and decomposition analysis with `hsb analyze RUN
+--overwrite`. On a separate small comparison run, interrupt execution, then use
+`hsb resume RUN` and verify completion without rerunning successful units.
+
+Also exercise small NASA POWER and ERA5 native fixtures on each claimed host;
+use bounded samples, not the full annual benchmark. Confirm that native input
+projection, target image platform, verification, and analysis all work. Retain
+configuration files, commit/version, host and Docker details, console logs,
+run/bundle manifests, verification reports, and qualification outputs together.
+
+The `Release candidate target qualification` workflow runs the generated checks
+on Linux AMD64 and uploads `.hsb/qualification/` as evidence. Run it on the exact
+candidate commit. The `CI` workflow can also be dispatched on that branch before
+merge. A target failure blocks qualification of that platform. Same-platform
+reruns must preserve deterministic results; cross-architecture numerical identity
+is not required. Scientific plausibility of upstream outputs is not a gate:
+HSB verifies execution, provenance, transport, and target-defined composition.
+Unavailable derived evidence must not invalidate finite target outputs.
+
+## Prepare and publish v1.0.0
+
+1. Complete the checks for every claimed platform and review the evidence.
+2. Confirm the package version and CITATION.cff both say `1.0.0`. Review
+   RELEASE_NOTES.md, installation instructions, platform scope, and limitations.
+3. Configure the protected GitHub `release` environment and branch/tag protection.
+   Set repository visibility for publication. If using Zenodo, enable the repository
+   integration before publishing the release and validate CITATION.cff metadata.
+4. Create and push the annotated `v1.0.0` tag on the reviewed, clean commit. The
+   workflow validates tag/version equality and prepares the draft and its assets.
+5. Review the draft notes, artifacts, SHA256SUMS, provenance attestations, and target
+   catalogue. Publish the draft manually after qualification is accepted. If Zenodo
+   archival is enabled, check its resulting record and link the DOI from the release.
+
+The workflow refuses to overwrite an already published release. Retry draft
+preparation from the same tag if necessary; after publication, corrections require
+another version. Do not move the release tag or replace published artifacts.
+
+## Historical ERA5 benchmark
+
+Sealing the full ERA5 run is independent of the software release. Run a full
+`hsb verify`, retain its report and verifier identity, preserve the original
+producer revision/version and manifests, and document retention of external
+source data and exact runtime images. Verification from another source revision
+is non-persisting; retain its report separately. Do not relabel a historical run
+as produced by v1.0.0. Source-code archival does not archive the external benchmark
+results, datasets, or runtime images.

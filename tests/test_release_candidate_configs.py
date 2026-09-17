@@ -9,7 +9,7 @@ import yaml
 from heatstressbench.app.config import load_yaml, resolve_config
 
 
-def test_generates_valid_v5_release_candidate_configs(tmp_path: Path) -> None:
+def test_generates_valid_release_candidate_configs(tmp_path: Path) -> None:
     script = Path(__file__).parents[1] / "scripts/generate_release_candidate_configs.py"
     subprocess.run([sys.executable, str(script), str(tmp_path)], check=True)
 

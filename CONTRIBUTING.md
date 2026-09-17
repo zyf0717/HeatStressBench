@@ -169,7 +169,7 @@ When updating a target:
 1. Resolve the exact source artifact from its canonical registry or repository.
 2. Record its portable hash/tree identity and adapter profile in `versions.yaml`.
 3. Verify the source inside the image build before installation.
-4. Run catalogue/provenance tests and all eight-target Generator-N and
+4. Run catalogue/provenance tests and all nine-target Generator-N and
    decomposition qualification on each claimed architecture.
 5. Generate `hsb targets --json` for release evidence; never maintain a second
    target lockfile manually.
@@ -209,7 +209,7 @@ retry that analysis with:
 uv run --extra analysis hsb analyze .hsb/runs/wbgt-comparison-example
 ```
 
-Version 5 decomposition targets emit one expanded `evidence.csv` in each container
+Decomposition targets emit one expanded `evidence.csv` in each container
 execution. Component validation and hierarchical analysis are intrinsic to the run
 and are written atomically under `RUN/analysis/decomposition`. `hsb analyze RUN`
 regenerates controller-side analysis without rerunning targets.

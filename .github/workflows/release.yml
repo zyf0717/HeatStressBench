@@ -39,6 +39,7 @@ jobs:
           mkdir -p release/python release/evidence
           uv build --out-dir release/python
           uvx --from twine==7.0.0 twine check release/python/*
+          cp RELEASE_NOTES.md release/evidence/RELEASE_NOTES.md
           version="$(uv run python -c 'import heatstressbench; print(heatstressbench.__version__)')"
           uv run hsb targets --json > "release/evidence/heatstressbench-${version}-targets.json"
           (cd release && sha256sum python/* evidence/* > evidence/SHA256SUMS)
@@ -53,13 +54,15 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  publish:
+  draft:
     needs: build
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
-      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -67,22 +70,13 @@ jobs:
           path: release
       - name: Create or refresh draft GitHub release
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
             gh release upload "$GITHUB_REF_NAME" release/python/* release/evidence/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file release/evidence/RELEASE_NOTES.md
           else
             gh release create "$GITHUB_REF_NAME" release/python/* release/evidence/* \
-              --draft --generate-notes --verify-tag --title "$GITHUB_REF_NAME"
+              --draft --notes-file release/evidence/RELEASE_NOTES.md \
+              --verify-tag --title "$GITHUB_REF_NAME"
           fi
-      - name: Publish identical distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@ec4db0b4ddc65acdf4bff5fa45ac92d78b56bdf0 # v1.9.0
-        with:
-          packages-dir: release/python/
-          skip-existing: true
-      - name: Publish GitHub release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

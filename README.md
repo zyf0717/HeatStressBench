@@ -11,12 +11,12 @@ that agreement establishes correctness.
 ## Installation
 
 HeatStressBench supports CPython 3.11 through 3.14. Target execution also requires
-a running Docker daemon using Linux containers. Install the default comparison
-and analysis capabilities with either:
+a running Docker daemon using Linux containers. Releases are distributed through
+[GitHub Releases](https://github.com/zyf0717/HeatStressBench/releases), not PyPI.
+Download the release wheel, then install the comparison and analysis capabilities:
 
 ```sh
-uv tool install "heatstressbench[analysis]"
-# or: pipx install "heatstressbench[analysis]"
+uv tool install "./heatstressbench-1.0.0-py3-none-any.whl[analysis]"
 ```
 
 NASA POWER comparison output additionally requires the `parquet` extra; ERA5
@@ -26,16 +26,18 @@ requires the `era5` extra. For development from a checkout, use:
 uv sync --locked --all-extras --dev
 ```
 
-Supported v1 hosts and native target-container platforms are:
+The current v1 qualification scope is Linux x86-64. Other hosts remain
+unqualified for target execution until their end-to-end evidence is recorded:
 
 | Host | Target container | Qualification |
 |---|---|---|
-| Linux x86-64 | `linux/amd64` | Automated |
-| Windows x86-64 with Docker Desktop | `linux/amd64` | Host CI and manual Docker smoke |
-| macOS Apple Silicon | `linux/arm64/v8` | Host CI and manual native Docker smoke |
+| Linux x86-64 | `linux/amd64` | Nine-target integration qualified; final release gate required |
+| Windows 11 x86-64 with Docker Desktop | `linux/amd64` | Controller CI; target end-to-end qualification pending |
+| macOS Apple Silicon | `linux/arm64/v8` | Controller CI; native target end-to-end qualification pending |
 
 Numerical identity is required for deterministic reruns on the same platform,
 not between CPU architectures.
+See [RELEASING.md](RELEASING.md) for the cross-host qualification procedure.
 
 ## Quick start
 
