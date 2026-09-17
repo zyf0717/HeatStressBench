@@ -11,12 +11,16 @@ that agreement establishes correctness.
 ## Installation
 
 HeatStressBench supports CPython 3.11 through 3.14. Target execution also requires
-a running Docker daemon using Linux containers. Releases are distributed through
-[GitHub Releases](https://github.com/zyf0717/HeatStressBench/releases), not PyPI.
-Download the release wheel, then install the comparison and analysis capabilities:
+a running Docker daemon using Linux containers. Releases are tagged and published
+through [GitHub Releases](https://github.com/zyf0717/HeatStressBench/releases), not
+PyPI; binary and Python-package assets are not uploaded. Install a release from
+its source tag:
 
 ```sh
-uv tool install "./heatstressbench-1.0.0-py3-none-any.whl[analysis]"
+git clone --config core.autocrlf=false --branch v1.0.0 --depth 1 \
+  https://github.com/zyf0717/HeatStressBench.git
+cd HeatStressBench
+uv tool install ".[analysis]"
 ```
 
 NASA POWER comparison output additionally requires the `parquet` extra; ERA5
@@ -56,17 +60,17 @@ For candidate testing, check out the required branch or commit after cloning and
 before syncing the environment; use the same clean commit on every host. See
 [RELEASING.md](RELEASING.md) for the full qualification procedure.
 
-The examples below use `uv run hsb` from the checkout. With the installed release
-wheel, use `hsb` instead.
+The examples below use `uv run hsb` from the checkout. With a tool installation,
+use `hsb` instead.
 
 Current target-execution evidence covers Linux x86-64, Windows 11 x86-64 with
 Docker Desktop's WSL 2 backend, and macOS Apple Silicon:
 
 | Host | Target container | Qualification |
 |---|---|---|
-| Linux x86-64 | `linux/amd64` | Nine-target integration qualified; final release gate required |
-| Windows 11 x86-64 with Docker Desktop (WSL 2) | `linux/amd64` | Nine-target release-candidate checks passed |
-| macOS Apple Silicon | `linux/arm64/v8` | Nine-target release-candidate checks passed |
+| Linux x86-64 | `linux/amd64` | Release ready |
+| Windows 11 x86-64 with Docker Desktop (WSL 2) | `linux/amd64` | Release ready |
+| macOS Apple Silicon | `linux/arm64/v8` | Release ready |
 
 Numerical identity is required for deterministic reruns on the same platform,
 not between CPU architectures.
@@ -126,6 +130,9 @@ uv run hsb analyze .hsb/runs/wbgt-comparison-20250809-120000
 ```
 
 Use `--json` on primary commands for structured automation output.
+An interrupted controller checkpoints active execution as terminal failure.
+`hsb resume` retries only incomplete units; if every unit was already committed,
+it proceeds directly to verification and finalization without rerunning targets.
 
 ## Documentation
 

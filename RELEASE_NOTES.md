@@ -2,7 +2,8 @@
 
 HeatStressBench executes and compares nine outdoor WBGT implementations with
 pinned upstream identities, explicit scientific controls, and verifiable results.
-This release is distributed through GitHub Releases as source and Python packages.
+This release is distributed as a GitHub source release; package artifacts are not
+uploaded.
 
 ## Included
 
@@ -20,10 +21,10 @@ This release is distributed through GitHub Releases as source and Python package
 
 ## Platform scope
 
-The controller supports Python 3.11–3.14. Linux x86-64 has nine-target integration
-coverage. Windows 11 with Docker Desktop's WSL 2 backend and macOS Apple Silicon
-have passed native AMD64 and ARM64 release-candidate checks, respectively,
-including all three purposes, recovery, verification, analysis, determinism,
+The controller supports Python 3.11–3.14. Linux x86-64, Windows 11 with Docker
+Desktop's WSL 2 backend, and macOS Apple Silicon are qualified as release ready
+for native AMD64, AMD64, and ARM64 target execution, respectively. Coverage
+includes all three purposes, recovery, verification, analysis, determinism,
 packaging, and bounded NASA POWER/ERA5 fixtures. See
 [RELEASING.md](RELEASING.md) for qualification scope and evidence.
 
@@ -41,6 +42,10 @@ originating revision. Datasets and target runtime images may remain external,
 content-addressed dependencies. A software archive alone is not a self-contained
 benchmark archive. Historical ERA5 results retain their original producer version
 and commit rather than acquiring the release version retrospectively.
+
+Controller interruption now checkpoints active execution as terminal failure.
+Resume retries only incomplete units; an interruption after every unit commits
+continues through verification and finalization without rerunning targets.
 
 Installation and quick-start instructions are in README.md. Target provenance,
 licenses, controls, and limitations are documented in docs/targets.md and the
