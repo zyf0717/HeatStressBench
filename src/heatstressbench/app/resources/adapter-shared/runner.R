@@ -78,7 +78,8 @@ write_result <- function(stream, cycle, row_ids, ordinals, result, purpose) {
   }
 }
 
-sha256 <- function(path) strsplit(system2("sha256sum", shQuote(path), stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
+# Hash stdin so sha256sum never prefixes the digest to escape a filename.
+sha256 <- function(path) strsplit(system2("sha256sum", stdin = path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
 
 main <- function(args) {
   if (length(args) != 6L) fail("expected INPUT OUTPUT_DIR TARGET PURPOSE CYCLES RUN_CONFIG")

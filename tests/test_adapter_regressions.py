@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -330,7 +331,9 @@ prepare <- function(...) {
         .read_text()
         .replace("/opt/adapter.R", adapter.as_posix())
     )
-    config = tmp_path / "config.json"
+    # A backslash exercises sha256sum filename escaping on POSIX and Windows.
+    config = tmp_path / "config\\input.json"
+    config.parent.mkdir(exist_ok=True)
     config.write_text("{}")
     process = subprocess.run(
         [
@@ -373,5 +376,10 @@ prepare <- function(...) {
     if purpose == "performance":
         report = json.loads((tmp_path / "adapter-report.json").read_text())
         assert report["compute_duration_ns"] == 3  # First call returns 1; second returns 2.
+        assert report["run_configuration_sha256"] == hashlib.sha256(config.read_bytes()).hexdigest()
+        assert (
+            report["results_sha256"]
+            == hashlib.sha256((tmp_path / artifact).read_bytes()).hexdigest()
+        )
     else:
         assert (tmp_path / "calls").read_text().strip() == "2"
