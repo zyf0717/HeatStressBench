@@ -209,6 +209,11 @@ hsb init era5-existing.yaml --dataset era5-global --purpose comparison \
   --from 2025-01-08 --to 2025-01-14
 ```
 
+ERA5 initialization defaults `analysis.pairwise` to `false` because its gridded
+result volume makes pairwise report generation comparatively expensive. Set it
+to `true` explicitly when the report is required. Other comparison datasets
+continue to default it to `true`.
+
 Performance works with Generator N, CSV, NASA POWER, or ERA5. Initialization
 emits five rounds, one warmup cycle, one measured cycle, no CPU affinity, and no
 pairwise analysis:

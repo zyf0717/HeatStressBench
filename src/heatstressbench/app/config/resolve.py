@@ -914,7 +914,7 @@ def template_yaml(
             "    float_encoding: byte_stream_split",
             "",
             "analysis:",
-            f"  pairwise: {'false' if purpose == 'performance' else 'true'}",
+            f"  pairwise: {'false' if purpose == 'performance' or provider == 'era5' else 'true'}",
             *(
                 (
                     "",

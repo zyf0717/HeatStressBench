@@ -201,7 +201,7 @@ def test_init_noninteractive_requires_explicit_options(tmp_path: Path, capsys, m
 
 
 @pytest.mark.parametrize(
-    ("arguments", "preset", "purpose", "terrain"),
+    ("arguments", "preset", "purpose", "terrain", "pairwise"),
     [
         (
             [
@@ -217,6 +217,7 @@ def test_init_noninteractive_requires_explicit_options(tmp_path: Path, capsys, m
             "nasa-power",
             "comparison",
             "urban",
+            True,
         ),
         (
             [
@@ -232,18 +233,21 @@ def test_init_noninteractive_requires_explicit_options(tmp_path: Path, capsys, m
             "era5-global",
             "comparison",
             "auto",
+            False,
         ),
         (
             ["--dataset", "generator-n", "--purpose", "performance"],
             "generator-n",
             "performance",
             "urban",
+            False,
         ),
         (
             ["--purpose", "decomposition"],
             "decomposition-sweep",
             "decomposition",
             "urban",
+            True,
         ),
     ],
 )
@@ -254,6 +258,7 @@ def test_init_noninteractive_provider_and_purpose_templates(
     preset: str,
     purpose: str,
     terrain: str,
+    pairwise: bool,
 ) -> None:
     path = tmp_path / f"{preset}-{purpose}.yaml"
     monkeypatch.setattr(
@@ -268,8 +273,8 @@ def test_init_noninteractive_provider_and_purpose_templates(
     assert {
         target.wind_terrain for target in resolved.targets if target.wind_terrain is not None
     } == {terrain}
+    assert resolved.pairwise is pairwise
     if purpose == "performance":
-        assert resolved.pairwise is False
         assert resolved.performance is not None
         assert (
             resolved.performance.rounds,
@@ -313,6 +318,7 @@ def test_init_supports_every_dataset_purpose_combination(
 
     resolved = resolve_config(load_yaml(config), check_environment=False)
     assert resolved.purpose == purpose
+    assert resolved.pairwise is (purpose != "performance" and dataset != "era5-global")
     if dataset == "csv":
         assert resolved.dataset.provider == "csv"
     else:
