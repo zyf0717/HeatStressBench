@@ -115,7 +115,9 @@ def main(arguments: list[str]) -> None:
             calculated = calculate(values, times)
             compute_duration_ns += time.perf_counter_ns() - started_ns
             for ordinal, (row_id, value) in enumerate(zip(row_ids, calculated, strict=True), 1):
-                status = "ok" if math.isfinite(float(value)) else "non-convergent"
+                status = "non-convergent" if math.isnan(float(value)) else "non-finite"
+                if math.isfinite(float(value)):
+                    status = "ok"
                 rendered = repr(float(value)) if status == "ok" else ""
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()

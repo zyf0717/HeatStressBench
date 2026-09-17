@@ -241,7 +241,7 @@ def _kong_huber_pywbgt(input_path: Path, output_path: Path, component_evidence: 
     adapter = _adapter()
     row_ids, arrays, timestamps = adapter.load(input_path)
     globe, wet, wbgt, evidence, _ = adapter.calculate_components(
-        arrays, timestamps, output_path.parent
+        arrays, timestamps, output_path.parent, include_evidence=component_evidence
     )
     return row_ids, globe, wet, wbgt, evidence if component_evidence else ()
 
@@ -256,6 +256,14 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.cycles < 1:
         parser.error("cycles must be positive")
+    config = json.loads(arguments.config.read_bytes())
+    if (
+        not isinstance(config, dict)
+        or config.get("format_version") != 3
+        or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
+        or config.get("target_id") != arguments.target
+    ):
+        raise RuntimeError("run configuration differs")
     component_evidence = _component_evidence()
     layout = os.environ.get("HSB_RESULT_LAYOUT")
     if layout not in {"comparison", "evidence"} or (layout == "evidence") != component_evidence:

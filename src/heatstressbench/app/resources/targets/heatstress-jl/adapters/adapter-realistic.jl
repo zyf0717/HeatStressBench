@@ -87,8 +87,8 @@ options = (;
     config=liljegren_config,
     threaded=false,
 )
+compute_duration_ns = Ref{Int}(0)
 try
-    compute_duration_ns = Ref{Int}(0)
     open(results_path, "w") do stream
         write(stream, "cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
         diagnostics_enabled && write(

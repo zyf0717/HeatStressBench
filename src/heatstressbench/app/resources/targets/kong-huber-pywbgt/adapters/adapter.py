@@ -158,6 +158,7 @@ def _calculate_block(
     indices: np.ndarray,
     partition_axis: str,
     include_components: bool,
+    include_evidence: bool = True,
 ):
     import coszenith
     import WBGT
@@ -218,6 +219,9 @@ def _calculate_block(
     globe_k = np.asarray(WBGT.Tg_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     wet_k = np.asarray(WBGT.Tnwb_Liljegren(*arguments), dtype=np.float64).reshape(-1)
     composed_k = 0.7 * wet_k + 0.2 * globe_k + 0.1 * air_k.reshape(-1)
+    components = (composed_k - 273.15, globe_k - 273.15, wet_k - 273.15)
+    if not include_evidence:
+        return components
 
     humidity_1d = humidity.reshape(-1)
     pressure_pa_1d = pressure_pa.reshape(-1)
@@ -226,9 +230,7 @@ def _calculate_block(
     )
     effective_wind = _effective_wind(wind, solver_cosine.reshape(-1), solar_1d)
     return (
-        composed_k - 273.15,
-        globe_k - 273.15,
-        wet_k - 273.15,
+        *components,
         humidity_1d,
         air_vapour_pressure_hpa,
         raw_coszda.reshape(-1),
@@ -279,9 +281,9 @@ def _partition_plan(arrays, timestamps, valid):
     return partition_axis, ordered, boundaries
 
 
-def _calculate_outputs(arrays, timestamps, include_components: bool):
+def _calculate_outputs(arrays, timestamps, include_components: bool, include_evidence: bool = True):
     size = timestamps.size
-    output_count = 12 if include_components else 1
+    output_count = (12 if include_evidence else 3) if include_components else 1
     outputs = [np.full(size, np.nan, dtype=np.float64) for _ in range(output_count)]
     valid = _valid_rows(arrays)
     partition_axis, ordered, boundaries = _partition_plan(arrays, timestamps, valid)
@@ -298,7 +300,7 @@ def _calculate_outputs(arrays, timestamps, include_components: bool):
         for start in range(0, group.size, MAX_BLOCK_ROWS):
             indices = group[start : start + MAX_BLOCK_ROWS]
             values = _calculate_block(
-                arrays, timestamps, indices, partition_axis, include_components
+                arrays, timestamps, indices, partition_axis, include_components, include_evidence
             )
             stats["calls"] += 1
             for target, value in zip(outputs, values):  # noqa: B905 - Python 3.8 target
@@ -308,9 +310,11 @@ def _calculate_outputs(arrays, timestamps, include_components: bool):
     return outputs, stats
 
 
-def calculate_components(arrays, timestamps, workspace: Path | None = None):
+def calculate_components(
+    arrays, timestamps, workspace: Path | None = None, *, include_evidence: bool = True
+):
     del workspace
-    outputs, stats = _calculate_outputs(arrays, timestamps, True)
+    outputs, stats = _calculate_outputs(arrays, timestamps, True, include_evidence)
     wbgt, globe, wet = outputs[:3]
     evidence = tuple(outputs[3:])
     return globe, wet, wbgt, evidence, stats

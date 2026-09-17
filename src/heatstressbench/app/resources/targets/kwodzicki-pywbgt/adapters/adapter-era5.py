@@ -101,7 +101,7 @@ def calculate(
         times,
         values["latitude_deg_north"],
         values["longitude_deg_east"],
-        units.Quantity(values["solar_radiation_w_m2"], "watt/meter**2"),
+        units.Quantity(values["solar_radiation_w_m2"].copy(), "watt/meter**2"),
         units.Quantity(values["pressure_hpa"], "hPa"),
         units.Quantity(values["air_temperature_c"], "degree_Celsius"),
         units.Quantity(values["dew_point_c"], "degree_Celsius"),
@@ -162,7 +162,9 @@ def main(arguments: list[str]) -> None:
             calculated = calculate(values, times, urban)
             compute_duration_ns += time.perf_counter_ns() - started_ns
             for ordinal, (row_id, value) in enumerate(zip(row_ids, calculated, strict=True), 1):
-                status = "ok" if math.isfinite(float(value)) else "non-convergent"
+                status = "non-convergent" if math.isnan(float(value)) else "non-finite"
+                if math.isfinite(float(value)):
+                    status = "ok"
                 rendered = repr(float(value)) if status == "ok" else ""
                 stream.write(f"{cycle},{row_id},{ordinal},{status},{rendered}\n")
     digest = hashlib.sha256(results.read_bytes()).hexdigest()

@@ -170,7 +170,8 @@ int main(int argc, char **argv)
             fprintf(stream, "%ld,%s,%zu,ok,%.9g\n", cycle, row->id, index + 1, (double) wbgt);
         else
             fprintf(stream, "%ld,%s,%zu,%s,\n", cycle, row->id, index + 1,
-                    status == -1 ? "non-convergent" : "target-error");
+                    status == -1 ? "non-convergent" :
+                    status != 0 ? "target-error" : "non-finite");
     }
     fclose(stream);
     for (size_t index = 0; index < count; ++index) free(rows[index].id);

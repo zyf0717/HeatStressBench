@@ -6,12 +6,28 @@ if [ "$#" -ne 6 ] || [ ! -r "$6" ]; then
   exit 2
 fi
 
+# Configurations are controller-owned canonical JSON, as in the performance adapters.
+grep -Eq '"format_version":3[,}]' "$6" &&
+  grep -Fq '"operation_id":"liljegren-outdoor-wbgt-v1"' "$6" &&
+  grep -Fq "\"target_id\":\"$3\"" "$6" || {
+    echo "adapter-error: run configuration differs" >&2
+    exit 2
+  }
+
 case "${HSB_WORKLOAD_PROFILE:-}" in
   era5-*) adapter="/opt/adapter-era5.${HSB_ADAPTER_SUFFIX}" ;;
   nasa-power-*) adapter="/opt/adapter-realistic.${HSB_ADAPTER_SUFFIX}" ;;
   canonical-*|decomposition-*) adapter="/opt/adapter.${HSB_ADAPTER_SUFFIX}" ;;
   *) echo "adapter-error: workload profile is invalid" >&2; exit 2 ;;
 esac
+
+case "${HSB_WORKLOAD_PROFILE}" in
+  era5-*|nasa-power-*) grep -Fq '"mode":"native-use"' "$6" ;;
+  *) ! grep -Fq '"mode":' "$6" ;;
+esac || {
+  echo "adapter-error: run configuration mode differs" >&2
+  exit 2
+}
 
 run_adapter() {
   case "${HSB_ADAPTER_RUNTIME}" in

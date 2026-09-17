@@ -107,12 +107,13 @@ mdljts_read_input <- function(path, native_use, automatic_terrain = FALSE) {
 
 mdljts_controls <- function(input, native_use, config_text) {
   n <- nrow(input)
+  decomposition <- grepl('"schema_id":"hsb-wbgt-decomposition-sweep-v2"', config_text, fixed = TRUE)
   list(
     gmt = rep.int(0L, n),
     avg = rep.int(0L, n),
     zspeed = rep(if (native_use) 10 else 2, n),
     dT = rep(if (native_use) mdljts_native_dT(config_text) else 0, n),
-    pressure = if (native_use) input$pressure_hpa else rep(1010, n),
+    pressure = if (native_use || decomposition) input$pressure_hpa else rep(1010, n),
     urban = if (mdljts_auto_terrain(config_text)) as.integer(input$urban)
             else rep.int(mdljts_wind_terrain(config_text), n)
   )
@@ -211,6 +212,7 @@ mdljts_diagnostics <- function(workload, result) {
     pressure_hpa = result$controls$pressure,
     tnwb_status = result$tnwb$status,
     tnwb_c = result$tnwb$value,
+    urban = result$controls$urban,
     check.names = FALSE
   )
   write.table(payload, input_path, quote = FALSE, sep = ",", row.names = FALSE, na = "")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -34,6 +35,7 @@ def adapter(request, tmp_path_factory):
             pytest.skip("native C fixture requires a POSIX C compiler")
         kernel = root / "kernel.c"
         kernel.write_text("""
+#include <math.h>
 float esat(double temperature, int phase) { return 1.0f; }
 int calc_solar_parameters(int y, int m, double d, double lat, double lon,
                          double *solar, double *cza, double *fdir) { return 0; }
@@ -43,6 +45,7 @@ int calc_wbgt(int y, int m, int d, int h, int minute, int gmt, int avg,
     double wind, double height, double dT, int urban,
     float *speed, float *globe, float *wet, float *psych, float *wbgt) {
     *wbgt = *globe = *wet = 30.0f + urban;
+    if (pressure == 1001) *wbgt = INFINITY;
     return 0;
 }
 """)
@@ -180,10 +183,10 @@ wbgt <- function(...) {
     return target, command, environment, purpose
 
 
-def run_adapter(adapter, root, selection, flags, pressures=None):
+def run_adapter(adapter, root, selection, flags, pressures=None, variant="era5"):
     target, command, environment, purpose = adapter
     root.mkdir(parents=True)
-    config = resolve_target_configuration(target, "era5", wind_terrain=selection)
+    config = resolve_target_configuration(target, variant, wind_terrain=selection)
     config_path = root / "config.json"
     config_path.write_bytes(config.content)
     header = (
@@ -247,6 +250,23 @@ def test_native_adapters_receive_per_row_urban_flags(adapter, tmp_path):
     assert values == [31, 30, 30, 31] * 2
 
 
+def test_julia_nasa_performance_completes_report(adapter, tmp_path):
+    target, command, environment, purpose = adapter
+    if (target, purpose) != ("heatstress-jl", "performance"):
+        pytest.skip("Julia NASA performance regression")
+    command = [*command[:-1], str(RESOURCES / target / "adapters/adapter-realistic.jl")]
+    root = tmp_path / "nasa"
+    result, values = run_adapter(
+        (target, command, environment, purpose), root, "urban", ["1"], variant="nasa-power"
+    )
+    assert result.returncode == 0, result.stderr
+    assert values == [31, 31]
+    report = json.loads((root / "output/adapter-report.json").read_text())
+    assert report["cycles"] == 2
+    assert isinstance(report["compute_duration_ns"], int)
+    assert report["compute_duration_ns"] >= 0
+
+
 @pytest.mark.parametrize("selection,flag", [("urban", "1"), ("rural", "0")])
 def test_uniform_auto_matches_scalar_native_input(adapter, tmp_path, selection, flag):
     scalar, expected = run_adapter(adapter, tmp_path / "scalar", selection, [flag] * 3)
@@ -298,6 +318,17 @@ def test_mdljts_adapter_isolates_out_of_range_pressures(adapter, tmp_path):
             "invalid-input",
             "invalid-input",
         ] * 2
+
+
+def test_argonne_successful_nonfinite_result_has_nonfinite_status(adapter, tmp_path):
+    if adapter[0] != "argonne-liljegren-c":
+        pytest.skip("Argonne nonfinite-result regression")
+    root = tmp_path / "nonfinite"
+    result, values = run_adapter(adapter, root, "urban", ["1"], pressures=[1001])
+    assert result.returncode == 0, result.stderr
+    assert values == [None, None]
+    with (root / "output/results.csv").open() as stream:
+        assert [row["wbgt_status"] for row in csv.DictReader(stream)] == ["non-finite"] * 2
 
 
 @pytest.mark.parametrize("flag", ["", "true", "1.0", "2", "-1"])

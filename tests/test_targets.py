@@ -806,6 +806,20 @@ def test_kong_huber_component_path_avoids_redundant_direct_solve(monkeypatch) ->
     assert calls == {"direct": 1, "globe": 1, "wet": 1}
     assert np.allclose(direct_only[0], 29.165)
 
+    def unexpected_evidence(*args):
+        pytest.fail("comparison must not compute precursor evidence")
+
+    monkeypatch.setattr(adapter, "_saturation_pressure_pa", unexpected_evidence)
+    monkeypatch.setattr(adapter, "_effective_wind", unexpected_evidence)
+    globe, wet, wbgt, evidence, stats = adapter.calculate_components(
+        arrays, timestamps, include_evidence=False
+    )
+    assert calls == {"direct": 1, "globe": 2, "wet": 2}
+    assert stats["calls"] == 1
+    assert evidence == ()
+    for actual, expected in zip((wbgt, globe, wet), components[:3], strict=True):
+        assert actual.tobytes() == expected.tobytes()
+
 
 def test_generated_python_adapters_require_target_scoped_configuration() -> None:
     resources = Path(targets.__file__).parents[1] / "resources/targets"
