@@ -3,8 +3,10 @@
 ## Providers and presets
 
 Providers describe source kinds: `generated`, `csv`, `nasa-power`, `era5`, and
-the deferred `netcdf` interface. The remote presets are `nasa-power` and
-`era5-global`; neither embeds a year. Use `hsb datasets` to list all presets.
+the deferred `netcdf` interface. Packaged presets are `generator-n`,
+`decomposition-sweep`, `nasa-power`, and `era5-global`; the remote presets do not
+embed a year. Use `hsb datasets` to list all presets. In a source checkout, prefix
+`hsb` commands with `uv run`, as in the [setup instructions](../README.md#setup-from-a-clone).
 
 Target containers consume projected workloads, never provider acquisitions or
 arbitrary user CSV directly:
@@ -39,6 +41,18 @@ These are semantic stages, not one common intermediate format. Bundled providers
 normalize during bundle construction; global ERA5 is decoded lazily by bounded
 execution shard.
 
+ERA5 acquisition requires the `era5` extra and CDS credentials. The clone setup
+installs all extras; for a minimal checkout environment, use:
+
+```sh
+uv sync --locked --extra era5 --extra analysis
+uv run hsb doctor run.yaml
+```
+
+An existing ERA5 acquisition or current NASA POWER acquisition or bundle can be
+reused without credentials. NASA POWER inputs created before the dual-height
+contract must be downloaded again to a new path because they lack `WS2M`.
+
 Both remote providers acquire inclusive month ranges using only `--from YYYY-MM`
 and `--to YYYY-MM`:
 
@@ -52,6 +66,19 @@ NASA POWER hourly UTC coverage begins at `2001-01`. ERA5 coverage begins at
 is authoritative. NASA POWER requests are checkpointed by month in an adjacent
 `.OUTPUT.partial` directory; rerunning the identical command resumes verified
 responses. Cross-year ERA5 ranges are partitioned into resumable yearly plans.
+
+Point the preset at its directory (or a file inside it) and optionally select an
+inclusive daily execution window:
+
+```yaml
+dataset:
+  preset: nasa-power
+  path: .hsb/acquired/nasa-power/2001-01_to_2025-12
+  date_from: 2025-01-01
+  date_to: 2025-12-31
+```
+
+Relative paths are resolved from the YAML file.
 
 NASA POWER normalization uses the
 `hsb-wbgt-nasa-power-hourly-sharded-v2` dataset contract and retains both native
@@ -94,7 +121,7 @@ rural. This is settlement-only mode, with GDAL's standard approximate source
 footprints during reprojection, rather than an urban fraction of total land area.
 The 2020 classification applies to all ERA5 dates in the run.
 
-The first auto run streams the raster into
+The first auto run streams the approximately 760 MB raster into
 `.hsb/cache/gurs/11160893/GURS_2020.tif`, checking its size and published MD5 before
 atomic publication. Download it separately with:
 
