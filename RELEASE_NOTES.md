@@ -21,11 +21,11 @@ This release is distributed through GitHub Releases as source and Python package
 ## Platform scope
 
 The controller supports Python 3.11–3.14. Linux x86-64 has nine-target integration
-coverage; macOS Apple Silicon has native ARM64 nine-target comparison coverage.
-Windows 11 with Docker Desktop's WSL 2 backend has passed the native AMD64
-release-candidate checks, including all three purposes, recovery, verification,
-analysis, and bounded NASA POWER/ERA5 fixtures. See [RELEASING.md](RELEASING.md)
-for qualification scope and evidence.
+coverage. Windows 11 with Docker Desktop's WSL 2 backend and macOS Apple Silicon
+have passed native AMD64 and ARM64 release-candidate checks, respectively,
+including all three purposes, recovery, verification, analysis, determinism,
+packaging, and bounded NASA POWER/ERA5 fixtures. See
+[RELEASING.md](RELEASING.md) for qualification scope and evidence.
 
 ## Interpretation and reproducibility
 

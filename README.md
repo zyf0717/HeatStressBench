@@ -66,7 +66,7 @@ Docker Desktop's WSL 2 backend, and macOS Apple Silicon:
 |---|---|---|
 | Linux x86-64 | `linux/amd64` | Nine-target integration qualified; final release gate required |
 | Windows 11 x86-64 with Docker Desktop (WSL 2) | `linux/amd64` | Nine-target release-candidate checks passed |
-| macOS Apple Silicon | `linux/arm64/v8` | Controller CI and native nine-target comparison end-to-end tested; final release gate required |
+| macOS Apple Silicon | `linux/arm64/v8` | Nine-target release-candidate checks passed |
 
 Numerical identity is required for deterministic reruns on the same platform,
 not between CPU architectures.

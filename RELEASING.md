@@ -7,13 +7,12 @@ release. Publication is a separate review action.
 
 ## Qualification scope
 
-Linux x86-64 (`linux/amd64`) has nine-target integration coverage. macOS Apple
-Silicon (`linux/arm64/v8`) has nine-target comparison coverage; its full release
-gate remains pending. Windows 11 with Docker Desktop's WSL 2 backend
-(`linux/amd64`) has passed comparison, performance, decomposition, verification,
-analysis, recovery, determinism, packaging, and bounded native-fixture checks.
-Controller CI alone does not qualify target execution; emulated AMD64 on Apple
-Silicon does not establish native ARM64 coverage.
+Linux x86-64 (`linux/amd64`) has nine-target integration coverage. Windows 11
+with Docker Desktop's WSL 2 backend (`linux/amd64`) and macOS Apple Silicon
+(`linux/arm64/v8`) have passed comparison, performance, decomposition,
+verification, analysis, recovery, determinism, packaging, and bounded
+native-fixture checks. Controller CI alone does not qualify target execution;
+emulated AMD64 on Apple Silicon does not establish native ARM64 coverage.
 
 Windows checks passed on 2026-09-17 using Windows 11 Pro build `26200.9457`,
 WSL `2.7.14.0`, and Docker Desktop `4.91.0`. The offline suite had 755 passes and
@@ -21,6 +20,14 @@ WSL `2.7.14.0`, and Docker Desktop `4.91.0`. The offline suite had 755 passes an
 CDS download and production GURS acquisition were not exercised. Detailed
 revision, run, and verification records remain local at
 `.hsb/qualification/windows-38c4f5c/qualification-summary.json`.
+
+macOS checks passed on 2026-09-17 using macOS `26.6.2` build `25G83` on Apple
+Silicon and Docker Desktop `4.91.0` with Docker Engine `29.8.0` on native
+`linux/arm64`. The clean candidate was commit `fa402e392c1cff5fb69f0ce84ef4b0c3510cd146`.
+The offline suite had 819 passes and 20 skips. Native fixtures used real NASA
+POWER data and synthetic ERA5 NetCDF; automatic GURS terrain download and
+aggregation were exercised, while CDS download was not. Detailed revision, run,
+and verification records remain local outside the checkout.
 
 ## Candidate checkout and offline checks
 
