@@ -23,7 +23,7 @@ esac
 
 case "${HSB_WORKLOAD_PROFILE}" in
   era5-*|nasa-power-*) grep -Fq '"mode":"native-use"' "$6" ;;
-  *) ! grep -Fq '"mode":' "$6" ;;
+  *) ! grep -Fq '"format_version":3,"mode":' "$6" ;;
 esac || {
   echo "adapter-error: run configuration mode differs" >&2
   exit 2

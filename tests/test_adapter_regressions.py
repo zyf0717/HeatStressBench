@@ -235,3 +235,53 @@ static double emis_atm(double temperature, double humidity) { return 1; }
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 2
     assert "diagnostic terrain differs" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "heatstress",
+        "heatstress-r",
+        "meteor",
+        "heatstress-jl",
+        "mdljts-wbgt",
+        "argonne-liljegren-c",
+        "thermofeel",
+        "kwodzicki-pywbgt",
+        "kong-huber-pywbgt",
+    ],
+)
+@pytest.mark.parametrize("variant", ["generated", "decomposition"])
+def test_dispatch_does_not_confuse_control_modes_with_root_mode(tmp_path, target, variant):
+    config = tmp_path / "config.json"
+    config.write_bytes(
+        resolve_target_configuration(
+            target,
+            variant,
+            wind_terrain="rural"
+            if target in {"heatstress-jl", "mdljts-wbgt", "argonne-liljegren-c", "kwodzicki-pywbgt"}
+            else None,
+        ).content
+    )
+    result = subprocess.run(
+        [
+            "sh",
+            str(RESOURCES / "targets/adapter-dispatch.sh"),
+            "unused.csv",
+            str(tmp_path),
+            target,
+            "comparison",
+            "1",
+            str(config),
+        ],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HSB_WORKLOAD_PROFILE": "canonical-2m",
+            "HSB_ADAPTER_RUNTIME": "validation-sentinel",
+            "HSB_ADAPTER_SUFFIX": "unused",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "image runtime is invalid" in result.stderr
