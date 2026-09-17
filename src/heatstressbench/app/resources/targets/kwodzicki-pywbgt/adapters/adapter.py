@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Kwodzicki adapter: native interval-end/60-minute versus canonical UTC-hour/1-minute.
 
 The upstream solver mutates solar input, so every invocation receives its own copy.

@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # Meteor consumes daily geometry and groups upstream calls by latitude.
 # Performance uses WBGT; components use Tg and Tnwb with the qualified composition.
 TARGET_ID <- "meteor"

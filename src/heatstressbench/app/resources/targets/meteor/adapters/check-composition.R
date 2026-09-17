@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # Build-time equivalence check for the comparison/decomposition composition.
 
 suppressPackageStartupMessages(library(meteor))

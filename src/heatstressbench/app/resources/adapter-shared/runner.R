@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # R process runner. Target prepare() returns closures for one performance cycle and
 # one component cycle. Targets own timing and scientific status interpretation;
 # this runner owns cycles, bounded serialization and the process/report contract.

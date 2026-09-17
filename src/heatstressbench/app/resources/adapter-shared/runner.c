@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 #define _POSIX_C_SOURCE 200809L
 /* C process runner. The target owns parsing, ABI calls, timing and statuses.
  * One row is emitted at a time; no second full-size result allocation is needed. */

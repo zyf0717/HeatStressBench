@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 
 suppressPackageStartupMessages(library(HeatStress))
 source("/opt/adapter.R", local = TRUE)

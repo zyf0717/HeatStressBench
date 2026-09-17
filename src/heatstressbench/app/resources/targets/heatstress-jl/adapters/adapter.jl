@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # HeatStress.jl scientific policy for every profile and purpose. Native workloads
 # supply diffuse radiation and adjust 10 m wind; canonical workloads use clearness
 # partitioning and unadjusted 2 m wind. Keep these settings visibly distinct.

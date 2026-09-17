@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # HeatStress owns fixed-control preparation, public-API batching and component
 # geometry reuse. Performance timers cover upstream batch/scalar calls only.
 TARGET_ID <- "heatstress"

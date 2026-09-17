@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # HeatStressR preserves distinct canonical/native geometry and wind defaults.
 # Comparison/decomposition use the components returned by the same batch call.
 TARGET_ID <- "heatstress-r"

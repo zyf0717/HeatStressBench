@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Python process/CSV runner; target modules own all scientific interpretation.
 
 The container dispatcher passes the same six arguments to every runtime. Performance

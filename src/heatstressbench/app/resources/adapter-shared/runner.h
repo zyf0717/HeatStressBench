@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 #ifndef HSB_RUNNER_H
 #define HSB_RUNNER_H
 #include <stddef.h>

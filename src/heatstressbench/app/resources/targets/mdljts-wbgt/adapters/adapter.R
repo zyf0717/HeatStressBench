@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 
 mdljts_fail <- function(message) {
   writeLines(paste0("adapter-error: ", message), stderr())

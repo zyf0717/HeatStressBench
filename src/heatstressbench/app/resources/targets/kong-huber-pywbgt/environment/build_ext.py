@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Build untouched Kong-Huber PyWBGT Cython sources with GCC OpenMP."""
 
 from pathlib import Path

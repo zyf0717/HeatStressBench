@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Thermofeel scientific adapter for all datasets and purposes.
 
 Canonical inputs enforce fixed controls; native inputs preserve projected controls.

@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 """Strict, crash-isolating adapter for Kong-Huber PyWBGT v1.0.0."""
 
 from __future__ import annotations

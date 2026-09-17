@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: Apache-2.0
 # Julia process runner. Target hooks own input policy, upstream calls and statuses.
 # Only calculate() is timed; result formatting and optional evidence remain outside.
 using SHA
