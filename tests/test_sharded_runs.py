@@ -17,6 +17,7 @@ from heatstressbench.app.run.engine import execution as run_execution
 from heatstressbench.app.run.engine import planning as run_planning
 from heatstressbench.app.run.engine import validation as run_validation
 from heatstressbench.app.run.state import initialize as initialize_state
+from heatstressbench.app.run.state import read_run_state
 from heatstressbench.app.wbgt.realistic import TARGETS
 from heatstressbench.app.wind import CONFIGURABLE_WIND_TERRAIN_TARGETS
 from heatstressbench.errors import RunError
@@ -706,3 +707,11 @@ def test_interrupted_shard_cleans_workspace_and_propagates(
         run_execution.execute(root, run, _prepared(adapter, FakeDataset(tmp_path)), (shard,))
 
     assert not tuple(tmp_path.glob(f".{root.name}-*"))
+    state = read_run_state(root)
+    assert state["phase"] == "failed"
+    assert state["finished_at_utc"] is not None
+    assert state["execution"] == {
+        "completed_at_utc": state["finished_at_utc"],
+        "failure": "KeyboardInterrupt",
+        "status": "failed",
+    }

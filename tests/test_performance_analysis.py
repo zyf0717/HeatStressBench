@@ -202,3 +202,67 @@ def test_performance_run_uses_standard_manifest_state_and_resume(
     assert len(calls) == 4
     assert canonical_json(_state(root)) == state_bytes
     assert (root / "bundle-manifest.json").read_bytes() == bundle_bytes
+
+
+def test_performance_interrupt_after_units_complete_is_terminal_and_resumable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset, row_count=2)
+    prepared = prepare_dataset(dataset)
+    root = tmp_path / "run"
+    image = {
+        "reference": "hsb/heatstress:test",
+        "resolved_id": "sha256:" + "1" * 64,
+        "platform": {"os": "linux", "architecture": "amd64", "variant": None},
+    }
+    monkeypatch.setattr(
+        provenance,
+        "resolve_source_identity",
+        lambda: {
+            "version": "1.0.0.dev0",
+            "git_commit": "a" * 40,
+            "source_state": "clean",
+            "source": "environment",
+        },
+    )
+    manifest = performance_run.prepare(
+        prepared,
+        root,
+        {"heatstress": image},
+        target_order=("heatstress",),
+        rounds=1,
+        warmup_cycles=0,
+        cycles=1,
+        cpu=None,
+        timeout=5,
+        maximum_rows_per_shard=100,
+        input_bytes=None,
+        dataset_availability="bundled",
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(performance_run, "run_process", _performance_process(calls))
+    write_results = performance_run._write_results
+    monkeypatch.setattr(
+        performance_run,
+        "_write_results",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        performance_run.execute(root, manifest, prepared)
+
+    state = _state(root)
+    assert len(calls) == 2
+    assert state["phase"] == "failed"
+    assert state["finished_at_utc"] is not None
+    assert state["execution"]["status"] == "failed"
+    assert state["execution"]["failure"] == "KeyboardInterrupt"
+    assert {unit["status"] for unit in state["units"].values()} == {"succeeded"}
+
+    monkeypatch.setattr(performance_run, "_write_results", write_results)
+    resumed = resume_run(root)
+
+    assert resumed["already_completed"] is False
+    assert len(calls) == 2
+    assert read_run_state(root)["phase"] == "succeeded"

@@ -42,6 +42,7 @@ from heatstressbench.app.run.state import (
     initialize,
     keepalive,
     read_run_state,
+    running_execution,
     set_phase,
     transition_unit,
     unit,
@@ -749,7 +750,7 @@ def verify(
         remove_tree(workspace)
 
 
-def _execute(
+def _execute_running(
     root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
 ) -> dict[str, object]:
     """Execute or resume performance units declared by an immutable manifest."""
@@ -767,7 +768,6 @@ def _execute(
         raise RunError("performance target order differs")
     target_order = tuple(target_order_value)
     cpu = performance.get("cpu")
-    set_phase(root, "running", section="execution", status="running")
     (root / "diagnostics").mkdir(exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="hsb-performance-", dir=root.parent))
     try:
@@ -836,11 +836,15 @@ def _execute(
         set_phase(root, "finalizing", section="execution", status="succeeded")
         set_phase(root, "finalizing", section="verification", status="succeeded")
         return read_run_state(root)
-    except Exception as error:
-        set_phase(root, "failed", section="execution", status="failed", failure=str(error))
-        raise
     finally:
         remove_tree(workspace)
+
+
+def _execute(
+    root: Path, manifest: dict[str, object], prepared_dataset: PreparedDataset
+) -> dict[str, object]:
+    with running_execution(root):
+        return _execute_running(root, manifest, prepared_dataset)
 
 
 def execute(

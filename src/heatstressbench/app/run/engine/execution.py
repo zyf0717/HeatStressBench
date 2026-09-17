@@ -44,6 +44,7 @@ from heatstressbench.app.run.evidence import (
 from heatstressbench.app.run.state import (
     STATE_FILENAME,
     keepalive,
+    running_execution,
     set_phase,
     transition_unit,
     unit,
@@ -401,7 +402,7 @@ def execute_queued_shard(
         record(root, "shard_execution", perf_counter_ns() - started_at_ns, shard_id=shard_id)
 
 
-def _execute(
+def _execute_running(
     root: Path,
     run: dict[str, object],
     prepared_dataset: PreparedDataset,
@@ -409,7 +410,6 @@ def _execute(
 ) -> dict[str, object]:
     adapter = prepared_dataset.adapter
     dataset = prepared_dataset.value
-    set_phase(root, "running", section="execution", status="running")
     succeeded = True
     execution_definition = run.get("execution")
     target_order = (
@@ -632,6 +632,16 @@ def _execute(
         )
         raise
     return {**run, "status": "succeeded"}
+
+
+def _execute(
+    root: Path,
+    run: dict[str, object],
+    prepared_dataset: PreparedDataset,
+    shards: tuple[object, ...],
+) -> dict[str, object]:
+    with running_execution(root):
+        return _execute_running(root, run, prepared_dataset, shards)
 
 
 def execute(

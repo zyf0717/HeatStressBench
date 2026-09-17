@@ -1550,6 +1550,60 @@ def test_run_attempts_all_targets_then_resumes_only_failure(tmp_path: Path, monk
     assert len(retried_state["attempts"]) == 2
 
 
+def test_interrupt_after_all_units_complete_is_terminal_and_resumable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    dataset = tmp_path / "dataset"
+    generate_bundle(dataset)
+    calls: list[str] = []
+    monkeypatch.setattr(run_execution, "run_process", _fake_process(calls=calls))
+    output = tmp_path / "run"
+    record_summary = run_execution.record_scheduler_summary
+
+    def interrupt_after_scheduler(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(run_execution, "record_scheduler_summary", interrupt_after_scheduler)
+    with pytest.raises(KeyboardInterrupt):
+        runs.start(
+            prepare_dataset(dataset),
+            output,
+            _images(),
+            cycles=1,
+            timeout=5,
+            wind_terrains=dict.fromkeys(CONFIGURABLE_WIND_TERRAIN_TARGETS, "urban"),
+        )
+
+    state = _state(output)
+    assert calls == list(TARGETS)
+    assert state["phase"] == "failed"
+    assert state["finished_at_utc"] is not None
+    assert state["execution"]["status"] == "failed"
+    assert state["execution"]["failure"] == "KeyboardInterrupt"
+    assert {unit["status"] for unit in state["units"].values()} == {"succeeded"}
+
+    run_state.set_phase(output, "running", section="execution", status="running")
+    with pytest.raises(RunError, match="execution is not terminal"):
+        runs.resume(output)
+
+    run_state.set_phase(
+        output,
+        "failed",
+        section="execution",
+        status="failed",
+        failure="KeyboardInterrupt",
+        terminal=True,
+    )
+    monkeypatch.setattr(run_execution, "record_scheduler_summary", record_summary)
+    calls.clear()
+    resumed = runs.resume(output)
+
+    assert resumed["resumed_execution"] is False
+    assert resumed["status"] == "succeeded"
+    assert calls == []
+
+
 def test_resume_rejects_stale_source_and_audit_reports_it(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     generate_bundle(dataset)
