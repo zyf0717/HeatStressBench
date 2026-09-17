@@ -105,6 +105,22 @@ to obtain all three retained values:
 | Kong-Huber PyWBGT v1.0.0 | Public `Tg_Liljegren` and `Tnwb_Liljegren` functions | One Tg and one Tnwb call per bounded exact-location or exact-timestamp partition | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 
+Argonne and mdljts share a solver lineage but not numerical precision: the
+original uses floats and the port uses doubles, so their `0.02 C` convergence
+test can stop on adjacent iterations. In a 2025 NASA POWER run, Shanghai row
+`power-shanghai-2025071704` differed by `0.009384 C` in Tnwb and `0.006580 C` in
+WBGT (9 versus 10 iterations); Yakutsk row `power-yakutsk-2025121012` differed by
+`0.018341 C` in Tg (4 versus 3 iterations). This is target-defined numerical
+divergence, not result-transport loss.
+
+Across the same run's 102,722 mutually successful rows (Argonne minus mdljts):
+
+| Component | Mean difference (C) | MAE (C) | RMSE (C) |
+| --- | ---: | ---: | ---: |
+| WBGT | 0.000000 | 0.000038 | 0.000250 |
+| Tg | -0.000001 | 0.000059 | 0.000452 |
+| Tnwb | 0.000001 | 0.000045 | 0.000333 |
+
 Python comparison/decomposition calculates once per invocation and serializes the
 same results for each requested cycle. Performance still executes each cycle.
 R, Julia, and C component paths execute each cycle. Consolidation preserves this
