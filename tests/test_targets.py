@@ -472,7 +472,9 @@ def test_target_images_enforce_component_composition_equivalence() -> None:
     meteor_dockerfile = (root / "meteor/environment/Dockerfile").read_text()
     thermofeel_dockerfile = (root / "thermofeel/environment/Dockerfile").read_text()
 
-    assert "stopifnot(identical(direct, composed))" in meteor_check
+    assert "stopifnot(equivalent(direct, composed))" in meteor_check
+    assert "tolerance = 64 * .Machine$double.eps" in meteor_check
+    assert "check.attributes = TRUE" in meteor_check
     assert "0.7 * wet + 0.2 * globe + 0.1 * workload$temp" in meteor_check
     assert "np.array_equal(direct_k, composed_k, equal_nan=True)" in thermofeel_check
     assert "0.1 * round_tripped_air_c + 0.2 * globe_c + 0.7 * wet_c" in thermofeel_check
