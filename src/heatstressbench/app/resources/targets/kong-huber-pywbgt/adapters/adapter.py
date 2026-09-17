@@ -4,16 +4,16 @@
 from __future__ import annotations
 
 import csv
-import hashlib
-import json
 import math
 import os
 import re
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
+from runner import fail
+
+TARGET_ID = "kong-huber-pywbgt"
 
 HEADER = [
     "row_id",
@@ -38,11 +38,6 @@ THREAD_ENVIRONMENT = {
     "OPENBLAS_NUM_THREADS": "1",
 }
 EVIDENCE_COUNT = 9
-
-
-def fail(message: str) -> None:
-    print("adapter-error: " + message, file=sys.stderr)
-    raise SystemExit(2)
 
 
 def load(path: Path):
@@ -326,99 +321,38 @@ def calculate(arrays, timestamps, workspace: Path | None = None):
     return outputs[0], stats
 
 
-def _adapter_revision() -> str:
-    profile = os.environ.get("HSB_WORKLOAD_PROFILE", "")
-    if profile.startswith("nasa-power-"):
-        return "kong-huber-pywbgt-nasa-power-native-v3"
-    if profile.startswith("era5-"):
-        return "kong-huber-pywbgt-era5-global-native-v3"
-    return "kong-huber-pywbgt-v1.0.0-native-v3"
-
-
-def main(arguments: list[str]) -> None:
-    if len(arguments) != 4:
-        fail("expected INPUT OUTPUT_DIR CYCLES RUN_CONFIG")
-    input_path = Path(arguments[0])
-    output_dir = Path(arguments[1])
-    config_path = Path(arguments[3])
-    try:
-        cycles = int(arguments[2])
-        config_content = config_path.read_bytes()
-        config = json.loads(config_content)
-    except (ValueError, OSError, json.JSONDecodeError):
-        fail("cycles or run configuration is malformed")
-    if (
-        cycles < 1
-        or config.get("format_version") != 3
-        or config.get("operation_id") != "liljegren-outdoor-wbgt-v1"
-        or config.get("target_id") != "kong-huber-pywbgt"
-        or not output_dir.is_dir()
+def prepare(path, config, purpose):
+    if purpose == "performance" and any(
+        os.environ.get(k) != v for k, v in THREAD_ENVIRONMENT.items()
     ):
-        fail("invocation or run configuration differs")
-    image_id = os.environ.get("HSB_IMAGE_ID", "")
-    if re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None:
-        fail("image identity differs")
-    if any(os.environ.get(name) != value for name, value in THREAD_ENVIRONMENT.items()):
         fail("thread environment differs")
+    return load(path)
 
-    row_ids, arrays, timestamps = load(input_path)
-    results_path = output_dir / "results.csv"
-    compute_duration_ns = 0
-    aggregate = {"calls": 0, "failed_rows": 0, "groups": 0}
-    partition_axis = None
-    try:
-        with results_path.open("w", encoding="ascii", newline="\n") as stream:
-            stream.write("cycle_ordinal,row_id,row_ordinal,wbgt_status,wbgt_c\n")
-            for cycle in range(1, cycles + 1):
-                started_ns = time.perf_counter_ns()
-                values, stats = calculate(arrays, timestamps, output_dir)
-                compute_duration_ns += time.perf_counter_ns() - started_ns
-                for name in aggregate:
-                    aggregate[name] += stats[name]
-                if partition_axis is None:
-                    partition_axis = stats["partition_axis"]
-                elif partition_axis != stats["partition_axis"]:
-                    raise RuntimeError("target partition plan differs between cycles")
-                for ordinal, pair in enumerate(
-                    zip(row_ids, values),  # noqa: B905 - target supports Python 3.8
-                    1,
-                ):
-                    row_id, value = pair
-                    if np.isnan(value):
-                        stream.write(f"{cycle},{row_id},{ordinal},non-convergent,\n")
-                    elif not np.isfinite(value):
-                        stream.write(f"{cycle},{row_id},{ordinal},non-finite,\n")
-                    else:
-                        stream.write(f"{cycle},{row_id},{ordinal},ok,{float(value)!r}\n")
-    except OSError as error:
-        fail("target execution failed: " + str(error))
 
-    results_content = results_path.read_bytes()
-    manifest = {
-        "adapter_revision": _adapter_revision(),
-        "cycles": cycles,
-        "compute_duration_ns": compute_duration_ns,
-        "failed_rows": aggregate["failed_rows"],
-        "format_version": 1,
-        "image_id": image_id,
-        "native_calls": aggregate["calls"],
-        "operation_id": "liljegren-outdoor-wbgt-v1",
-        "partition_axis": partition_axis,
-        "partition_groups": aggregate["groups"],
-        "result_rows": len(row_ids) * cycles,
-        "results_sha256": hashlib.sha256(results_content).hexdigest(),
-        "run_configuration_sha256": hashlib.sha256(config_content).hexdigest(),
+def performance(workload):
+    _, arrays, timestamps = workload
+    return calculate(arrays, timestamps)
+
+
+def components(workload, component_evidence):
+    _, arrays, timestamps = workload
+    globe, wet, wbgt, evidence, _ = calculate_components(
+        arrays, timestamps, include_evidence=component_evidence
+    )
+    return globe, wet, wbgt, evidence
+
+
+def metadata(config, statistics):
+    axes = {stats["partition_axis"] for stats in statistics}
+    if len(axes) != 1:
+        raise RuntimeError("target partition plan differs between cycles")
+    return {
+        "failed_rows": sum(s["failed_rows"] for s in statistics),
+        "native_calls": sum(s["calls"] for s in statistics),
+        "partition_groups": sum(s["groups"] for s in statistics),
+        "partition_axis": axes.pop(),
+        "workers": 1,
         "runtime": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "target_commit": TARGET_COMMIT,
-        "target_id": "kong-huber-pywbgt",
         "target_version": TARGET_VERSION,
-        "workers": 1,
     }
-    (output_dir / "adapter-report.json").write_text(
-        json.dumps(manifest, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n",
-        encoding="ascii",
-    )
-
-
-if __name__ == "__main__":
-    main(sys.argv[1:])

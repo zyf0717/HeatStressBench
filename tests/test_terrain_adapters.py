@@ -25,7 +25,7 @@ TARGETS = ("argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-w
 )
 def adapter(request, tmp_path_factory):
     target, purpose = request.param
-    components = RESOURCES.parent / "decomposition-adapters"
+    shared = RESOURCES.parent / "adapter-shared"
     root = tmp_path_factory.mktemp(target)
     source = RESOURCES / target / "adapters"
     environment = {**os.environ, "HSB_IMAGE_ID": "sha256:" + "1" * 64, "HSB_DIAGNOSTICS": "0"}
@@ -56,13 +56,10 @@ int calc_wbgt(int y, int m, int d, int h, int minute, int gmt, int avg,
                 "-std=c99",
                 "-Wall",
                 "-Wextra",
-                str(
-                    components / "decomposition-adapter.c"
-                    if purpose == "comparison"
-                    else source / "adapter-realistic.c"
-                ),
+                str(source / "adapter.c"),
+                str(shared / "runner.c"),
                 "-I",
-                str(source),
+                str(shared),
                 str(kernel),
                 "-lm",
                 "-o",
@@ -74,8 +71,8 @@ int calc_wbgt(int y, int m, int d, int h, int minute, int gmt, int avg,
         assert built.returncode == 0, built.stderr
         command = [str(binary)]
     elif target == "kwodzicki-pywbgt":
-        shutil.copy(source / "adapter-era5.py", root)
-        shutil.copy(source / "realistic_timestamp.py", root)
+        shutil.copy(source / "adapter.py", root)
+        shutil.copy(shared / "runner.py", root)
         (root / "pywbgt.py").write_text("""
 import numpy as np
 class Result:
@@ -97,7 +94,7 @@ units = Units()
         metadata = root / "pywbgt-3.0.7.dist-info"
         metadata.mkdir()
         (metadata / "METADATA").write_text("Name: pywbgt\nVersion: 3.0.7\n")
-        command = [sys.executable, str(root / "adapter-era5.py")]
+        command = [sys.executable, str(root / "runner.py")]
     elif target == "heatstress-jl":
         executable = shutil.which("julia")
         if executable is None:
@@ -124,7 +121,9 @@ end
 """)
         environment["JULIA_LOAD_PATH"] = str(root) + os.pathsep + "@stdlib"
         environment["JULIA_DEPOT_PATH"] = str(root / "depot")
-        command = [executable, "--startup-file=no", str(source / "adapter-era5.jl")]
+        shutil.copy(source / "adapter.jl", root)
+        shutil.copy(shared / "runner.jl", root)
+        command = [executable, "--startup-file=no", str(root / "runner.jl")]
     else:
         executable = shutil.which("Rscript")
         r = shutil.which("R")
@@ -156,30 +155,13 @@ wbgt <- function(...) {
         )
         assert installed.returncode == 0, installed.stderr
         environment["R_LIBS_USER"] = str(library)
-        script = root / "adapter.R"
-        # Replace only the container mount path; execute the unchanged shared implementation.
+        script = root / "runner.R"
         script.write_text(
-            (source / "adapter-era5.R")
+            (shared / "runner.R")
             .read_text()
-            .replace("/opt/mdljts-adapter-common.R", (source / "adapter-common.R").as_posix())
+            .replace("/opt/adapter.R", (source / "adapter.R").as_posix())
         )
         command = [executable, "--vanilla", str(script)]
-    if purpose == "comparison":
-        environment.update(HSB_COMPONENT_EVIDENCE="0", HSB_RESULT_LAYOUT="comparison")
-        if target == "kwodzicki-pywbgt":
-            environment["HSB_SELECTED_ADAPTER"] = str(root / "adapter-era5.py")
-            shutil.copy(components / "decomposition-adapter.py", root)
-            command = [sys.executable, str(root / "decomposition-adapter.py")]
-        elif target == "heatstress-jl":
-            shutil.copy(source / "realistic_status.jl", root)
-            shutil.copy(components / "decomposition-adapter.jl", root)
-            command = [executable, "--startup-file=no", str(root / "decomposition-adapter.jl")]
-        elif target == "mdljts-wbgt":
-            script.write_text(
-                (components / "decomposition-adapter.R")
-                .read_text()
-                .replace("/opt/mdljts-adapter-common.R", (source / "adapter-common.R").as_posix())
-            )
     return target, command, environment, purpose
 
 
@@ -211,24 +193,14 @@ def run_adapter(adapter, root, selection, flags, pressures=None, variant="era5")
             writer.writerow([*row, flag] if automatic else row)
     output = root / "output"
     output.mkdir()
-    destination = (
-        output / "results.csv"
-        if target == "argonne-liljegren-c" or purpose == "comparison"
-        else output
-    )
-    extra = []
-    if purpose == "comparison":
-        if target == "argonne-liljegren-c":
-            extra = ["native-use"]
-        elif target in {"mdljts-wbgt", "kwodzicki-pywbgt"}:
-            extra = [target]
     result = subprocess.run(
         [
             *command,
             str(root / "input.csv"),
-            str(destination),
+            str(output),
+            target,
+            purpose,
             "2",
-            *extra,
             str(config_path),
         ],
         env=environment,
@@ -254,7 +226,6 @@ def test_julia_nasa_performance_completes_report(adapter, tmp_path):
     target, command, environment, purpose = adapter
     if (target, purpose) != ("heatstress-jl", "performance"):
         pytest.skip("Julia NASA performance regression")
-    command = [*command[:-1], str(RESOURCES / target / "adapters/adapter-realistic.jl")]
     root = tmp_path / "nasa"
     result, values = run_adapter(
         (target, command, environment, purpose), root, "urban", ["1"], variant="nasa-power"

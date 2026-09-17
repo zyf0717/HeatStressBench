@@ -8,10 +8,8 @@ ARG TARGET_SOURCE_URL
 LABEL org.opencontainers.image.title="HeatStressBench meteor target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY adapter.R decomposition-adapter.R adapter-dispatch.sh check-composition.R /opt/
-RUN cp /opt/adapter.R /opt/adapter-realistic.R \
-    && cp /opt/adapter.R /opt/adapter-era5.R \
-    && Rscript \
+COPY adapter.R runner.R adapter-dispatch.sh check-composition.R /opt/
+RUN Rscript \
       -e "package <- '${TARGET_PACKAGE}'" \
       -e "target <- '${TARGET_VERSION}'" \
       -e "selected_url <- '${TARGET_SOURCE_URL}'" \
@@ -38,13 +36,12 @@ RUN cp /opt/adapter.R /opt/adapter-realistic.R \
     && Rscript --vanilla /opt/check-composition.R \
     && rm /tmp/target.tar.gz \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
-    && chmod 0555 /opt/adapter*.R /opt/decomposition-adapter.R /opt/adapter-dispatch.sh \
+    && chmod 0555 /opt/adapter*.R /opt/runner.R /opt/adapter-dispatch.sh \
     && chmod -R a-w /opt /usr/local/lib/R/site-library \
     && chmod -R a+rX /opt /usr/local/lib/R/site-library
 
 ENV LANG=C.UTF-8
 ENV TZ=UTC
 ENV HSB_ADAPTER_RUNTIME=r
-ENV HSB_ADAPTER_SUFFIX=R
 USER 65532:65532
 ENTRYPOINT ["/opt/adapter-dispatch.sh"]

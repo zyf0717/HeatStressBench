@@ -100,10 +100,15 @@ to obtain all three retained values:
 | HeatStress.jl | Target component result | One vector call per cycle | Direct result |
 | Argonne C | Target component ABI | One native component call per row | Direct result |
 | mdljts/wbgt 1.2 | Public `wbgt::wbgt` result | One vector call per cycle | Direct result |
-| thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
-| Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per cycle | Direct result |
+| thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per invocation | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
+| Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per invocation | Direct result |
 | Kong-Huber PyWBGT v1.0.0 | Public `Tg_Liljegren` and `Tnwb_Liljegren` functions | One Tg and one Tnwb call per bounded exact-location or exact-timestamp partition | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
+
+Python comparison/decomposition calculates once per invocation and serializes the
+same results for each requested cycle. Performance still executes each cycle.
+R, Julia, and C component paths execute each cycle. Consolidation preserves this
+existing distinction; it does not redefine what their cycle counts measure.
 
 HeatStress comparison and decomposition call its exported `dewp2hurs`,
 `calZenith`, `fTg`, and `fTnwb` functions directly and apply the package-defined

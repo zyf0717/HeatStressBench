@@ -36,7 +36,7 @@ _IDENTITY_BUILD_ARGS = {
     "TARGET_SOURCE_URL",
     "TARGET_VERSION",
 }
-_DECOMPOSITION_ADAPTER_SUFFIX = {
+_ADAPTER_SUFFIX = {
     "heatstress": "R",
     "heatstress-r": "R",
     "heatstress-jl": "jl",
@@ -49,9 +49,18 @@ _DECOMPOSITION_ADAPTER_SUFFIX = {
 }
 
 
-def _decomposition_adapter(root: Path, target_id: str) -> Path:
-    suffix = _DECOMPOSITION_ADAPTER_SUFFIX[target_id]
-    return root.parent.parent / "decomposition-adapters" / f"decomposition-adapter.{suffix}"
+def _shared_adapter_files(root: Path, target_id: str) -> tuple[Path, ...]:
+    """One explicit dependency list drives both image identity and build copying."""
+    shared = root.parent.parent / "adapter-shared"
+    suffix = _ADAPTER_SUFFIX[target_id]
+    names = ["adapter-dispatch.sh", f"runner.{suffix}"]
+    if suffix == "c":
+        names.append("runner.h")
+    paths = tuple(shared / name for name in names)
+    for path in paths:
+        if not path.is_file():
+            raise TargetError(f"shared target adapter is unavailable: {path.name}")
+    return paths
 
 
 def _build_context_files(root: Path) -> tuple[Path, ...]:
@@ -201,25 +210,13 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
     if not isinstance(recipe_id, str) or not recipe_id:
         raise TargetError(f"target recipe ID is invalid: {target_id}")
     files = _build_file_inventory(root)
-    decomposition_adapter = _decomposition_adapter(root, target_id)
-    if not decomposition_adapter.is_file():
-        raise TargetError(f"target decomposition adapter is unavailable: {target_id}")
-    files.append(
+    files.extend(
         {
-            "path": f"decomposition-adapters/{decomposition_adapter.name}",
-            "sha256": sha256_file(decomposition_adapter),
-            "size": decomposition_adapter.stat().st_size,
+            "path": f"adapter-shared/{path.name}",
+            "sha256": sha256_file(path),
+            "size": path.stat().st_size,
         }
-    )
-    dispatch = root.parent / "adapter-dispatch.sh"
-    if not dispatch.is_file():
-        raise TargetError(f"target adapter dispatcher is unavailable: {target_id}")
-    files.append(
-        {
-            "path": "adapter-dispatch.sh",
-            "sha256": sha256_file(dispatch),
-            "size": dispatch.stat().st_size,
-        }
+        for path in _shared_adapter_files(root, target_id)
     )
     return {
         "files": sorted(files, key=lambda item: str(item["path"])),
@@ -368,9 +365,8 @@ def prepare(
     try:
         for item in _build_context_files(root):
             shutil.copy2(item, context / item.name)
-        decomposition_adapter = _decomposition_adapter(root, target_id)
-        shutil.copy2(decomposition_adapter, context / decomposition_adapter.name)
-        shutil.copy2(root.parent / "adapter-dispatch.sh", context / "adapter-dispatch.sh")
+        for item in _shared_adapter_files(root, target_id):
+            shutil.copy2(item, context / item.name)
         if source is not None and needs_source:
             if verified_blob is not None:
                 name, content = verified_blob

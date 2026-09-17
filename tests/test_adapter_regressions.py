@@ -54,7 +54,7 @@ def test_dispatch_rejects_configuration_before_target_execution(tmp_path, purpos
     result = subprocess.run(
         [
             shell,
-            str(RESOURCES / "targets/adapter-dispatch.sh"),
+            str(RESOURCES / "adapter-shared/adapter-dispatch.sh"),
             "missing-input",
             str(tmp_path),
             "thermofeel",
@@ -65,7 +65,6 @@ def test_dispatch_rejects_configuration_before_target_execution(tmp_path, purpos
         env={
             "PATH": str(Path(shell).parent),
             "HSB_ADAPTER_RUNTIME": "python",
-            "HSB_ADAPTER_SUFFIX": "py",
             "HSB_WORKLOAD_PROFILE": "era5-base",
         },
         capture_output=True,
@@ -78,16 +77,16 @@ def test_dispatch_rejects_configuration_before_target_execution(tmp_path, purpos
 
 @pytest.mark.parametrize("target", ["thermofeel", "kwodzicki-pywbgt", "kong-huber-pywbgt"])
 def test_python_components_reject_empty_configuration(tmp_path, target, monkeypatch):
-    path = RESOURCES / "decomposition-adapters/decomposition-adapter.py"
+    path = RESOURCES / "adapter-shared/runner.py"
     spec = importlib.util.spec_from_file_location("component_regression", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     config = tmp_path / "config.json"
     config.write_text("{}")
     monkeypatch.setattr(
-        sys, "argv", [str(path), "missing", str(tmp_path / "result.csv"), "1", target, str(config)]
+        sys, "argv", [str(path), "missing", str(tmp_path), target, "comparison", "1", str(config)]
     )
-    with pytest.raises(RuntimeError, match="run configuration differs"):
+    with pytest.raises(SystemExit):
         module.main()
 
 
@@ -113,7 +112,7 @@ native <- grepl('\"mode\":\"native-use\"', text, fixed = TRUE)
 controls <- mdljts_controls(data.frame(pressure_hpa = c(700, 850, 1010, 1100)), native, text)
 cat(controls$pressure, sep = ",")
 """,
-            str(RESOURCES / "targets/mdljts-wbgt/adapters/adapter-common.R"),
+            str(RESOURCES / "targets/mdljts-wbgt/adapters/adapter.R"),
             str(config),
         ],
         capture_output=True,
@@ -125,9 +124,9 @@ cat(controls$pressure, sep = ",")
     )
 
 
-@pytest.mark.parametrize("name", ["adapter-era5.py", "adapter-realistic.py"])
-def test_kwodzicki_native_calculation_preserves_solar_input(monkeypatch, name):
-    adapter = load_python_adapter("kwodzicki-pywbgt", name, monkeypatch)
+@pytest.mark.parametrize("averaging_period", [1.0, 60.0])
+def test_kwodzicki_native_calculation_preserves_solar_input(monkeypatch, averaging_period):
+    adapter = load_python_adapter("kwodzicki-pywbgt", "adapter.py", monkeypatch)
     arrays = {
         field: np.ones(2)
         for field in adapter.HEADER[1:]
@@ -145,40 +144,55 @@ def test_kwodzicki_native_calculation_preserves_solar_input(monkeypatch, name):
     adapter.pywbgt.wbgt = calculate
     times = np.full(2, np.datetime64("2025-01-01T01:00:00"))
     for _ in range(2):
-        adapter.calculate(arrays, times, 1)
+        adapter.calculate(arrays, times, 1, averaging_period)
     np.testing.assert_array_equal(arrays["solar_radiation_w_m2"], [2000, 200])
     assert all(np.array_equal(value, [2000, 200]) for value in seen)
 
 
-@pytest.mark.parametrize("target", ["thermofeel", "kwodzicki-pywbgt"])
-@pytest.mark.parametrize("name", ["adapter-era5.py", "adapter-realistic.py"])
-def test_native_python_statuses_distinguish_infinity(tmp_path, monkeypatch, target, name):
-    adapter = load_python_adapter(target, name, monkeypatch)
+@pytest.mark.parametrize("purpose", ["performance", "comparison", "decomposition"])
+def test_python_runner_preserves_statuses_and_execution_frequency(tmp_path, monkeypatch, purpose):
+    import runner
+
+    calls = {"performance": 0, "components": 0}
     values = np.array([30.0, np.nan, np.inf, -np.inf])
-    loaded = ([f"row-{i}" for i in range(4)], {}, np.zeros(4))
-    if target == "kwodzicki-pywbgt":
-        loaded = (*loaded, np.zeros(4))
-    monkeypatch.setattr(adapter, "load", lambda *a, **k: loaded)
-    monkeypatch.setattr(adapter, "calculate", lambda *a: values)
-    monkeypatch.setattr(adapter.importlib.metadata, "version", lambda name: "test")
+
+    def performance(workload):
+        calls["performance"] += 1
+        return values, None
+
+    def components(workload, evidence):
+        calls["components"] += 1
+        assert evidence == (purpose == "decomposition")
+        return values, values, values, (values,) * 9 if evidence else ()
+
+    target = SimpleNamespace(
+        TARGET_ID="thermofeel",
+        prepare=lambda *args: (["a", "b", "c", "d"],),
+        performance=performance,
+        components=components,
+        metadata=lambda *args: {},
+    )
+    monkeypatch.setattr(runner, "load_target", lambda: target)
     monkeypatch.setenv("HSB_IMAGE_ID", "sha256:" + "1" * 64)
     config = tmp_path / "config.json"
-    variant = "era5" if name == "adapter-era5.py" else "nasa-power"
-    config.write_bytes(
-        resolve_target_configuration(
-            target, variant, wind_terrain="urban" if target == "kwodzicki-pywbgt" else None
-        ).content
-    )
-    adapter.main(["unused.csv", str(tmp_path), "1", str(config)])
-    with (tmp_path / "results.csv").open() as stream:
+    config.write_bytes(resolve_target_configuration("thermofeel", "era5").content)
+    runner.main(["unused", str(tmp_path), "thermofeel", purpose, "3", str(config)])
+    with (
+        tmp_path / ("evidence.csv" if purpose == "decomposition" else "results.csv")
+    ).open() as stream:
         rows = list(csv.DictReader(stream))
     assert [row["wbgt_status"] for row in rows] == [
         "ok",
         "non-convergent",
         "non-finite",
         "non-finite",
-    ]
-    assert [row["wbgt_c"] for row in rows] == ["30.0", "", "", ""]
+    ] * 3
+    assert [row["wbgt_c"] for row in rows] == ["30.0", "", "", ""] * 3
+    assert calls == (
+        {"performance": 3, "components": 0}
+        if purpose == "performance"
+        else {"performance": 0, "components": 1}
+    )
 
 
 def test_mdljts_diagnostic_helper_receives_each_rows_terrain(tmp_path):
@@ -266,7 +280,7 @@ def test_dispatch_does_not_confuse_control_modes_with_root_mode(tmp_path, target
     result = subprocess.run(
         [
             "sh",
-            str(RESOURCES / "targets/adapter-dispatch.sh"),
+            str(RESOURCES / "adapter-shared/adapter-dispatch.sh"),
             "unused.csv",
             str(tmp_path),
             target,
@@ -278,10 +292,86 @@ def test_dispatch_does_not_confuse_control_modes_with_root_mode(tmp_path, target
             "PATH": "/usr/bin:/bin",
             "HSB_WORKLOAD_PROFILE": "canonical-2m",
             "HSB_ADAPTER_RUNTIME": "validation-sentinel",
-            "HSB_ADAPTER_SUFFIX": "unused",
         },
         capture_output=True,
         text=True,
     )
     assert result.returncode == 2
     assert "image runtime is invalid" in result.stderr
+
+
+@pytest.mark.parametrize("purpose", ["performance", "comparison", "decomposition"])
+def test_r_runner_serializes_chunk_boundaries_and_reexecutes_cycles(tmp_path, purpose):
+    executable = shutil.which("Rscript")
+    if executable is None:
+        pytest.skip("R runtime is unavailable")
+    adapter = tmp_path / "adapter.R"
+    adapter.write_text("""
+TARGET_ID <- "test"
+prepare <- function(...) {
+  n <- 50003L
+  calls <- 0L
+  values <- rep(30.123456789012345, n)
+  values[50000:50003] <- c(NA_real_, Inf, -Inf, 1.2345678901234567)
+  result <- component_result(values, values, values, errors = seq_len(n) == 1L,
+                             evidence = function(ordinal, wet) rep(as.numeric(ordinal), 9L))
+  list(row_ids = sprintf("row-%d", seq_len(n)), metadata = '"target_version":"test"',
+       performance = function() { calls <<- calls + 1L; result$duration <- calls; result },
+       components = function(emit) { calls <<- calls + 1L;
+         writeLines(as.character(calls), "CALL_COUNT_PATH"); emit(seq_len(n), result) })
+}
+""")
+    adapter.write_text(
+        adapter.read_text().replace("CALL_COUNT_PATH", (tmp_path / "calls").as_posix())
+    )
+    script = tmp_path / "runner.R"
+    script.write_text(
+        (RESOURCES / "adapter-shared/runner.R")
+        .read_text()
+        .replace("/opt/adapter.R", adapter.as_posix())
+    )
+    config = tmp_path / "config.json"
+    config.write_text("{}")
+    process = subprocess.run(
+        [
+            executable,
+            "--vanilla",
+            str(script),
+            "unused",
+            str(tmp_path),
+            "test",
+            purpose,
+            "2",
+            str(config),
+        ],
+        env={"PATH": "/usr/bin:/bin", "HSB_IMAGE_ID": "sha256:" + "1" * 64},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert process.returncode == 0, process.stderr
+    artifact = "evidence.csv" if purpose == "decomposition" else "results.csv"
+    with (tmp_path / artifact).open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 100006
+    for cycle in range(2):
+        chunk = rows[cycle * 50003 : (cycle + 1) * 50003]
+        assert [int(row["row_ordinal"]) for row in chunk] == list(range(1, 50004))
+        assert all(row["cycle_ordinal"] == str(cycle + 1) for row in chunk)
+        assert [row["wbgt_status"] for row in chunk[-4:]] == [
+            "non-convergent",
+            "non-finite",
+            "non-finite",
+            "ok",
+        ]
+        assert [row["wbgt_c"] for row in chunk[-4:-1]] == ["", "", ""]
+        assert float(chunk[-1]["wbgt_c"]) == 1.2345678901234567
+        assert float(chunk[1]["wbgt_c"]) == 30.123456789012345
+        assert chunk[0]["wbgt_status"] == "target-error"
+        if purpose == "decomposition":
+            assert chunk[-1]["effective_pressure_hpa"] == "50003"
+    if purpose == "performance":
+        report = json.loads((tmp_path / "adapter-report.json").read_text())
+        assert report["compute_duration_ns"] == 3  # First call returns 1; second returns 2.
+    else:
+        assert (tmp_path / "calls").read_text().strip() == "2"
