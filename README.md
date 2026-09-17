@@ -59,17 +59,20 @@ before syncing the environment; use the same clean commit on every host. See
 The examples below use `uv run hsb` from the checkout. With the installed release
 wheel, use `hsb` instead.
 
-Current target-execution evidence covers Linux x86-64 and macOS Apple Silicon.
-Windows remains unqualified until its end-to-end evidence is recorded:
+Current target-execution evidence covers Linux x86-64, Windows 11 x86-64 with
+Docker Desktop's WSL 2 backend, and macOS Apple Silicon:
 
 | Host | Target container | Qualification |
 |---|---|---|
 | Linux x86-64 | `linux/amd64` | Nine-target integration qualified; final release gate required |
-| Windows 11 x86-64 with Docker Desktop | `linux/amd64` | Controller CI; target end-to-end qualification pending |
+| Windows 11 x86-64 with Docker Desktop (WSL 2) | `linux/amd64` | Controller CI and native nine-target comparison end-to-end tested; final release gate required |
 | macOS Apple Silicon | `linux/arm64/v8` | Controller CI and native nine-target comparison end-to-end tested; final release gate required |
 
 Numerical identity is required for deterministic reruns on the same platform,
 not between CPU architectures.
+The Windows run used Windows 11 Pro build `26200.9457`, WSL `2.7.14.0`, and
+Docker Desktop `4.91.0`; all nine targets completed the 2025 NASA POWER comparison,
+verification, and pairwise analysis.
 See [RELEASING.md](RELEASING.md) for the cross-host qualification procedure.
 
 ## Quick start

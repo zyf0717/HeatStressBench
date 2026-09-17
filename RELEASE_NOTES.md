@@ -22,11 +22,14 @@ This release is distributed through GitHub Releases as source and Python package
 
 The initial target-execution qualification is Linux x86-64 with native Linux
 AMD64 Docker containers. macOS Apple Silicon has completed a native Linux ARM64
-nine-target comparison end to end; its full release-candidate qualification gate
-remains required. The controller supports Python 3.11–3.14. Windows 11 with Docker
-Desktop target end-to-end qualification remains pending; host controller CI alone
-does not establish target support. See RELEASING.md for the qualification
-procedure.
+nine-target comparison end to end. Windows 11 x86-64 with Docker Desktop's WSL 2
+backend has completed a native Linux AMD64 nine-target comparison using the 2025
+NASA POWER dataset, including verification and pairwise analysis. The tested
+Windows environment was Windows 11 Pro build `26200.9457`, WSL `2.7.14.0`, and
+Docker Desktop `4.91.0`. Full release-candidate qualification gates remain required.
+The controller supports Python 3.11–3.14; host controller CI alone does not
+establish target support. See RELEASING.md for the recorded Windows evidence and
+qualification procedure.
 
 ## Interpretation and reproducibility
 
