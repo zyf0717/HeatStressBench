@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from heatstressbench.app.analysis.decomposition_contributions import (
     analyze_component_contributions,
     design_row_metadata,
 )
+from heatstressbench.app.results import _component_identity
 from heatstressbench.errors import RunError
 
 pd = pytest.importorskip("pandas")
@@ -254,10 +256,7 @@ def test_component_validation_reports_undefined_maxima_for_zero_support(
     assert pd.isna(row["maximum_component_recomposition_error_c"])
 
 
-@pytest.mark.parametrize("defect", ["duplicate", "status", "missing", "infinite"])
-def test_component_reader_rejects_identity_and_status_value_defects(
-    tmp_path: Path, defect: str
-) -> None:
+def _evidence_frame():
     values = {
         "cycle_ordinal": [1],
         "row_id": ["row-1"],
@@ -278,7 +277,14 @@ def test_component_reader_rejects_identity_and_status_value_defects(
         "atmospheric_emissivity": [0.8],
         "wet_bulb_saturation_vapour_pressure_hpa": [23.0],
     }
-    frame = pd.DataFrame(values, columns=COMPONENT_HEADER)
+    return pd.DataFrame(values, columns=COMPONENT_HEADER)
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "status", "missing", "infinite"])
+def test_component_reader_rejects_identity_and_status_value_defects(
+    tmp_path: Path, defect: str
+) -> None:
+    frame = _evidence_frame()
     if defect == "duplicate":
         frame = pd.concat([frame, frame], ignore_index=True)
     elif defect == "status":
@@ -291,3 +297,70 @@ def test_component_reader_rejects_identity_and_status_value_defects(
     frame.to_csv(path, index=False, lineterminator="\n", na_rep="")
     with pytest.raises(RunError):
         read_component_frame(path)
+
+
+@pytest.mark.parametrize("column", components.RAW_PRECOMPONENTS)
+def test_missing_evidence_preserves_finite_target_outputs(tmp_path: Path, column: str) -> None:
+    frame = _evidence_frame()
+    frame.loc[0, "tnwb_c"] = -273.15
+    frame.loc[0, "wbgt_c"] = 0.1 * 25 + 0.2 * 30 + 0.7 * -273.15
+    result = SimpleNamespace(**frame.iloc[0].to_dict())
+    frame.loc[0, column] = None
+    path = tmp_path / "evidence.csv"
+    frame.to_csv(path, index=False, lineterminator="\n", na_rep="")
+
+    count, _ = _component_identity(
+        tmp_path,
+        [{"row_id": "row-1", "air_temperature_c": "25"}],
+        [result],
+        target="kong-huber-pywbgt",
+        cycles=1,
+    )
+    read = read_component_frame(path)
+
+    assert count == 1
+    assert pd.isna(read.loc[0, column])
+    assert read.loc[0, "tnwb_c"] == -273.15
+    assert read.loc[0, "wbgt_c"] == pytest.approx(result.wbgt_c)
+    assert read.loc[0, ["tnwb_status", "tg_status", "wbgt_status"]].eq("ok").all()
+
+
+@pytest.mark.parametrize("value", ["NaN", "inf", "-inf", "malformed"])
+def test_nonblank_evidence_must_be_finite_numeric(tmp_path: Path, value: str) -> None:
+    frame = _evidence_frame()
+    frame["wet_bulb_saturation_vapour_pressure_hpa"] = value
+    path = tmp_path / "evidence.csv"
+    frame.to_csv(path, index=False, lineterminator="\n")
+    with pytest.raises(RunError, match="precomponent"):
+        read_component_frame(path)
+    with pytest.raises(RunError, match=r"malformed|non-finite"):
+        _component_identity(
+            tmp_path,
+            [{"row_id": "row-1", "air_temperature_c": "25"}],
+            [SimpleNamespace(**frame.iloc[0].to_dict())],
+            target="test",
+            cycles=1,
+        )
+
+
+@pytest.mark.parametrize("saturation", [None, 1010.0, 23.0])
+def test_wet_bulb_diagnostics_have_independent_statuses(tmp_path: Path, saturation) -> None:
+    (tmp_path / "dataset").mkdir()
+    (tmp_path / "dataset" / "workload.csv").write_text(
+        "row_id,air_temperature_c\nrow-1,25\n", encoding="ascii"
+    )
+    frame = _evidence_frame()
+    frame.loc[0, "wet_bulb_saturation_vapour_pressure_hpa"] = saturation
+    original = frame[list(COMPONENT_HEADER[:9])].copy()
+
+    components.derive_precomponents(tmp_path, {"kong-huber-pywbgt": frame})
+
+    pd.testing.assert_frame_equal(frame[list(COMPONENT_HEADER[:9])], original)
+    ratio = "wet_bulb_vapour_pressure_ratio"
+    expected = (
+        "non-convergent" if saturation is None else "non-finite" if saturation == 1010 else "ok"
+    )
+    assert frame.loc[0, f"{ratio}__status"] == expected
+    assert pd.isna(frame.loc[0, ratio]) == (expected != "ok")
+    for metric in components.PRECOMPONENT_METRICS:
+        assert metric.status_column in frame

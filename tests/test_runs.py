@@ -129,6 +129,7 @@ def _mount(command: list[str], destination: str) -> Path:
 def _fake_process(
     fail: set[str] | None = None,
     calls: list[str] | None = None,
+    missing_evidence: bool = False,
 ):
     failures = fail if fail is not None else set()
 
@@ -186,7 +187,7 @@ def _fake_process(
                                 row["wind_speed_m_s"],
                                 row["pressure_hpa"],
                                 "0.8",
-                                "20.0",
+                                "" if missing_evidence else "20.0",
                             )
                         )
                         + "\n"
@@ -1323,13 +1324,16 @@ def test_decomposition_fast_resume_defers_same_size_tamper_to_verify(
     assert not (output / "diagnostics" / "recovery-bundle-001.json").exists()
 
 
+@pytest.mark.parametrize("missing_evidence", [False, True])
 def test_decomposition_finalize_always_writes_run_owned_analysis(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, missing_evidence: bool
 ) -> None:
     dataset = tmp_path / "decomposition"
     generate_decomposition_bundle(dataset)
     output = tmp_path / "run"
-    monkeypatch.setattr(run_execution, "run_process", _fake_process())
+    monkeypatch.setattr(
+        run_execution, "run_process", _fake_process(missing_evidence=missing_evidence)
+    )
     images = _images()
     runs.start(
         prepare_dataset(dataset),
@@ -1350,6 +1354,7 @@ def test_decomposition_finalize_always_writes_run_owned_analysis(
     assert set(finalized["analyses"]) == {"decomposition"}
     assert (output / "analysis" / "decomposition" / "report.md").is_file()
     assert not (output / "analysis" / "pairwise").exists()
+    runs.verify(output, workers=1, persist=False)
 
 
 def test_decomposition_analysis_failure_resumes_without_rerunning_targets(

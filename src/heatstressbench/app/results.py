@@ -274,8 +274,8 @@ def _component_identity(
             )
         for name in COMPONENT_HEADER[9:]:
             value_text = row.get(name, "")
-            if row["wbgt_status"] == "ok" and not value_text:
-                raise RunError(f"run component numeric evidence differs: {target}")
+            # Diagnostic availability is independent of finite target outputs.
+            # Blank evidence preserves unavailable/non-finite derived quantities.
             if value_text:
                 _finite(value_text, label=name)
         for prefix in ("wbgt", "tg", "tnwb"):
