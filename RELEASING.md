@@ -8,12 +8,14 @@ release. Publication is a separate review action.
 ## Qualification scope
 
 Linux x86-64 with native `linux/amd64` Docker containers is the initial qualified
-target platform. Windows 11 x86-64 with Docker Desktop Linux containers and macOS
-Apple Silicon with native `linux/arm64/v8` containers remain pending end-to-end
-qualification. Controller CI on those hosts does not qualify their target images.
-Record successful evidence before expanding the platform claims in README.md and
-RELEASE_NOTES.md. Record the host OS and the actual Docker architecture; emulated
-AMD64 execution on Apple Silicon is not native ARM64 qualification.
+target platform. macOS Apple Silicon has recorded a native `linux/arm64/v8`
+nine-target comparison run end to end; completing comparison, performance, and
+decomposition on the release candidate remains its final qualification gate.
+Windows 11 x86-64 with Docker Desktop Linux containers remains pending end-to-end
+qualification. Controller CI alone does not qualify target images. Record the host
+OS and actual Docker architecture with successful evidence before expanding a
+platform claim; emulated AMD64 execution on Apple Silicon is not native ARM64
+qualification.
 
 ## Candidate checkout and offline checks
 

@@ -21,10 +21,12 @@ This release is distributed through GitHub Releases as source and Python package
 ## Platform scope
 
 The initial target-execution qualification is Linux x86-64 with native Linux
-AMD64 Docker containers. The controller supports Python 3.11–3.14. Windows 11
-with Docker Desktop and macOS Apple Silicon target end-to-end qualification is
-pending; host controller CI alone does not establish target support. See
-RELEASING.md for the qualification procedure.
+AMD64 Docker containers. macOS Apple Silicon has completed a native Linux ARM64
+nine-target comparison end to end; its full release-candidate qualification gate
+remains required. The controller supports Python 3.11–3.14. Windows 11 with Docker
+Desktop target end-to-end qualification remains pending; host controller CI alone
+does not establish target support. See RELEASING.md for the qualification
+procedure.
 
 ## Interpretation and reproducibility
 

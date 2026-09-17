@@ -59,14 +59,14 @@ before syncing the environment; use the same clean commit on every host. See
 The examples below use `uv run hsb` from the checkout. With the installed release
 wheel, use `hsb` instead.
 
-The current v1 qualification scope is Linux x86-64. Other hosts remain
-unqualified for target execution until their end-to-end evidence is recorded:
+Current target-execution evidence covers Linux x86-64 and macOS Apple Silicon.
+Windows remains unqualified until its end-to-end evidence is recorded:
 
 | Host | Target container | Qualification |
 |---|---|---|
 | Linux x86-64 | `linux/amd64` | Nine-target integration qualified; final release gate required |
 | Windows 11 x86-64 with Docker Desktop | `linux/amd64` | Controller CI; target end-to-end qualification pending |
-| macOS Apple Silicon | `linux/arm64/v8` | Controller CI; native target end-to-end qualification pending |
+| macOS Apple Silicon | `linux/arm64/v8` | Controller CI and native nine-target comparison end-to-end tested; final release gate required |
 
 Numerical identity is required for deterministic reruns on the same platform,
 not between CPU architectures.
