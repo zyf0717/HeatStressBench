@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import json
 import os
 from collections.abc import Mapping
 from datetime import date
@@ -56,6 +57,8 @@ _PARQUET_FIELDS = {"float_type", "float_encoding"}
 _ANALYSIS_FIELDS = {"pairwise"}
 _PERFORMANCE_FIELDS = {"rounds", "warmup_cycles", "cycles", "cpu"}
 _PROVIDERS = set(provider_ids())
+INIT_DATASETS = ("generator-n", "decomposition-sweep", "csv", "nasa-power", "era5-global")
+INIT_PURPOSES = ("comparison", "decomposition", "performance")
 
 
 def _target_catalog() -> dict[str, dict[str, Any]]:
@@ -814,9 +817,62 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
     )
 
 
-def template_yaml() -> str:
+def template_yaml(
+    *,
+    dataset: str = "generator-n",
+    purpose: str = "comparison",
+    source_path: str | None = None,
+    mapping_path: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    output_root: str | None = None,
+) -> str:
+    if dataset not in INIT_DATASETS:
+        raise ValueError(f"unsupported initialization dataset: {dataset}")
+    if purpose not in INIT_PURPOSES:
+        raise ValueError(f"unsupported initialization purpose: {purpose}")
+    if purpose == "decomposition" and dataset != "decomposition-sweep":
+        raise ValueError("decomposition purpose requires dataset: decomposition-sweep")
+    if purpose != "decomposition" and dataset == "decomposition-sweep":
+        raise ValueError("dataset decomposition-sweep requires decomposition purpose")
+    if dataset == "csv" and source_path is None:
+        raise ValueError("CSV initialization requires a dataset path")
+    if dataset not in {"csv", "nasa-power", "era5-global"} and source_path is not None:
+        raise ValueError(f"dataset {dataset} does not accept a dataset path")
+    if dataset != "csv" and mapping_path is not None:
+        raise ValueError("a mapping path is supported only for CSV initialization")
+    if (date_from is None) != (date_to is None):
+        raise ValueError("initialization dates must be specified together")
+    if date_from is not None and date_to is not None:
+        if dataset not in {"nasa-power", "era5-global"}:
+            raise ValueError("initialization dates are supported only for NASA POWER and ERA5")
+        if date_from > date_to:
+            raise ValueError("initialization start date must not be after the end date")
+    if dataset in {"nasa-power", "era5-global"} and source_path is None and date_from is None:
+        raise ValueError("remote initialization without a dataset path requires a date range")
+    default_output_root = output_root is None
+    output_root = ".hsb/runs" if output_root is None else output_root
+    if not output_root.strip():
+        raise ValueError("initialization output root must be a non-empty path")
+
     catalog = _target_catalog()
     metric_operations = _metric_operations()
+    provider = "csv" if dataset == "csv" else _preset_catalog()[dataset]
+    dataset_lines = [
+        f"  {'provider' if dataset == 'csv' else 'preset'}: {dataset}",
+        *(
+            (f"  path: {json.dumps(source_path, ensure_ascii=False)}",)
+            if source_path is not None
+            else ()
+        ),
+        *(
+            (f"  mapping: {json.dumps(mapping_path, ensure_ascii=False)}",)
+            if mapping_path is not None
+            else ()
+        ),
+        *((f"  date_from: {date_from.isoformat()}",) if date_from is not None else ()),
+        *((f"  date_to: {date_to.isoformat()}",) if date_to is not None else ()),
+    ]
     target_lines = []
     for target_id in catalog:
         supports = ", ".join(_target_supports(catalog[target_id], metric_operations))
@@ -827,7 +883,7 @@ def template_yaml() -> str:
                 f"    supports: [{supports}]",
                 *(("    wind_height_m: 2",) if target_id in CONFIGURABLE_WIND_TARGETS else ()),
                 *(
-                    ("    wind_terrain: urban",)
+                    (f"    wind_terrain: {'auto' if provider == 'era5' else 'urban'}",)
                     if target_id in CONFIGURABLE_WIND_TERRAIN_TARGETS
                     else ()
                 ),
@@ -841,15 +897,16 @@ def template_yaml() -> str:
             "metric: wbgt",
             "",
             "dataset:",
-            "  preset: generator-n",
+            *dataset_lines,
             "",
             "targets:",
             *target_lines,
             "",
             "run:",
-            "  purpose: comparison",
-            "  output_root: .hsb/runs",
-            "  cycles: 1",
+            f"  purpose: {purpose}",
+            "  output_root: "
+            + (output_root if default_output_root else json.dumps(output_root, ensure_ascii=False)),
+            *(("  cycles: 1",) if purpose != "performance" else ()),
             "  workers: auto",
             "  materializers: auto",
             "  parquet:",
@@ -857,7 +914,19 @@ def template_yaml() -> str:
             "    float_encoding: byte_stream_split",
             "",
             "analysis:",
-            "  pairwise: true",
+            f"  pairwise: {'false' if purpose == 'performance' else 'true'}",
+            *(
+                (
+                    "",
+                    "performance:",
+                    "  rounds: 5",
+                    "  warmup_cycles: 1",
+                    "  cycles: 1",
+                    "  cpu: null",
+                )
+                if purpose == "performance"
+                else ()
+            ),
             "",
         ]
     )

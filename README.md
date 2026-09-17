@@ -75,15 +75,25 @@ See [RELEASING.md](RELEASING.md) for the cross-host qualification procedure.
 ## Quick start
 
 ```sh
-uv run hsb init run.yaml
-uv run hsb validate run.yaml
-uv run hsb doctor run.yaml
+uv run hsb init
+uv run hsb validate .hsb/configs/run.yaml
+uv run hsb doctor .hsb/configs/run.yaml
 ```
 
-`hsb init` produces a concise comparison configuration using a small generated
-dataset, all nine default target versions, WBGT, and pairwise analysis. Edit `dataset`,
-`targets`, and `run.output_root` as needed; set a target's `enabled` field to `false`
-to exclude it.
+In a terminal, `hsb init` first asks where to write the configuration (default
+`.hsb/configs/run.yaml`), guides you through purpose, dataset, and any required
+source or date fields, then asks for the run output root (default `.hsb/runs`). It
+generates provider-valid wind-terrain controls, all nine default target versions,
+WBGT, and compatible analysis settings. For unattended use, provide the selections
+explicitly; omitted config and output paths retain those defaults:
+
+```sh
+uv run hsb init --dataset generator-n --purpose comparison
+```
+
+See [Configuration](docs/configuration.md#initialization) for CSV, NASA POWER,
+ERA5, decomposition, and performance examples. Edit `targets` and
+`run.output_root` as needed; set a target's `enabled` field to `false` to exclude it.
 
 The first run acquires sources and builds missing Docker images for every enabled
 target, including Kong-Huber in the default configuration. This requires network
@@ -91,14 +101,16 @@ access and can take substantial time and disk space. Matching existing images
 are reused; no separate image-build command is needed:
 
 ```sh
-uv run hsb run run.yaml
+uv run hsb run .hsb/configs/run.yaml
 ```
 
-Relative input and output paths are resolved from the YAML file. The generated
-default is `output_root: .hsb/runs`. Each execution creates a unique, non-overwritten
-child below that root using local time (`wbgt-comparison-YYYYMMDD-HHMMSS`) and
-prints its exact path. A same-second collision receives `-1`, then `-2`; existing
-runs are never reused or overwritten.
+Paths supplied to `hsb init` are interpreted from the directory where the command
+is invoked, then stored relative to the generated YAML. Thus the default file
+`.hsb/configs/run.yaml` contains `output_root: "../runs"`, which runtime resolution
+maps to project-level `.hsb/runs`. Each execution creates a unique,
+non-overwritten child below that root using local time
+(`wbgt-comparison-YYYYMMDD-HHMMSS`) and prints its exact path. A same-second
+collision receives `-1`, then `-2`; existing runs are never reused or overwritten.
 
 Inspect or continue a run with:
 

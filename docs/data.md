@@ -46,7 +46,7 @@ installs all extras; for a minimal checkout environment, use:
 
 ```sh
 uv sync --locked --extra era5 --extra analysis
-uv run hsb doctor run.yaml
+uv run hsb doctor .hsb/configs/run.yaml
 ```
 
 An existing ERA5 acquisition or current NASA POWER acquisition or bundle can be
@@ -60,6 +60,10 @@ and `--to YYYY-MM`:
 hsb data acquire nasa-power OUTPUT --from 2024-12 --to 2025-01
 hsb data acquire era5-global OUTPUT --from 2024-12 --to 2025-01
 ```
+
+These acquisition-command values are calendar months. By contrast, `hsb init`
+and run YAML use inclusive daily `YYYY-MM-DD` ranges. See the
+[initialization matrix and examples](configuration.md#initialization).
 
 NASA POWER hourly UTC coverage begins at `2001-01`. ERA5 coverage begins at
 `1940-01`. No upper year is compiled into HeatStressBench; upstream availability
