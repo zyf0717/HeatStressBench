@@ -190,14 +190,22 @@ and runs. Its initial installation requires Windows elevation. Start Docker
 Desktop and open a new terminal after installation so that `docker` is available
 on `PATH`; verify the backend with `docker info` before preparing targets.
 
-The global ERA5 downloader uses a non-blocking OS-native file lock, including
-`msvcrt` byte-range locking on Windows, to reject concurrent writers to one
-acquisition directory. General CLI startup lazily imports global ERA5 support.
-Native Windows target checks currently leave their read-only staging files under
-`.hsb/work`; WSL 2 remains the clean execution path until cleanup clears Windows
-file attributes before removing those workspaces. Native test runs also require
-an LF-preserving checkout (`core.autocrlf=false`) for byte-canonical JSON and
-Windows Developer Mode or elevation for symlink-security tests.
+Use an LF-preserving checkout (`core.autocrlf=false`) for byte-canonical JSON;
+temporary target-source repositories configure their own LF-preserving checkout.
+Windows Developer Mode or elevation is needed for symlink-security tests.
+
+Shell-dispatch tests need Git for Windows' POSIX tools on `PATH`. For the standard
+Git installation, the tested PowerShell setup is:
+
+```powershell
+$env:Path = "$env:ProgramFiles\Git\usr\bin;$env:Path"
+$testRoot = Join-Path $env:USERPROFILE ('hsb-qa-' + [guid]::NewGuid().ToString('N').Substring(0,6))
+uv run pytest --basetemp $testRoot
+```
+
+The short pytest directory avoids Windows path-length failures. Host-native
+runtime tests may skip when tools are absent; use the separate
+[Docker qualification](RELEASING.md) to cover all target runtimes.
 
 ## Derived run analyses
 

@@ -7,33 +7,20 @@ release. Publication is a separate review action.
 
 ## Qualification scope
 
-Linux x86-64 with native `linux/amd64` Docker containers is the initial qualified
-target platform. macOS Apple Silicon has recorded a native `linux/arm64/v8`
-nine-target comparison run end to end; completing comparison, performance, and
-decomposition on the release candidate remains its final qualification gate.
-Windows 11 x86-64 with Docker Desktop's WSL 2 backend has also completed a native
-`linux/amd64` nine-target comparison end to end, including verification and
-pairwise analysis; its full release-candidate qualification gate remains required.
-Controller CI alone does not qualify target images. Record the host
-OS and actual Docker architecture with successful evidence before expanding a
-platform claim; emulated AMD64 execution on Apple Silicon is not native ARM64
-qualification.
+Linux x86-64 (`linux/amd64`) has nine-target integration coverage. macOS Apple
+Silicon (`linux/arm64/v8`) has nine-target comparison coverage; its full release
+gate remains pending. Windows 11 with Docker Desktop's WSL 2 backend
+(`linux/amd64`) has passed comparison, performance, decomposition, verification,
+analysis, recovery, determinism, packaging, and bounded native-fixture checks.
+Controller CI alone does not qualify target execution; emulated AMD64 on Apple
+Silicon does not establish native ARM64 coverage.
 
-Windows evidence recorded on 2026-09-17:
-
-- Host: Windows 11 Pro x86-64, build `10.0.26200.9457`; WSL `2.7.14.0`,
-  Linux kernel `6.18.33.2-2`; Docker Desktop `4.91.0` using WSL 2.
-- Controller: HeatStressBench `1.0.0`, clean commit
-  `d4858e060fc802b8340556d4e6108366ead3efb8`.
-- Run: `.hsb/runs/wbgt-comparison-20260917-194600`, NASA POWER
-  `2025-01-01` through `2025-12-31`, 102,723 accepted rows.
-- All nine target units succeeded and were verified, with `linux/amd64` image
-  platforms recorded in the manifest; pairwise analysis succeeded. A full
-  `hsb verify RUN --workers 2` also succeeded.
-
-This records comparison coverage; performance, decomposition, and the remaining
-release-candidate checks below still apply. Run artifacts remain local under
-ignored `.hsb/` storage.
+Windows checks passed on 2026-09-17 using Windows 11 Pro build `26200.9457`,
+WSL `2.7.14.0`, and Docker Desktop `4.91.0`. The offline suite had 755 passes and
+84 skips. Native fixtures used real NASA POWER data and synthetic ERA5 NetCDF;
+CDS download and production GURS acquisition were not exercised. Detailed
+revision, run, and verification records remain local at
+`.hsb/qualification/windows-38c4f5c/qualification-summary.json`.
 
 ## Candidate checkout and offline checks
 
