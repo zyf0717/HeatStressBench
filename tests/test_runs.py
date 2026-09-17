@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,6 +53,79 @@ def _state(root: Path) -> dict[str, object]:
 
 def _state_bytes(root: Path) -> bytes:
     return canonical_json(_state(root))
+
+
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_target_source_preserves_bytes_with_windows_git_defaults(
+    tmp_path: Path, monkeypatch, autocrlf: str
+) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("Git is required for source acquisition")
+    global_config = tmp_path / "gitconfig"
+    global_config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    git("-C", str(upstream), "init", "--quiet")
+    git("-C", str(upstream), "config", "core.autocrlf", "false")
+    git("-C", str(upstream), "config", "core.eol", "lf")
+    files = {
+        ".gitattributes": b"attributed.pyx text\nraw.bin -text\n",
+        "WBGT.pyx": b"# pinned source\nvalue = 1\n",
+        "attributed.pyx": b"# explicitly text\nvalue = 2\n",
+        "raw.bin": b"\x00preserve\r\nbytes\n",
+    }
+    for name, content in files.items():
+        (upstream / name).write_bytes(content)
+    git("-C", str(upstream), "add", ".")
+    git(
+        "-C",
+        str(upstream),
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "-m",
+        "Pinned source",
+    )
+    commit = git("-C", str(upstream), "rev-parse", "HEAD")
+    global_bytes = f"[core]\n\tautocrlf = {autocrlf}\n\teol = crlf\n".encode()
+    global_config.write_bytes(global_bytes)
+    control = tmp_path / "control"
+    git("clone", "--quiet", str(upstream), str(control))
+    assert (control / "attributed.pyx").read_bytes() == files["attributed.pyx"].replace(
+        b"\n", b"\r\n"
+    )
+    monkeypatch.setattr(
+        run_resolution,
+        "check_target",
+        lambda *args: {
+            "recipe": {
+                "acquisition": {"mode": "git-exact-commit", "url": str(upstream)},
+                "revision": {"commit": commit},
+            }
+        },
+    )
+
+    source = run_resolution.target_source("kong-huber-pywbgt", "v1.0.0", tmp_path)
+
+    assert source is not None
+    for name, content in files.items():
+        assert (source / name).read_bytes() == content
+    assert git("-C", str(source), "rev-parse", "HEAD") == commit
+    assert global_config.read_bytes() == global_bytes
 
 
 def test_external_dataset_source_is_resolved_by_content_identity(

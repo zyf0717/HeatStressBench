@@ -312,6 +312,9 @@ def target_source(target: str, version: str, workspace: Path) -> Path | None:
     source.mkdir()
     commands = (
         ["git", "-C", str(source), "init", "--quiet"],
+        # Preserve pinned source hashes across host Git line-ending defaults.
+        ["git", "-C", str(source), "config", "--local", "core.autocrlf", "false"],
+        ["git", "-C", str(source), "config", "--local", "core.eol", "lf"],
         ["git", "-C", str(source), "fetch", "--quiet", "--depth=1", url, commit],
         ["git", "-C", str(source), "checkout", "--quiet", "--detach", commit],
     )
