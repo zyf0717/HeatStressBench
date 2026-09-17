@@ -78,8 +78,25 @@ write_result <- function(stream, cycle, row_ids, ordinals, result, purpose) {
   }
 }
 
-# Hash stdin so sha256sum never prefixes the digest to escape a filename.
-sha256 <- function(path) strsplit(system2("sha256sum", stdin = path, stdout = TRUE), "[[:space:]]+")[[1L]][[1L]]
+# Hash stdin so checksum tools never prefix the digest to escape a filename.
+sha256 <- function(path) {
+  command <- unname(Sys.which("sha256sum"))
+  arguments <- character()
+  if (!nzchar(command)) {
+    command <- unname(Sys.which("shasum"))
+    arguments <- c("-a", "256")
+  }
+  if (!nzchar(command)) fail("SHA-256 utility is unavailable")
+  output <- suppressWarnings(system2(command, arguments, stdin = path, stdout = TRUE,
+                                     stderr = TRUE))
+  status <- attr(output, "status")
+  if ((!is.null(status) && status != 0L) || length(output) == 0L) {
+    fail("SHA-256 utility failed")
+  }
+  digest <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  if (!grepl("^[0-9A-Fa-f]{64}$", digest)) fail("SHA-256 utility returned invalid output")
+  tolower(digest)
+}
 
 main <- function(args) {
   if (length(args) != 6L) fail("expected INPUT OUTPUT_DIR TARGET PURPOSE CYCLES RUN_CONFIG")

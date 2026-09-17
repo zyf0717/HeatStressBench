@@ -331,7 +331,7 @@ prepare <- function(...) {
         .read_text()
         .replace("/opt/adapter.R", adapter.as_posix())
     )
-    # A backslash exercises sha256sum filename escaping on POSIX and Windows.
+    # A backslash exercises checksum filename escaping across supported hosts.
     config = tmp_path / "config\\input.json"
     config.parent.mkdir(exist_ok=True)
     config.write_text("{}")

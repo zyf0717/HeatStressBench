@@ -391,6 +391,8 @@ def test_r_component_serializer_is_vectorized_and_bounded() -> None:
     assert "by = SERIALIZATION_CHUNK_ROWS" in source
     assert 'writeLines(do.call(paste, c(columns, sep = ",")), stream)' in source
     assert 'fields[ok] <- sprintf("%.17g"' in source
+    assert 'Sys.which("sha256sum")' in source
+    assert 'Sys.which("shasum")' in source
 
 
 def test_r_purposes_share_the_same_bounded_serializer() -> None:
