@@ -1,5 +1,9 @@
 # HeatStressBench
 
+[![CI](https://github.com/zyf0717/HeatStressBench/workflows/CI/badge.svg)](https://github.com/zyf0717/HeatStressBench/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python: 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](pyproject.toml)
+
 HeatStressBench is a local application for executing and comparing nine outdoor
 Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
 versions, target-effective scientific controls, images, execution, verification,
