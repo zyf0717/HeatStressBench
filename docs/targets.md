@@ -1,6 +1,6 @@
 # Targets
 
-The release packages nine WBGT targets: Argonne C, mdljts/wbgt, Kwodzicki
+The distribution packages nine WBGT targets: Argonne C, mdljts/wbgt, Kwodzicki
 pywbgt, thermofeel, Kong-Huber PyWBGT, the CRAN package meteor, HeatStress,
 HeatStressR, and HeatStress.jl.
 `hsb init` writes explicit default versions so a saved config cannot silently
@@ -19,7 +19,7 @@ a registry Git tree for Julia, or a Git tree/blob/file identity for source targe
 Builds verify these identities before installation. Platform-specific wheels,
 binaries, and image digests are deliberately excluded from the catalogue.
 `hsb targets --json` emits the resolved catalogue/entry digests, adapter profile,
-tested coverage, and portable source identity used to generate a release BOM.
+tested coverage, and portable source identity used to generate a software BOM.
 
 A tested combination means that the listed upstream identity and adapter profile
 has completed HeatStressBench execution and result-contract verification for both

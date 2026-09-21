@@ -42,7 +42,7 @@ or runtime defaults for fields resolved into the run manifest.
 Adapter implementation lives in `app/resources/adapter-shared/` and one primary
 `targets/<target>/adapters/adapter.<language>` per target. See the
 [runner contract](../src/heatstressbench/app/resources/adapter-shared/README.md)
-for hook ownership, timing boundaries, and qualification requirements. Dataset
+for hook ownership, timing boundaries, and validation requirements. Dataset
 profiles select target-owned controls, not separate adapter executables. Keep
 scientific branches out of shared runners. The mdljts C diagnostic helper and
 build-time equivalence checks remain separate native/verification sources.

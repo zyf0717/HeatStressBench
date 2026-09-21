@@ -1,5 +1,9 @@
 # HeatStressBench
 
+[![CI](https://github.com/zyf0717/HeatStressBench/workflows/CI/badge.svg)](https://github.com/zyf0717/HeatStressBench/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python: 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](pyproject.toml)
+
 HeatStressBench is a local application for executing and comparing nine outdoor
 Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
 versions, target-effective scientific controls, images, execution, verification,
@@ -11,17 +15,7 @@ that agreement establishes correctness.
 ## Installation
 
 HeatStressBench supports CPython 3.11 through 3.14. Target execution also requires
-a running Docker daemon using Linux containers. Releases are tagged and published
-through [GitHub Releases](https://github.com/zyf0717/HeatStressBench/releases), not
-PyPI; binary and Python-package assets are not uploaded. Install a release from
-its source tag:
-
-```sh
-git clone --config core.autocrlf=false --branch v1.0.0 --depth 1 \
-  https://github.com/zyf0717/HeatStressBench.git
-cd HeatStressBench
-uv tool install ".[analysis]"
-```
+a running Docker daemon using Linux containers.
 
 NASA POWER comparison output additionally requires the `parquet` extra; ERA5
 requires the `era5` extra.
@@ -56,25 +50,8 @@ and all controller extras are installed through uv; no environment activation is
 needed. These checks do not build target images. See
 [CONTRIBUTING.md](CONTRIBUTING.md#windows) for Windows symlink-test permissions.
 
-For candidate testing, check out the required branch or commit after cloning and
-before syncing the environment; use the same clean commit on every host. See
-[RELEASING.md](RELEASING.md) for the full qualification procedure.
-
 The examples below use `uv run hsb` from the checkout. With a tool installation,
 use `hsb` instead.
-
-Current target-execution evidence covers Linux x86-64, Windows 11 x86-64 with
-Docker Desktop's WSL 2 backend, and macOS Apple Silicon:
-
-| Host | Target container | Qualification |
-|---|---|---|
-| Linux x86-64 | `linux/amd64` | Release ready |
-| Windows 11 x86-64 with Docker Desktop (WSL 2) | `linux/amd64` | Release ready |
-| macOS Apple Silicon | `linux/arm64/v8` | Release ready |
-
-Numerical identity is required for deterministic reruns on the same platform,
-not between CPU architectures.
-See [RELEASING.md](RELEASING.md) for the cross-host qualification procedure.
 
 ## Quick start
 
@@ -141,7 +118,7 @@ it proceeds directly to verification and finalization without rerunning targets.
 - [Runs and reproducibility](docs/runs.md): manifests, resume, verification, and retained evidence.
 - [Targets](docs/targets.md) and [WBGT analysis](docs/wbgt.md): target behavior and result interpretation.
 - [Architecture](docs/architecture.md) and [Execution](docs/execution.md): implementation and diagnostics.
-- [Contributing](CONTRIBUTING.md) and [Releasing](RELEASING.md): development and cross-OS qualification.
+- [Contributing](CONTRIBUTING.md): development workflow and cross-platform testing.
 
 The stable v1 public surface is the documented `hsb` CLI, schema-9.0 YAML, and
 documented run/result artifacts. Modules below `heatstressbench.app` and

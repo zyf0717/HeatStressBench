@@ -2,7 +2,7 @@
 
 Start with the [setup and quick start](../README.md#setup-from-a-clone), then
 edit the YAML written by `uv run hsb init`. Commands here use the
-checkout environment; with an installed release wheel, use `hsb` instead of
+checkout environment; with an installed wheel, use `hsb` instead of
 `uv run hsb`.
 
 The generated schema `9.0` file selects:
@@ -129,7 +129,7 @@ Dataset fields are closed and provider-specific:
 | Local CSV | `provider: csv` | Required file | Optional JSON | No | comparison, performance | `urban` |
 | NASA POWER | `preset: nasa-power` | Optional acquisition | No | Required without `path`; optional paired window with `path` | comparison, performance | `urban` |
 | ERA5 global | `preset: era5-global` | Optional acquisition | No | Required without `path`; optional paired window with `path` | comparison, performance | `auto` |
-| NetCDF | `provider: netcdf` | Defined by schema | No | No | Not executable in this release | N/A |
+| NetCDF | `provider: netcdf` | Defined by schema | No | No | Not executable | N/A |
 
 Exactly one of `dataset.preset` or `dataset.provider` is required. Stored relative
 paths are resolved from the configuration file. `date_from` and `date_to` are

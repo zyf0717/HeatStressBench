@@ -65,8 +65,8 @@ runner changes invalidate affected image identities. No per-dataset image exists
 
 Test target hooks against controlled kernels, including non-finite results,
 pressure sweeps, mixed terrain, multiple cycles and evidence-disabled calls. Test
-serialization across chunk boundaries. Qualify baseline/candidate images on all
+serialization across chunk boundaries. Validate baseline/candidate images on all
 supported profile/purpose combinations under matching upstream/runtime versions;
 compare schemas and values exactly, then run build-time equivalence checks and the
-full controller suite. ERA5 qualification uses seasonal real-data samples unless
+full controller suite. ERA5 validation uses seasonal real-data samples unless
 an annual run is explicitly requested.

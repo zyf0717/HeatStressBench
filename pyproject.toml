@@ -73,8 +73,6 @@ include = [
   "CONTRIBUTING.md",
   "RELICENSING.md",
   "README.md",
-  "RELEASING.md",
-  "RELEASE_NOTES.md",
   "SECURITY.md",
   "THIRD_PARTY.md",
   "docs",

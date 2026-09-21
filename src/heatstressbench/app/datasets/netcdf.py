@@ -19,5 +19,5 @@ class NetCdfUnsupportedError(RuntimeError):
 
 def prepare(_config: NetCdfProviderConfig) -> None:
     raise NetCdfUnsupportedError(
-        "NetCDF input is defined by schema version 1 but is not executable in this release."
+        "NetCDF input is defined by schema version 1 but is not executable."
     )

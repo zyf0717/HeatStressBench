@@ -16,4 +16,4 @@ Host-side wind-height projection uses thermofeel 2.3.0 and earthkit-meteo
 
 Liljegren-derived targets retain the required UChicago Argonne acknowledgment
 in their packaged notices. Catalog licensing metadata is descriptive and does
-not imply endorsement or scientific qualification.
+not imply endorsement or scientific validation.

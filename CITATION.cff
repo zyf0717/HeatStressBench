@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use HeatStressBench, cite the software release and the target implementations you evaluate."
+message: "If you use HeatStressBench, cite the software and the target implementations you evaluate."
 title: HeatStressBench
 type: software
 authors:
