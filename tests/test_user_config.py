@@ -862,7 +862,7 @@ def test_netcdf_has_explicit_unsupported_diagnostic(tmp_path: Path) -> None:
     diagnostics = _diagnostics(_write_config(tmp_path / "run.yaml", content))
     diagnostic = next(item for item in diagnostics if item.code == "NETCDF_UNSUPPORTED")
     assert diagnostic.summary == (
-        "NetCDF input is defined by schema version 1 but is not executable in this release."
+        "NetCDF input is defined by schema version 1 but is not executable."
     )
 
 

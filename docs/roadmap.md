@@ -1,6 +1,6 @@
 # Deferred scope
 
-The initial release intentionally defers a graphical interface, remote scheduler,
+The initial version intentionally defers a graphical interface, remote scheduler,
 multi-user authentication, arbitrary climate-NetCDF interpretation, arbitrary
 additional NASA POWER or ERA5 query dimensions, additional heat-stress metrics, runtime
 plugin discovery, a public third-party provider API, fuzzy CSV inference, and

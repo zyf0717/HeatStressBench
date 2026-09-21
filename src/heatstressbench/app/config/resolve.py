@@ -122,7 +122,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                 "CONFIG_SCHEMA",
                 f"Unsupported metric: {metric!r}",
                 field="metric",
-                hint="This release executes only `wbgt`.",
+                hint="Only `wbgt` is executable.",
             )
         )
 
@@ -251,7 +251,7 @@ def resolve_config(loaded: LoadedYaml, *, check_environment: bool = True) -> Res
                     _diagnostic(
                         loaded,
                         "NETCDF_UNSUPPORTED",
-                        "NetCDF input is defined by schema version 1 but is not executable in this release.",
+                        "NetCDF input is defined by schema version 1 but is not executable.",
                         field="dataset.provider",
                     )
                 )

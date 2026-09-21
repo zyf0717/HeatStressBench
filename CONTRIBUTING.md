@@ -55,7 +55,7 @@ Examples:
 
 ```text
 fix(adapter): preserve row status after batch failure
-docs: document target qualification workflow
+docs: document target validation workflow
 feat(cli)!: require explicit dataset selection
 ```
 
@@ -170,8 +170,8 @@ When updating a target:
 2. Record its portable hash/tree identity and adapter profile in `versions.yaml`.
 3. Verify the source inside the image build before installation.
 4. Run catalogue/provenance tests and all nine-target Generator-N and
-   decomposition qualification on each claimed architecture.
-5. Generate `hsb targets --json` for release evidence; never maintain a second
+   decomposition tests on each supported architecture.
+5. Generate `hsb targets --json` for provenance evidence; never maintain a second
    target lockfile manually.
 
 Purpose adapters must not repeat a native solver pass when the target's returned
@@ -180,8 +180,6 @@ tests against the target's direct API across representative, boundary, and failu
 inputs, including status propagation. Internal target APIs require an immutable
 version pin, the narrowest practical import surface, and explicit recipe and
 capability provenance.
-
-See [RELEASING.md](RELEASING.md) for release-candidate and go-live gates.
 
 ## Windows
 
@@ -204,8 +202,8 @@ uv run pytest --basetemp $testRoot
 ```
 
 The short pytest directory avoids Windows path-length failures. Host-native
-runtime tests may skip when tools are absent; use the separate
-[Docker qualification](RELEASING.md) to cover all target runtimes.
+runtime tests may skip when tools are absent; exercise all target runtimes with
+Docker separately.
 
 ## Derived run analyses
 

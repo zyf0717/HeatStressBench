@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The latest published `1.x` release receives security fixes. Unreleased branches
+The latest published `1.x` version receives security fixes. Development branches
 and historical run artifacts are not supported distributions.
 
 ## Reporting a vulnerability
