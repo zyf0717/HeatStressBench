@@ -18,6 +18,19 @@ from heatstressbench.framework.records import canonical_json, read_object, sha25
 _OPERATION = "liljegren-outdoor-wbgt-v1"
 TARGET_CONFIGURATION_FORMAT_VERSION = 3
 _REALISTIC_CONTROLS = {
+    "heatmetrics": {
+        "air_temperature_c",
+        "dew_point_c",
+        "direct_radiation",
+        "globe_diameter_m",
+        "minimum_wind_speed_m_s",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "vertical_temperature_difference_c",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
     "heatstress": {
         "air_temperature_c",
         "dew_point_c",
@@ -95,6 +108,16 @@ _REALISTIC_CONTROLS = {
         "wind_measurement_height_m",
         "wind_speed_10m_m_s",
     },
+    "lwbgt": {
+        "air_temperature_c",
+        "dew_point_c",
+        "pressure_hpa",
+        "solar_geometry_midpoint",
+        "solar_radiation_w_m2",
+        "vertical_temperature_difference_c",
+        "wind_measurement_height_m",
+        "wind_speed_10m_m_s",
+    },
     "thermofeel": {
         "air_temperature_c",
         "dew_point_c",
@@ -146,6 +169,24 @@ _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL = {
     "value": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
 }
 _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
+    "heatmetrics": {
+        "humidity_mapping": "heatmetrics-pressure-enhanced-esat-ratio-v1",
+        "minimum_wind_speed_m_s": "0.5",
+        "solar_geometry": "heatmetrics-hour-integrated-cosine",
+        "terrain": "urban",
+        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
+        ),
+        "vertical_temperature_difference_provenance": (
+            "heatstressbench-supplied-missing-input-assumption"
+        ),
+        "vertical_temperature_difference_rationale": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
+        ),
+        "wind_measurement_height_m": "10",
+        "workers": "1",
+    },
     "heatstress": {
         "direct_fraction": "0.8-fixed",
         "pressure_hpa": "1010-fixed",
@@ -226,6 +267,23 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         },
         "workers": "1",
     },
+    "lwbgt": {
+        "averaging_period_minutes": "0",
+        "radiation_partition": "target-derived",
+        "terrain": "urban",
+        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
+        ),
+        "vertical_temperature_difference_provenance": (
+            "heatstressbench-supplied-missing-input-assumption"
+        ),
+        "vertical_temperature_difference_rationale": (
+            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
+        ),
+        "wind_measurement_height_m": "10",
+        "workers": "1",
+    },
     "thermofeel": {
         "wind_measurement_height_m": "10-fixed",
         "wind_scaling": "liljegren",
@@ -234,6 +292,7 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
 }
 _MAPPING_REVISIONS = {
     "nasa-power": {
+        "heatmetrics": "heatmetrics-nasa-power-native-v1",
         "heatstress": "heatstress-nasa-power-native-v4",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
         "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v3",
@@ -242,9 +301,11 @@ _MAPPING_REVISIONS = {
         "meteor": "meteor-nasa-power-native-v1",
         "kong-huber-pywbgt": "kong-huber-pywbgt-nasa-power-native-v3",
         "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v3",
+        "lwbgt": "lwbgt-nasa-power-native-v1",
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
     "era5": {
+        "heatmetrics": "heatmetrics-era5-global-native-v1",
         "heatstress": "heatstress-era5-global-native-v4",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
         "heatstress-jl": "heatstress-jl-era5-global-wind-height-v4",
@@ -253,10 +314,12 @@ _MAPPING_REVISIONS = {
         "meteor": "meteor-era5-global-native-v2",
         "kong-huber-pywbgt": "kong-huber-pywbgt-era5-global-native-v3",
         "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v3",
+        "lwbgt": "lwbgt-era5-global-native-v1",
         "thermofeel": "thermofeel-era5-global-native-v2",
     },
 }
 _DECOMPOSITION_DIRECT = {
+    "heatmetrics": {"kind": "row-varying"},
     "heatstress": {"kind": "fixed", "value": "0.8"},
     "heatstress-r": {"kind": "row-varying"},
     "heatstress-jl": {"kind": "derived", "policy": "liljegren-clearness"},
@@ -265,6 +328,7 @@ _DECOMPOSITION_DIRECT = {
     "meteor": {"kind": "fixed", "value": "0.8"},
     "kong-huber-pywbgt": {"kind": "derived", "policy": "kong-native-fdir"},
     "kwodzicki-pywbgt": {"kind": "derived", "policy": "kwodzicki-pywbgt-clearness"},
+    "lwbgt": {"kind": "derived", "policy": "calc_solar_parameters"},
     "thermofeel": {
         "kind": "row-varying-transformed",
         "policy": "clamp-0-0.9-and-low-solar-zero",
@@ -338,6 +402,8 @@ def _row_effective(variant: str, control: str) -> dict[str, object]:
 def _realistic_control(variant: str, target: str, control: str) -> dict[str, object]:
     if control == "vertical_temperature_difference_c" and target in {
         "argonne-liljegren-c",
+        "heatmetrics",
+        "lwbgt",
         "mdljts-wbgt",
     }:
         effective = dict(_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL)
@@ -345,6 +411,8 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
         interpretation, unit, value = _SCALARS[control]
         if control == "minimum_wind_speed_m_s" and target == "heatstress-jl":
             interpretation = "minimum solver wind speed after height adjustment"
+        elif control == "minimum_wind_speed_m_s" and target == "heatmetrics":
+            value = "0.5"
         effective: dict[str, object] = {
             "interpretation": interpretation,
             "kind": "scalar",

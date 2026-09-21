@@ -14,6 +14,7 @@ def test_resource_index_is_complete() -> None:
     assert ids("metrics") == ["wbgt"]
     assert set(ids("targets")) == {
         "heatstress",
+        "heatmetrics",
         "heatstress-jl",
         "heatstress-r",
         "argonne-liljegren-c",
@@ -21,6 +22,7 @@ def test_resource_index_is_complete() -> None:
         "meteor",
         "kong-huber-pywbgt",
         "kwodzicki-pywbgt",
+        "lwbgt",
         "thermofeel",
     }
     assert set(ids("presets")) == {

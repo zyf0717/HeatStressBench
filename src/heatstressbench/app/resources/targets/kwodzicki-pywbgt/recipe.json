@@ -25,7 +25,7 @@
     "redistribute_image": false,
     "redistribute_source": false
   },
-  "order": 3,
+  "order": 7,
   "provenance": {
     "canonical_repository": "https://github.com/kwodzicki/pywbgt",
     "publisher": "Kyle R. Wodzicki",

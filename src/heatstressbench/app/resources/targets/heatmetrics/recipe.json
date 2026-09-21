@@ -1,0 +1,54 @@
+{
+  "acquisition": {
+    "mode": "r-source-archive-exact-version",
+    "package": "heatmetrics",
+    "retention": "local-work-only",
+    "url": "https://figshare.com/articles/code/heatmetrics_R_Package/19739965"
+  },
+  "citations": [
+    {
+      "doi": "10.1038/s41597-022-01405-3",
+      "title": "Wet-Bulb Globe Temperature, Universal Thermal Climate Index, and Other Heat Metrics for US Counties, 2000-2020"
+    },
+    {
+      "doi": "10.6084/m9.figshare.19739965.v2",
+      "title": "heatmetrics R Package"
+    }
+  ],
+  "comparison_interface": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "expression": "0.1 * air_temperature_c + 0.2 * Tglobe + 0.7 * Twb",
+    "symbols": ["heatmetrics::Tglobe", "heatmetrics::Twb"],
+    "stability": "public"
+  },
+  "display_name": "heatmetrics 1.0",
+  "format_version": 1,
+  "id": "heatmetrics",
+  "license": {
+    "component": "LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "concluded": "GPL-3.0-only AND LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "declared": "GPL-3",
+    "distribution_metadata": "CC-BY-4.0",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "order": 2,
+  "provenance": {
+    "figshare_article": "https://figshare.com/articles/code/heatmetrics_R_Package/19739965",
+    "figshare_file_id": "36838296",
+    "publisher": "Keith Spangler"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbols": ["wbgt", "Tglobe", "Twb", "calc_cza_int", "calc_solar_parameters"],
+    "url": "https://figshare.com/articles/code/heatmetrics_R_Package/19739965"
+  },
+  "repository": {
+    "canonical": false,
+    "url": "https://figshare.com/articles/code/heatmetrics_R_Package/19739965"
+  },
+  "runtime": {
+    "compatibility": "R",
+    "resolution": "fixed-source-archive"
+  }
+}

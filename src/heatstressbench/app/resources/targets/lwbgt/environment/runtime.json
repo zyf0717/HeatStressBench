@@ -1,0 +1,11 @@
+{
+  "format_version": 1,
+  "informational": true,
+  "runtime_compatibility": "CPython >=3.10; native C shared library",
+  "tested": {
+    "base_image": "python:3.12.14-slim",
+    "python": "3.12.14",
+    "target_package": "lwbgt",
+    "target_version": "0.4.0"
+  }
+}

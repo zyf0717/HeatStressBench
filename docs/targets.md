@@ -1,8 +1,8 @@
 # Targets
 
-The distribution packages nine WBGT targets: Argonne C, mdljts/wbgt, Kwodzicki
-pywbgt, thermofeel, Kong-Huber PyWBGT, the CRAN package meteor, HeatStress,
-HeatStressR, and HeatStress.jl.
+The distribution packages eleven WBGT targets in alphabetical target-ID order:
+Argonne C, heatmetrics, HeatStress, HeatStress.jl, HeatStressR, Kong-Huber PyWBGT,
+Kwodzicki pywbgt, lwbgt, mdljts/wbgt, meteor, and thermofeel.
 `hsb init` writes explicit default versions so a saved config cannot silently
 follow catalogue updates.
 
@@ -28,9 +28,11 @@ targets, scientific correctness, coverage of every input/date range, portability
 to every platform, or support for any unlisted pair. A dataset is either a
 packaged preset ID or `csv`; its provider is derived rather than duplicated.
 
-R package targets resolve configured repositories in order. HeatStressR checks
+R registry targets resolve configured repositories in order. HeatStressR checks
 CRAN current and archive sources before its r-universe repository; unlisted
 versions bind the selected source URL and SHA-256 into the image build.
+The fixed heatmetrics 1.0 Figshare v2 archive is acquired only from its catalogued
+HTTPS URL and verified against its source SHA-256; it has no optimistic unlisted-version path.
 PyPI targets resolve and verify the canonical sdist and compile it for the native
 container architecture instead of selecting a platform wheel.
 
@@ -75,8 +77,8 @@ flowchart TD
 HeatStress, HeatStressR, and meteor accept `wind_height_m: 2` or `10` in run
 YAML. For generated, CSV, decomposition, and ERA5 data, 2 m wind is projected
 from canonical 10 m wind with Thermofeel's public Liljegren conversion and
-earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. HeatStress.jl,
-Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept `wind_terrain: urban`,
+earthkit-meteo solar geometry. NASA POWER uses native `WS2M`. Argonne C,
+heatmetrics, HeatStress.jl, Kwodzicki pywbgt, lwbgt, and mdljts/wbgt accept `wind_terrain: urban`,
 `rural`, or `auto`; omission defaults to `auto`, which requires ERA5.
 Auto supplies per-row urban flags from the GURS 2020 mode on the ERA5 grid.
 Explicit settings override the raster and are required for non-ERA5 runs. They
@@ -99,13 +101,18 @@ to obtain all three retained values:
 | HeatStressR | `wbgt.Liljegren` result | One vector call per cycle | Direct result |
 | HeatStress.jl | Target component result | One vector call per cycle | Direct result |
 | Argonne C | Target component ABI | One native component call per row | Direct result |
+| heatmetrics 1.0 | Public `heatmetrics::Tglobe`/`heatmetrics::Twb` | One call to each component per row and cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | mdljts/wbgt 1.2 | Public `wbgt::wbgt` result | One vector call per cycle | Direct result |
 | thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per invocation | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per invocation | Direct result |
+| lwbgt 0.4.0 | Public `lwbgt.calculate_batch` result | One native serial batch call per invocation | Direct result |
 | Kong-Huber PyWBGT v1.0.0 | Public `Tg_Liljegren` and `Tnwb_Liljegren` functions | One Tg and one Tnwb call per bounded exact-location or exact-timestamp partition | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 | meteor | Public `meteor::Tg` and `meteor::Tnwb` | One call to each component per latitude group and cycle | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
 
-Argonne and mdljts share a solver lineage but not numerical precision: the
+Argonne, lwbgt, and mdljts share a solver lineage. lwbgt 0.4.0 is an optimized
+single-precision derivative qualified for exact compatibility with Argonne under
+matched compiler controls; it is retained as a distinct packaged/runtime performance target,
+not as independent numerical-model evidence. Argonne and mdljts do not share numerical precision: the
 original uses floats and the port uses doubles, so their `0.02 C` convergence
 test can stop on adjacent iterations. In a 2025 NASA POWER run, Shanghai row
 `power-shanghai-2025071704` differed by `0.009384 C` in Tnwb and `0.006580 C` in

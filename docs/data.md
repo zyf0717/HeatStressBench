@@ -115,7 +115,7 @@ Standalone descriptor verification likewise requires
 
 ## Automatic ERA5 wind terrain
 
-For Argonne C, HeatStress.jl, Kwodzicki pywbgt, and mdljts/wbgt,
+For Argonne C, heatmetrics, HeatStress.jl, Kwodzicki pywbgt, lwbgt, and mdljts/wbgt,
 `wind_terrain: auto` (the default) derives one boolean per ERA5 cell from
 [GURS_2020.tif](https://zenodo.org/records/11160893). Class 1 is urban, class 2
 is rural, and declared nodata 127 is excluded. Rasterio's `Resampling.mode`

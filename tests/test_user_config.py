@@ -75,14 +75,16 @@ def test_generated_template_is_deterministic_and_resolves(tmp_path: Path) -> Non
     assert resolved.parquet.float_encoding == "byte_stream_split"
     assert [target.id for target in resolved.enabled_targets] == [
         "argonne-liljegren-c",
-        "mdljts-wbgt",
-        "kwodzicki-pywbgt",
-        "thermofeel",
-        "kong-huber-pywbgt",
-        "meteor",
+        "heatmetrics",
         "heatstress",
-        "heatstress-r",
         "heatstress-jl",
+        "heatstress-r",
+        "kong-huber-pywbgt",
+        "kwodzicki-pywbgt",
+        "lwbgt",
+        "mdljts-wbgt",
+        "meteor",
+        "thermofeel",
     ]
     assert all(
         value > 0
@@ -627,14 +629,16 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     }
     assert [target["id"] for target in result["targets"]] == [
         "argonne-liljegren-c",
-        "mdljts-wbgt",
-        "kwodzicki-pywbgt",
-        "thermofeel",
-        "kong-huber-pywbgt",
-        "meteor",
+        "heatmetrics",
         "heatstress",
-        "heatstress-r",
         "heatstress-jl",
+        "heatstress-r",
+        "kong-huber-pywbgt",
+        "kwodzicki-pywbgt",
+        "lwbgt",
+        "mdljts-wbgt",
+        "meteor",
+        "thermofeel",
     ]
     terrain = {
         target["id"]: target["wind_terrain"]
@@ -643,19 +647,21 @@ def test_validate_json_reports_resolved_values(tmp_path: Path, capsys, monkeypat
     }
     assert terrain == {
         "argonne-liljegren-c": "urban",
+        "heatmetrics": "urban",
         "heatstress-jl": "urban",
         "kwodzicki-pywbgt": "urban",
+        "lwbgt": "urban",
         "mdljts-wbgt": "urban",
     }
 
 
 def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Path) -> None:
     generated = template_yaml()
-    assert generated.count("    wind_terrain: urban\n") == 4
+    assert generated.count("    wind_terrain: urban\n") == 6
 
     omitted = generated.replace("    wind_terrain: urban\n", "")
     diagnostics = _diagnostics(_write_config(tmp_path / "non-era5-default.yaml", omitted))
-    assert sum(item.field.endswith(".wind_terrain") for item in diagnostics if item.field) == 4
+    assert sum(item.field.endswith(".wind_terrain") for item in diagnostics if item.field) == 6
     omitted = omitted.replace(
         "preset: generator-n", "preset: era5-global\n  date_from: 2025-01-01\n  date_to: 2025-01-01"
     )
@@ -668,8 +674,10 @@ def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Pat
         if target.wind_terrain is not None
     } == {
         "argonne-liljegren-c": "auto",
+        "heatmetrics": "auto",
         "heatstress-jl": "auto",
         "kwodzicki-pywbgt": "auto",
+        "lwbgt": "auto",
         "mdljts-wbgt": "auto",
     }
 
@@ -692,7 +700,7 @@ def test_selectable_wind_terrain_defaults_and_validates_per_target(tmp_path: Pat
     )
     diagnostics = _diagnostics(_write_config(tmp_path / "fixed.yaml", fixed))
     assert any(
-        item.code == "CONFIG_INCOMPATIBLE_FIELDS" and item.field == "targets[3].wind_terrain"
+        item.code == "CONFIG_INCOMPATIBLE_FIELDS" and item.field == "targets[10].wind_terrain"
         for item in diagnostics
     )
 

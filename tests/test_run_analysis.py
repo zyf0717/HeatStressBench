@@ -73,6 +73,7 @@ def _write_state(root: Path, run_id: str, units: dict[str, dict[str, object]]) -
 
 
 OFFSETS = {
+    "heatmetrics": 2.5,
     "heatstress": 0.0,
     "heatstress-r": 0.5,
     "heatstress-jl": 0.25,
@@ -80,6 +81,7 @@ OFFSETS = {
     "mdljts-wbgt": 0.75,
     "thermofeel": -0.5,
     "kwodzicki-pywbgt": 1.5,
+    "lwbgt": 1.25,
     "kong-huber-pywbgt": 2.0,
     "meteor": 2.0,
 }
@@ -294,7 +296,7 @@ def test_analysis_streams_all_pairs_statuses_and_deterministic_outliers(
     root = _run(tmp_path)
     analysis = analyze_run(root)
 
-    assert len(analysis.frames["pairwise_summary"]) == 108
+    assert len(analysis.frames["pairwise_summary"]) == 165
     target = analysis.frames["target_summary"].set_index(["target", "component"])
     assert target.loc[("heatstress", "wbgt"), "total_rows"] == 12
     assert target.loc[("heatstress", "wbgt"), "mean_value_c"] == pytest.approx(5.5)
@@ -361,7 +363,7 @@ def test_analysis_retains_supported_pairs_when_one_component_has_no_support(
 
     supported = _pair(analysis, "heatstress", "heatstress-r", "tnwb")
     assert supported["mutually_ok_rows"] == 12
-    unsupported = _pair(analysis, "thermofeel", "heatstress", "tnwb")
+    unsupported = _pair(analysis, "heatstress", "thermofeel", "tnwb")
     assert unsupported["mutually_ok_rows"] == 0
     assert unsupported["within_1_0_c_count"] == 0
     assert pd.isna(unsupported["mean_delta_a_minus_b_c"])
@@ -430,7 +432,7 @@ def test_analysis_writes_stable_csv_markdown_and_cli_output(
     assert output == root / "analysis" / "pairwise"
 
     result = write_pairwise_analysis(analysis, output)
-    assert result["pairs"] == 108
+    assert result["pairs"] == 165
     assert sorted(path.name for path in output.iterdir()) == [
         "pairwise-outliers.csv",
         "pairwise-status-counts.csv",

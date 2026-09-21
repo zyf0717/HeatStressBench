@@ -10,8 +10,9 @@ The generated schema `9.0` file selects:
 - one dataset preset, or strict local CSV input;
 - WBGT and an ordered subset of the packaged targets;
 - 2 m or 10 m wind for HeatStress, HeatStressR, and meteor;
-- `urban`, `rural`, or `auto` native wind-height terrain for HeatStress.jl, Argonne C,
-  mdljts/wbgt, and Kwodzicki pywbgt; `auto` is the default and requires ERA5;
+- `urban`, `rural`, or `auto` native wind-height terrain for Argonne C, heatmetrics,
+  HeatStress.jl, Kwodzicki pywbgt, lwbgt, and mdljts/wbgt; `auto` is the default and
+  requires ERA5;
 - one explicit run purpose: `comparison`, `decomposition`, or `performance`;
 - resolved resource limits and optional timeout;
 - Parquet result precision and floating-point encoding;
@@ -232,7 +233,7 @@ internal conversion always receive 10 m wind and do not accept this field. NASA
 POWER stores both `WS2M` and `WS10M`: the three configurable targets select native
 `WS2M`, while all other targets continue to receive `WS10M`.
 
-HeatStress.jl, Argonne C, mdljts/wbgt, and Kwodzicki pywbgt accept
+Argonne C, heatmetrics, HeatStress.jl, Kwodzicki pywbgt, lwbgt, and mdljts/wbgt accept
 `wind_terrain: urban`, `rural`, or `auto`; omission defaults to `auto`.
 ERA5 auto uses the mode of GURS 2020 settlement classes in each ERA5 cell,
 ignoring nodata. Urban wins ties; cells without settlements use rural terrain.

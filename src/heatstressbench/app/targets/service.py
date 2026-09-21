@@ -36,6 +36,7 @@ _IDENTITY_BUILD_ARGS = {
     "TARGET_VERSION",
 }
 _ADAPTER_SUFFIX = {
+    "heatmetrics": "R",
     "heatstress": "R",
     "heatstress-r": "R",
     "heatstress-jl": "jl",
@@ -44,6 +45,7 @@ _ADAPTER_SUFFIX = {
     "meteor": "R",
     "kong-huber-pywbgt": "py",
     "kwodzicki-pywbgt": "py",
+    "lwbgt": "py",
     "thermofeel": "py",
 }
 
@@ -173,7 +175,8 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
     if not immutable or not isinstance(acquisition.get("url"), str):
         raise TargetError(f"target upstream identity is not immutable: {target_id}")
     if (
-        acquisition.get("mode") == "r-cran-exact-version-verify-source"
+        acquisition.get("mode")
+        in {"r-cran-exact-version-verify-source", "r-source-archive-exact-version"}
         and resolved.support == "tested"
     ):
         source_sha256 = acquisition.get("source_sha256")
@@ -194,6 +197,14 @@ def check(target_id: str, version: str | None = None) -> dict[str, object]:
         ):
             raise TargetError(f"target R repositories are invalid: {target_id}")
         if source_url is not None and (
+            not isinstance(source_url, str)
+            or not source_url.startswith("https://")
+            or any(character in source_url for character in ("'", '"', "\n", "\r"))
+        ):
+            raise TargetError(f"target R source URL is invalid: {target_id}")
+    if acquisition.get("mode") == "r-source-archive-exact-version":
+        source_url = acquisition.get("source_url")
+        if (
             not isinstance(source_url, str)
             or not source_url.startswith("https://")
             or any(character in source_url for character in ("'", '"', "\n", "\r"))
