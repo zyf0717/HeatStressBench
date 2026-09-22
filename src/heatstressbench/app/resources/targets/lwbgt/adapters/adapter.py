@@ -156,8 +156,10 @@ def components(workload, component_evidence):
     wbgt = values(results, "wbgt_c")
     precursors: tuple[np.ndarray, ...] = ()
     if component_evidence:
-        air_vapour = humidity / 100.0 * np.asarray(
-            [lwbgt.esat(value + 273.15) for value in arrays["air_temperature_c"]]
+        air_vapour = (
+            humidity
+            / 100.0
+            * np.asarray([lwbgt.esat(value + 273.15) for value in arrays["air_temperature_c"]])
         )
         unavailable = np.full(len(wbgt), np.nan)
         effective_wind = np.asarray([result.estimated_wind_speed_m_s for result in results])
