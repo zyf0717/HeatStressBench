@@ -241,7 +241,7 @@ static double emis_atm(double temperature, double humidity) { return 1; }
         + "urban,2025,1,1,12,30,0,0,30,50,2,500,1010,ok,25,1\n"
     )
     output = tmp_path / "output.csv"
-    command = [str(binary), str(payload), str(output), "10", "-0.052"]
+    command = [str(binary), str(payload), str(output), "10", "1"]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     with output.open() as stream:

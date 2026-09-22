@@ -22,19 +22,19 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatmetrics",
-    ): "a9a7f34e35cdbe0a051717218a3c6cc2fed0e3f733ee4fdf5adb45b3ad43edaf",
+    ): "3d7e6440f88c3f63bd580c6db1d1463b6d545e2b54b63f52734ec4df8175a652",
     (
         "nasa-power",
         "heatstress-jl",
-    ): "a3c298d25525e0b2b2e228836c2460c71eddd27069e629076d01eb36207e267d",
+    ): "a2b9229c5bea39adbaff57f8d8cc6f67a1f065311446ed74d90043a93391f5ef",
     (
         "nasa-power",
         "argonne-liljegren-c",
-    ): "bdbb47bcea787e611db58fc5d951f95c50be2abd901a3a5b27271ef6558b92b7",
+    ): "ac2c40bdfbabb26cdcc8ef27bc457ea8d1339f2ac8e533a74165d5de8665c91a",
     (
         "nasa-power",
         "mdljts-wbgt",
-    ): "90a2a45044918c0b2be20f7b7d17993b530c501778e36e275f37251a1ebc45fe",
+    ): "132505353cf128a4d10799ed98f29b3eff0f54d4f43d69feda9c10e181fcae5f",
     (
         "nasa-power",
         "thermofeel",
@@ -46,20 +46,20 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "kwodzicki-pywbgt",
-    ): "1efe4279dd5d88ad310769e06c3f4a8f34229218d4f6aba5f9f622a532b2ced5",
+    ): "c775b4dbb27b3cd60497edd7c2ffca4ccfad6942bcece65e8f4c4930ab094ca5",
     (
         "nasa-power",
         "lwbgt",
-    ): "c53fefb9e9eb21c1f12d14d3b255e8309c21f318ca2511cb9e36b40c171fe01f",
+    ): "8e7da0184b9d8ed5717bbe75d553f136e16bf9f43a0dbe0ce690c80f01696268",
     ("era5", "heatstress"): "cc43323e953fcc600a7b84827f44c7245ae70195de3bc67525a79a73dd4ba5ff",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
-    ("era5", "heatmetrics"): "a3e4b9854da4054b839ea546f8cb2a1f69e888be213c480acec2642e36707bb6",
-    ("era5", "heatstress-jl"): "ea269071c888f7e609445a752d1d0612a7d8a1ab352b57810a10930e5011257b",
+    ("era5", "heatmetrics"): "93720521ed27593e5b05c0d33cdb2b3ce3a1a7eb0923c6e305a37dedbea51596",
+    ("era5", "heatstress-jl"): "5e3ce0bf39f7254d816efc8f4b2914806d20508d8f145c9c43a0cc8aedf0d9b9",
     (
         "era5",
         "argonne-liljegren-c",
-    ): "0bce4ddb3b001b2d80859453bc5130efbedb5e3c33b4091bd69066758e2fac9e",
-    ("era5", "mdljts-wbgt"): "7f2dd57a6c3ce8f655719541439f4f3ba88f36555d2e8890856d763a2e145c98",
+    ): "5162781b726a96ef9bb2df8a9206a52afb98352cdaebb16e24a7668e31c1881c",
+    ("era5", "mdljts-wbgt"): "5eb196d651c6ab04a45a7dfddb579e60474efd40410f249a737fdfe2f58097af",
     ("era5", "thermofeel"): "ae24623f16e8cef668931f0971c06a0333b16efd508f0986d77aae5b6492a9eb",
     (
         "era5",
@@ -68,8 +68,8 @@ _REALISTIC_GOLDENS = {
     (
         "era5",
         "kwodzicki-pywbgt",
-    ): "b87a1621808c3888d1204fbc41db2e2f6530afd341d46b8dddd0bd5b83a89e22",
-    ("era5", "lwbgt"): "816dcb36b8cabff3373d2526f446c5dff51202e9ba4f6a4ef20b707e4ca449e5",
+    ): "b83cd7e16ce0b29aa78778a05cd0ea79e9ba29a128b4d71b00134ea70895ea47",
+    ("era5", "lwbgt"): "df615f79e538686233cf483b946a43876a65ec81db2e676b60a05671f986fe2a",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -177,21 +177,21 @@ def test_heatstress_jl_mapping_revisions_are_version_neutral() -> None:
         resolve_target_configuration("heatstress-jl", "nasa-power", wind_terrain="urban").value[
             "mapping_revision"
         ]
-        == "heatstress-jl-nasa-power-wind-height-v3"
+        == "heatstress-jl-nasa-power-wind-height-v4"
     )
     assert (
         resolve_target_configuration("heatstress-jl", "era5", wind_terrain="urban").value[
             "mapping_revision"
         ]
-        == "heatstress-jl-era5-global-wind-height-v4"
+        == "heatstress-jl-era5-global-wind-height-v5"
     )
 
 
 @pytest.mark.parametrize(
     ("variant", "mapping_revision"),
     (
-        ("nasa-power", "argonne-liljegren-c-nasa-power-native-v4"),
-        ("era5", "argonne-liljegren-c-era5-global-native-v4"),
+        ("nasa-power", "argonne-liljegren-c-nasa-power-native-v5"),
+        ("era5", "argonne-liljegren-c-era5-global-native-v5"),
     ),
 )
 def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
@@ -215,49 +215,106 @@ def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
         "value": "10",
     }
     assert value["controls"]["vertical_temperature_difference_c"]["effective"] == {
-        "citation": {
-            "authors": ["Keith R. Spangler", "Shixin Liang", "Gregory A. Wellenius"],
-            "doi": "10.1038/s41597-022-01405-3",
-            "locator": "Table 1, Temperature Lapse",
-            "title": (
-                "Wet-Bulb Globe Temperature, Universal Thermal Climate Index, and Other "
-                "Heat Metrics for US Counties, 2000-2020"
-            ),
-            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9206009/",
-            "year": 2022,
-        },
-        "derivation": "-6.5 degC/km * (10 m - 2 m)",
+        "applicability": "nighttime SRDT stability classification",
+        "citations": [
+            {
+                "authors": ["Jielun Sun", "et al."],
+                "doi": "10.1002/2015RG000487",
+                "journal": "Reviews of Geophysics",
+                "locator": "Abstract",
+                "pages": "956-993",
+                "title": (
+                    "Review of wave-turbulence interactions in the stable atmospheric "
+                    "boundary layer"
+                ),
+                "url": "https://doi.org/10.1002/2015RG000487",
+                "volume": "53",
+                "year": 2015,
+            },
+            {
+                "authors": [
+                    "Amandine Kaiser",
+                    "Davide Faranda",
+                    "Sebastian Krumscheid",
+                    "Danijel Belušić",
+                    "Nikki Vercauteren",
+                ],
+                "doi": "10.1175/JAS-D-19-0287.1",
+                "journal": "Journal of the Atmospheric Sciences",
+                "locator": "Introduction",
+                "pages": "2921-2940",
+                "title": (
+                    "Detecting Regime Transitions of the Nocturnal and Polar Near-Surface "
+                    "Temperature Inversion"
+                ),
+                "url": "https://doi.org/10.1175/JAS-D-19-0287.1",
+                "volume": "77",
+                "year": 2020,
+            },
+        ],
+        "derivation": (
+            "nominal positive value; only the sign is consumed by the nighttime classifier"
+        ),
         "interpretation": "vertical temperature difference (upper minus lower)",
         "kind": "scalar",
-        "policy": "standard-environmental-lapse-rate-6.5k-per-km",
-        "provenance": "heatstressbench-supplied-missing-input-assumption",
+        "policy": "fixed-positive-nocturnal-inversion-sign-v1",
+        "provenance": ("heatstressbench-supplied-missing-input-nocturnal-inversion-assumption"),
         "rationale": (
-            "Standard environmental lapse-rate assumption over the height difference "
-            "between 10 m and 2 m; supplied because the source datasets do not provide "
-            "the vertical temperature difference required by the original C wind-height "
-            "adjustment."
+            "Nominal positive upper-minus-lower temperature difference representing a "
+            "nocturnal near-surface inversion when the source dataset lacks a vertical "
+            "temperature profile. The Liljegren SRDT classifier uses only the sign of this "
+            "value and only at night; the value is not an observed or estimated inversion "
+            "strength."
         ),
         "unit": "degC",
-        "value": "-0.052",
+        "value": "1",
     }
     assert value["native_controls"] == {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
         "terrain": "urban",
-        "vertical_temperature_difference_c": "-0.052",
-        "vertical_temperature_difference_policy": ("standard-environmental-lapse-rate-6.5k-per-km"),
+        "vertical_temperature_difference_c": "1",
+        "vertical_temperature_difference_policy": "fixed-positive-nocturnal-inversion-sign-v1",
         "vertical_temperature_difference_provenance": (
-            "heatstressbench-supplied-missing-input-assumption"
+            "heatstressbench-supplied-missing-input-nocturnal-inversion-assumption"
         ),
         "vertical_temperature_difference_rationale": (
-            "Standard environmental lapse-rate assumption over the height difference "
-            "between 10 m and 2 m; supplied because the source datasets do not provide "
-            "the vertical temperature difference required by the original C wind-height "
-            "adjustment."
+            "Nominal positive upper-minus-lower temperature difference representing a "
+            "nocturnal near-surface inversion when the source dataset lacks a vertical "
+            "temperature profile. The Liljegren SRDT classifier uses only the sign of this "
+            "value and only at night; the value is not an observed or estimated inversion "
+            "strength."
         ),
         "wind_measurement_height_m": "10",
         "workers": "1",
     }
+
+
+@pytest.mark.parametrize(
+    "target",
+    (
+        "argonne-liljegren-c",
+        "heatmetrics",
+        "heatstress-jl",
+        "kwodzicki-pywbgt",
+        "lwbgt",
+        "mdljts-wbgt",
+    ),
+)
+@pytest.mark.parametrize("variant", ("nasa-power", "era5"))
+def test_liljegren_targets_share_positive_nocturnal_inversion_assumption(
+    target: str, variant: str
+) -> None:
+    value = resolve_target_configuration(target, variant, wind_terrain="urban").value
+
+    assert value["controls"]["vertical_temperature_difference_c"]["effective"]["value"] == "1"
+    assert value["native_controls"]["vertical_temperature_difference_c"] == "1"
+    assert value["native_controls"]["vertical_temperature_difference_policy"] == (
+        "fixed-positive-nocturnal-inversion-sign-v1"
+    )
+    assert value["native_controls"]["vertical_temperature_difference_provenance"] == (
+        "heatstressbench-supplied-missing-input-nocturnal-inversion-assumption"
+    )
 
 
 @pytest.mark.parametrize(

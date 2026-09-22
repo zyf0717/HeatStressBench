@@ -346,7 +346,6 @@ def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control
     assert "native_vertical_temperature_difference_c(config_path) : 0.0" in source
     assert "workload->native_use ? 10.0 : 2.0" in source
     assert "workload->temperature_difference" in source
-    assert "-0.052" not in source
 
 
 def test_shared_runners_do_not_dispatch_on_scientific_target_ids() -> None:

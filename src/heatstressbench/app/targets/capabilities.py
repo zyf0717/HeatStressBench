@@ -61,6 +61,7 @@ _REALISTIC_CONTROLS = {
         "solar_radiation_w_m2",
         "solver_tolerances",
         "surface_albedo",
+        "vertical_temperature_difference_c",
         "wind_measurement_height_m",
         "wind_speed_10m_m_s",
     },
@@ -105,6 +106,7 @@ _REALISTIC_CONTROLS = {
         "pressure_hpa",
         "solar_geometry_midpoint",
         "solar_radiation_w_m2",
+        "vertical_temperature_difference_c",
         "wind_measurement_height_m",
         "wind_speed_10m_m_s",
     },
@@ -139,34 +141,58 @@ _SCALARS = {
     "surface_albedo": ("surface shortwave albedo", "1", "0.45"),
     "wind_measurement_height_m": ("wind measurement height above surface", "m", "10"),
 }
-_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY = "standard-environmental-lapse-rate-6.5k-per-km"
-_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C = "-0.052"
-_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE = (
-    "Standard environmental lapse-rate assumption over the height difference between "
-    "10 m and 2 m; supplied because the source datasets do not provide the vertical "
-    "temperature difference required by the original C wind-height adjustment."
+_LILJEGREN_VERTICAL_TEMPERATURE_POLICY = "fixed-positive-nocturnal-inversion-sign-v1"
+_LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C = "1"
+_LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE = (
+    "heatstressbench-supplied-missing-input-nocturnal-inversion-assumption"
 )
-_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CITATION = {
-    "authors": ["Keith R. Spangler", "Shixin Liang", "Gregory A. Wellenius"],
-    "doi": "10.1038/s41597-022-01405-3",
-    "locator": "Table 1, Temperature Lapse",
-    "title": (
-        "Wet-Bulb Globe Temperature, Universal Thermal Climate Index, and Other Heat "
-        "Metrics for US Counties, 2000-2020"
-    ),
-    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9206009/",
-    "year": 2022,
-}
-_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL = {
-    "citation": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CITATION,
-    "derivation": "-6.5 degC/km * (10 m - 2 m)",
+_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE = (
+    "Nominal positive upper-minus-lower temperature difference representing a nocturnal "
+    "near-surface inversion when the source dataset lacks a vertical temperature profile. "
+    "The Liljegren SRDT classifier uses only the sign of this value and only at night; the "
+    "value is not an observed or estimated inversion strength."
+)
+_LILJEGREN_VERTICAL_TEMPERATURE_CITATIONS = [
+    {
+        "authors": ["Jielun Sun", "et al."],
+        "doi": "10.1002/2015RG000487",
+        "journal": "Reviews of Geophysics",
+        "locator": "Abstract",
+        "pages": "956-993",
+        "title": "Review of wave-turbulence interactions in the stable atmospheric boundary layer",
+        "url": "https://doi.org/10.1002/2015RG000487",
+        "volume": "53",
+        "year": 2015,
+    },
+    {
+        "authors": [
+            "Amandine Kaiser",
+            "Davide Faranda",
+            "Sebastian Krumscheid",
+            "Danijel Belušić",
+            "Nikki Vercauteren",
+        ],
+        "doi": "10.1175/JAS-D-19-0287.1",
+        "journal": "Journal of the Atmospheric Sciences",
+        "locator": "Introduction",
+        "pages": "2921-2940",
+        "title": "Detecting Regime Transitions of the Nocturnal and Polar Near-Surface Temperature Inversion",
+        "url": "https://doi.org/10.1175/JAS-D-19-0287.1",
+        "volume": "77",
+        "year": 2020,
+    },
+]
+_LILJEGREN_VERTICAL_TEMPERATURE_CONTROL = {
+    "applicability": "nighttime SRDT stability classification",
+    "citations": _LILJEGREN_VERTICAL_TEMPERATURE_CITATIONS,
+    "derivation": "nominal positive value; only the sign is consumed by the nighttime classifier",
     "interpretation": "vertical temperature difference (upper minus lower)",
     "kind": "scalar",
-    "policy": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY,
-    "provenance": "heatstressbench-supplied-missing-input-assumption",
-    "rationale": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE,
+    "policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+    "provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+    "rationale": _LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE,
     "unit": "degC",
-    "value": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+    "value": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
 }
 _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "heatmetrics": {
@@ -174,16 +200,10 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "minimum_wind_speed_m_s": "0.5",
         "solar_geometry": "heatmetrics-hour-integrated-cosine",
         "terrain": "urban",
-        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
-        ),
-        "vertical_temperature_difference_provenance": (
-            "heatstressbench-supplied-missing-input-assumption"
-        ),
-        "vertical_temperature_difference_rationale": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
-        ),
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -197,7 +217,10 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
     "heatstress-jl": {
         "diagnostics": "component-and-wind-height-aware",
         "terrain": "urban",
-        "vertical_temperature_difference_c": "-1",
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "wind_height_policy": "liljegren-stability-power-law",
         "workers": "1",
     },
@@ -205,16 +228,10 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
         "terrain": "urban",
-        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
-        ),
-        "vertical_temperature_difference_provenance": (
-            "heatstressbench-supplied-missing-input-assumption"
-        ),
-        "vertical_temperature_difference_rationale": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
-        ),
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -222,16 +239,10 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
         "terrain": "urban",
-        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
-        ),
-        "vertical_temperature_difference_provenance": (
-            "heatstressbench-supplied-missing-input-assumption"
-        ),
-        "vertical_temperature_difference_rationale": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
-        ),
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -265,22 +276,20 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
             "source_timestamp": "interval-start",
             "supplied_target_timestamp": "interval-end",
         },
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "workers": "1",
     },
     "lwbgt": {
         "averaging_period_minutes": "0",
         "radiation_partition": "target-derived",
         "terrain": "urban",
-        "vertical_temperature_difference_c": _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_DIFFERENCE_C,
-        "vertical_temperature_difference_policy": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_POLICY
-        ),
-        "vertical_temperature_difference_provenance": (
-            "heatstressbench-supplied-missing-input-assumption"
-        ),
-        "vertical_temperature_difference_rationale": (
-            _ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_RATIONALE
-        ),
+        "vertical_temperature_difference_c": _LILJEGREN_VERTICAL_TEMPERATURE_DIFFERENCE_C,
+        "vertical_temperature_difference_policy": _LILJEGREN_VERTICAL_TEMPERATURE_POLICY,
+        "vertical_temperature_difference_provenance": _LILJEGREN_VERTICAL_TEMPERATURE_PROVENANCE,
+        "vertical_temperature_difference_rationale": (_LILJEGREN_VERTICAL_TEMPERATURE_RATIONALE),
         "wind_measurement_height_m": "10",
         "workers": "1",
     },
@@ -292,29 +301,29 @@ _NATIVE_CONTROLS: dict[str, dict[str, object]] = {
 }
 _MAPPING_REVISIONS = {
     "nasa-power": {
-        "heatmetrics": "heatmetrics-nasa-power-native-v1",
+        "heatmetrics": "heatmetrics-nasa-power-native-v2",
         "heatstress": "heatstress-nasa-power-native-v4",
         "heatstress-r": "heatstress-r-nasa-power-native-v2",
-        "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v3",
-        "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v4",
-        "mdljts-wbgt": "mdljts-wbgt-nasa-power-native-v3",
+        "heatstress-jl": "heatstress-jl-nasa-power-wind-height-v4",
+        "argonne-liljegren-c": "argonne-liljegren-c-nasa-power-native-v5",
+        "mdljts-wbgt": "mdljts-wbgt-nasa-power-native-v4",
         "meteor": "meteor-nasa-power-native-v1",
         "kong-huber-pywbgt": "kong-huber-pywbgt-nasa-power-native-v3",
-        "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v3",
-        "lwbgt": "lwbgt-nasa-power-native-v1",
+        "kwodzicki-pywbgt": "kwodzicki-pywbgt-nasa-power-native-v4",
+        "lwbgt": "lwbgt-nasa-power-native-v2",
         "thermofeel": "thermofeel-nasa-power-native-v2",
     },
     "era5": {
-        "heatmetrics": "heatmetrics-era5-global-native-v1",
+        "heatmetrics": "heatmetrics-era5-global-native-v2",
         "heatstress": "heatstress-era5-global-native-v4",
         "heatstress-r": "heatstress-r-era5-global-native-v2",
-        "heatstress-jl": "heatstress-jl-era5-global-wind-height-v4",
-        "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v4",
-        "mdljts-wbgt": "mdljts-wbgt-era5-global-native-v3",
+        "heatstress-jl": "heatstress-jl-era5-global-wind-height-v5",
+        "argonne-liljegren-c": "argonne-liljegren-c-era5-global-native-v5",
+        "mdljts-wbgt": "mdljts-wbgt-era5-global-native-v4",
         "meteor": "meteor-era5-global-native-v2",
         "kong-huber-pywbgt": "kong-huber-pywbgt-era5-global-native-v3",
-        "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v3",
-        "lwbgt": "lwbgt-era5-global-native-v1",
+        "kwodzicki-pywbgt": "kwodzicki-pywbgt-era5-global-native-v4",
+        "lwbgt": "lwbgt-era5-global-native-v2",
         "thermofeel": "thermofeel-era5-global-native-v2",
     },
 }
@@ -403,10 +412,12 @@ def _realistic_control(variant: str, target: str, control: str) -> dict[str, obj
     if control == "vertical_temperature_difference_c" and target in {
         "argonne-liljegren-c",
         "heatmetrics",
+        "heatstress-jl",
+        "kwodzicki-pywbgt",
         "lwbgt",
         "mdljts-wbgt",
     }:
-        effective = dict(_ARGONNE_LILJEGREN_C_VERTICAL_TEMPERATURE_CONTROL)
+        effective = dict(_LILJEGREN_VERTICAL_TEMPERATURE_CONTROL)
     elif control in _SCALARS:
         interpretation, unit, value = _SCALARS[control]
         if control == "minimum_wind_speed_m_s" and target == "heatstress-jl":

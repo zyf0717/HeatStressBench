@@ -148,7 +148,7 @@ def calculate_outputs(
         gmt=0,
         avg=averaging_period,
         zspeed=units.Quantity(10.0, "meter"),
-        dT=units.Quantity(np.full(size, -1.0), "degree_Celsius"),
+        dT=units.Quantity(np.full(size, 1.0), "degree_Celsius"),
         min_speed=units.Quantity(2.0, "knot"),
         d_globe=units.Quantity(0.0508, "meter"),
     )
