@@ -117,7 +117,14 @@ def _run_definition(maximum_materializers: int, maximum_workers: int) -> dict[st
                 target: "urban"
                 for target in TARGETS
                 if target
-                in {"argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt"}
+                in {
+                    "argonne-liljegren-c",
+                    "heatmetrics",
+                    "heatstress-jl",
+                    "kwodzicki-pywbgt",
+                    "lwbgt",
+                    "mdljts-wbgt",
+                }
             },
         },
         "scheduler": {
@@ -324,8 +331,10 @@ def test_parallel_verification_failure_is_canonical_and_cleans_workspaces(
                         if target
                         in {
                             "argonne-liljegren-c",
+                            "heatmetrics",
                             "heatstress-jl",
                             "kwodzicki-pywbgt",
+                            "lwbgt",
                             "mdljts-wbgt",
                         }
                     },
@@ -454,7 +463,7 @@ def test_shard_affine_scheduler_bounds_and_orders_work(
     assert live_temporaries == 0
     assert calls == {shard.id: list(TARGETS) for shard in shards}
     progress = capsys.readouterr().err
-    assert "Run plan: 4 pending shards, 36 pending target units" in progress
+    assert "Run plan: 4 pending shards, 44 pending target units" in progress
     assert progress.count("[materialized ") == 1
     assert progress.count("[shards ") == 4
     assert "[targets " not in progress

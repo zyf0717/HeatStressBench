@@ -58,6 +58,36 @@ def test_heatstress_jl_catalogues_v050_as_the_supported_default() -> None:
     assert intermediate.adapter_profile == "heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v3"
 
 
+@pytest.mark.parametrize(
+    ("target", "version", "digest"),
+    [
+        (
+            "heatmetrics",
+            "v1.0",
+            "30f40f8e836f8eda921f41f157bfdf18051b124ac9f51b85b3ef772a435c6437",
+        ),
+        (
+            "lwbgt",
+            "0.4.0",
+            "9da8dbf3980234a502b315dce407e4ed165cb64885d27c032155864e10bffc0a",
+        ),
+    ],
+)
+def test_new_targets_bind_exact_source_archives(target: str, version: str, digest: str) -> None:
+    resolved = resolve_version(target, version)
+
+    assert resolved.source == {
+        "kind": "source-distribution",
+        "sha256": digest,
+        "url": resolved.recipe["acquisition"]["source_url"],
+    }
+
+
+def test_unlisted_heatmetrics_version_is_not_resolvable_without_a_fixed_archive() -> None:
+    with pytest.raises(TargetError, match="not resolvable"):
+        resolve_version("heatmetrics", "1.1")
+
+
 def test_kong_huber_catalogue_binds_exact_commit_tree_and_qualified_coverage() -> None:
     resolved = resolve_version("kong-huber-pywbgt")
 

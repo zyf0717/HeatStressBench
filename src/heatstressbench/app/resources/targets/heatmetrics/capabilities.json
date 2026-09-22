@@ -1,0 +1,92 @@
+{
+  "controls": {
+    "direct_fraction": {
+      "mapping": "heatmetrics::wbgt fdir",
+      "mode": "configurable",
+      "value": "0.8"
+    },
+    "globe_diameter_m": {
+      "mapping": "heatmetrics::Tglobe D_GLOBE",
+      "mode": "fixed",
+      "value": "0.0508"
+    },
+    "humidity_method": {
+      "mapping": "100 * heatmetrics::esat(Tdew, pressure) / heatmetrics::esat(Tair, pressure)",
+      "mode": "transformed",
+      "value": "heatmetrics-pressure-enhanced-esat-ratio-v1"
+    },
+    "minimum_wind_speed_m_s": {
+      "mapping": "heatmetrics::est_wind_speed MIN_SPEED",
+      "mode": "fixed",
+      "value": "0.5"
+    },
+    "pressure_hpa": {
+      "mapping": "heatmetrics::wbgt pres",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "solar_geometry": {
+      "mapping": "heatmetrics::calc_cza_int",
+      "mode": "fixed",
+      "value": "hour-integrated-target-geometry"
+    },
+    "solver_tolerance_c": {
+      "mode": "fixed",
+      "value": "0.02"
+    },
+    "vertical_temperature_difference_c": {
+      "mapping": "heatmetrics::wbgt dT",
+      "mode": "configurable",
+      "value": "-0.052"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "heatmetrics::wbgt zspeed",
+      "mode": "configurable",
+      "value": "10"
+    },
+    "workers": {
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "execution": {"projection": "base"},
+  "format_version": 1,
+  "implementation_observations": {
+    "authoritative_wbgt": "exact-target-defined-component-composition",
+    "component_execution": "comparison and decomposition use bounded windows, public vector humidity preparation, and a chunk error boundary with scalar fallback; decomposition reuses exact-key scalar solar-geometry results",
+    "component_calls": "one public Tglobe and one public Twb call per row and cycle",
+    "convergence": "0.02 C with MAX_ITER=100",
+    "direct_fraction": "canonical row value supplied to the target",
+    "lineage": "R translation of the OSHA JavaScript translation with documented 2022 changes",
+    "timestamp": "target hourly integrated cosine centered on the supplied UTC instant"
+  },
+  "input": {
+    "batching": "performance uses scalar public wbgt calls; comparison and decomposition use 49,152-row windows with scalar public component calls in canonical row order",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa",
+      "direct_fraction"
+    ],
+    "timestamp_precision": "UTC minute"
+  },
+  "mapping_revision": "heatmetrics-1.0-wbgt-v2",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_id": "heatmetrics",
+  "wind_terrain": {
+    "default": "auto",
+    "values": ["urban", "rural", "auto"],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
+}

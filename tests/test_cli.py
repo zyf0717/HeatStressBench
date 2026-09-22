@@ -41,7 +41,7 @@ def test_target_bom_output_is_deterministic_and_source_resolved(capsys) -> None:
     assert main(["targets", "--json"]) == 0
     assert capsys.readouterr().out == first
     targets = json.loads(first)["targets"]
-    assert len(targets) == 9
+    assert len(targets) == 11
     assert all(target["catalogue_sha256"] for target in targets)
     assert all(version["source"] for target in targets for version in target["versions"])
 

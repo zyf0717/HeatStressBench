@@ -201,11 +201,11 @@ def test_ecosystem_package_targets_do_not_require_source(monkeypatch) -> None:
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(targets.subprocess, "run", run)
-    for target in ("heatstress-r", "heatstress-jl"):
+    for target in ("heatmetrics", "heatstress-r", "heatstress-jl", "lwbgt"):
         targets.prepare(target, source=None, image=f"hsb/{target}:test", build_args=[])
 
     builds = [command for command in commands if command[:2] == ["docker", "build"]]
-    assert len(builds) == 2
+    assert len(builds) == 4
 
 
 def test_heatstress_requires_a_verified_source_tree() -> None:
@@ -269,7 +269,14 @@ def test_package_targets_have_one_upstream_pin() -> None:
             "source_tree",
             "version",
         }
-    for target in ("heatstress-r", "meteor", "kwodzicki-pywbgt", "thermofeel"):
+    for target in (
+        "heatmetrics",
+        "heatstress-r",
+        "lwbgt",
+        "meteor",
+        "kwodzicki-pywbgt",
+        "thermofeel",
+    ):
         assert set(targets.check(target)["recipe"]["revision"]) == {"version"}
     assert set(targets.check("heatstress-jl")["recipe"]["revision"]) == {
         "git_tree_sha1",
@@ -280,6 +287,7 @@ def test_package_targets_have_one_upstream_pin() -> None:
 def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
     expected = {
         "heatstress": "git-commit",
+        "heatmetrics": "package-version",
         "heatstress-r": "package-version",
         "heatstress-jl": "package-version",
         "argonne-liljegren-c": "source-file-sha256",
@@ -287,6 +295,7 @@ def test_all_packaged_targets_have_one_normalized_upstream_identity() -> None:
         "meteor": "package-version",
         "kong-huber-pywbgt": "git-commit",
         "kwodzicki-pywbgt": "package-version",
+        "lwbgt": "package-version",
         "thermofeel": "package-version",
     }
     assert {target: targets.check(target)["upstream"]["kind"] for target in expected} == expected
@@ -307,6 +316,7 @@ def test_normal_image_contains_one_target_adapter_and_shared_runner() -> None:
     "target",
     [
         "heatstress",
+        "heatmetrics",
         "heatstress-r",
         "heatstress-jl",
         "argonne-liljegren-c",
@@ -314,6 +324,7 @@ def test_normal_image_contains_one_target_adapter_and_shared_runner() -> None:
         "meteor",
         "kong-huber-pywbgt",
         "kwodzicki-pywbgt",
+        "lwbgt",
         "thermofeel",
     ],
 )
@@ -465,6 +476,28 @@ def test_heatstress_decomposition_layers_evidence_on_component_kernel() -> None:
     assert "wbgt.Liljegren(" not in source.split("\n  components <- function", 1)[1]
 
 
+def test_heatmetrics_nonperformance_purposes_use_bounded_component_kernel() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    root = resources / "targets/heatmetrics"
+    source = (root / "adapters/adapter.R").read_text()
+    check = (root / "adapters/check-composition.R").read_text()
+
+    assert "COMPONENT_CHUNK_ROWS <- 49152L" in source
+    assert "by = COMPONENT_CHUNK_ROWS" in source
+    assert "heatmetrics_component_call(rows)" in source
+    assert "heatmetrics_component_evidence(rows, start)" in source
+    assert "vectorized_public_humidity = TRUE" in source
+    assert 'cache_geometry = purpose == "decomposition"' in source
+    assert "representative <- !duplicated(key)" in source
+    assert "result <- tryCatch(heatmetrics_component_kernel(rows)" in source
+    assert "if (is.null(result)) heatmetrics_call(rows, FALSE) else result" in source
+    assert 'if (purpose == "performance") {' in source
+    assert "heatmetrics_call(performance_rows, TRUE)" in source
+    assert "identical(vector_esat, scalar_esat)" in check
+    assert "identical(uncached_cosine, cached_cosine)" in check
+    assert "identical(scalar_components, window_components)" in check
+
+
 def test_target_images_enforce_component_composition_equivalence() -> None:
     root = Path(targets.__file__).parents[1] / "resources/targets"
     meteor_check = (root / "meteor/adapters/check-composition.R").read_text()
@@ -484,7 +517,7 @@ def test_target_images_enforce_component_composition_equivalence() -> None:
 
 def test_component_composition_provenance_is_explicit() -> None:
     root = Path(targets.__file__).parents[1] / "resources/targets"
-    for target in ("kong-huber-pywbgt", "meteor", "thermofeel"):
+    for target in ("heatmetrics", "kong-huber-pywbgt", "meteor", "thermofeel"):
         checked = targets.check(target)
         comparison = checked["recipe"]["comparison_interface"]
         capability = json.loads((root / target / "capabilities.json").read_bytes())
@@ -500,11 +533,13 @@ def test_component_composition_provenance_is_explicit() -> None:
     ("target", "suffix"),
     [
         ("heatstress", "R"),
+        ("heatmetrics", "R"),
         ("heatstress-r", "R"),
         ("meteor", "R"),
         ("kong-huber-pywbgt", "py"),
         ("thermofeel", "py"),
         ("kwodzicki-pywbgt", "py"),
+        ("lwbgt", "py"),
     ],
 )
 def test_changed_shared_adapters_are_bound_into_image_identity(target: str, suffix: str) -> None:
@@ -578,9 +613,11 @@ def test_configurable_native_wind_terrain_reaches_each_target_adapter() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     for target, marker in (
         ("argonne-liljegren-c", "workload->urban"),
+        ("heatmetrics", "heatmetrics_terrain(config_text)"),
         ("heatstress-jl", "terrain=terrain"),
         ("mdljts-wbgt", "mdljts_wind_terrain(config_text)"),
         ("kwodzicki-pywbgt", "urban = wind_terrain(config)"),
+        ("lwbgt", "urban = wind_terrain(config)"),
     ):
         suffix = targets._ADAPTER_SUFFIX[target]
         source = (resources / "targets" / target / "adapters" / f"adapter.{suffix}").read_text()
@@ -737,7 +774,7 @@ def test_generated_python_adapters_require_target_scoped_configuration() -> None
     runner = (resources / "adapter-shared/runner.py").read_text()
     assert 'config.get("target_id") != target_id' in runner
     assert "target_id != target.TARGET_ID" in runner
-    for target in ("kong-huber-pywbgt", "kwodzicki-pywbgt", "thermofeel"):
+    for target in ("kong-huber-pywbgt", "kwodzicki-pywbgt", "lwbgt", "thermofeel"):
         source = (resources / "targets" / target / "adapters/adapter.py").read_text()
         assert f'TARGET_ID = "{target}"' in source
 
@@ -746,6 +783,7 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
     targets_root = Path(targets.__file__).parents[1] / "resources" / "targets"
     expected = {
         "heatstress": "rocker/r-ver:4.6.1",
+        "heatmetrics": "rocker/r-ver:4.6.1",
         "heatstress-r": "rocker/r-ver:4.6.1",
         "heatstress-jl": "julia:1.12.6",
         "argonne-liljegren-c": "gcc:16.2.0",
@@ -753,6 +791,7 @@ def test_target_images_use_semantic_multi_architecture_bases() -> None:
         "meteor": "rocker/r-ver:4.6.1",
         "kong-huber-pywbgt": "python:3.8.12-slim-bullseye",
         "kwodzicki-pywbgt": "python:3.12.14-slim",
+        "lwbgt": "python:3.12.14-slim",
         "thermofeel": "python:3.12.14-slim",
     }
     for target, base in expected.items():

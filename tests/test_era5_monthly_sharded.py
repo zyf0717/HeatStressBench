@@ -293,10 +293,12 @@ def test_monthly_files_are_exposed_as_daily_bounded_shards(tmp_path: Path) -> No
         "heatstress-r": "2025-01-01T23:30:00Z",
         "heatstress-jl": "2025-01-01T23:30:00Z",
         "argonne-liljegren-c": "2025-01-01T23:30:00Z",
+        "heatmetrics": "2025-01-01T23:30:00Z",
         "mdljts-wbgt": "2025-01-01T23:30:00Z",
         "meteor": "2025-01-01T23:30:00Z",
         "kong-huber-pywbgt": "2025-01-01T23:30:00Z",
         "kwodzicki-pywbgt": "2025-01-02T00:00:00Z",
+        "lwbgt": "2025-01-01T23:30:00Z",
         "thermofeel": "2025-01-01T23:30:00Z",
     }
     assert first_rows["kwodzicki-pywbgt"]["source_interval_start_utc"] == "2025-01-01T23:00:00Z"

@@ -1,0 +1,48 @@
+{
+  "acquisition": {
+    "mode": "pypi-exact-version",
+    "package": "lwbgt",
+    "retention": "local-work-only",
+    "url": "https://pypi.org/project/lwbgt/0.4.0/"
+  },
+  "citations": [
+    {
+      "doi": "10.1080/15459620802310770",
+      "title": "Modeling the Wet Bulb Globe Temperature Using Standard Meteorological Measurements"
+    },
+    {
+      "title": "lwbgt 0.4.0 package documentation",
+      "url": "https://pypi.org/project/lwbgt/0.4.0/"
+    }
+  ],
+  "display_name": "lwbgt 0.4.0",
+  "format_version": 1,
+  "id": "lwbgt",
+  "license": {
+    "component": "LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "concluded": "Apache-2.0 AND LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "declared": "Apache-2.0 AND LicenseRef-UChicago-Argonne-WBGT-1.1",
+    "redistribute_image": false,
+    "redistribute_source": false
+  },
+  "order": 8,
+  "provenance": {
+    "canonical_repository": "https://github.com/zyf0717/lwbgt",
+    "publisher": "Yifei Zheng",
+    "pypi_project": "https://pypi.org/project/lwbgt/0.4.0/"
+  },
+  "public_interface": {
+    "operation": "liljegren-outdoor-wbgt-v1",
+    "symbol": "lwbgt.calculate_batch",
+    "url": "https://pypi.org/project/lwbgt/0.4.0/"
+  },
+  "repository": {
+    "canonical": true,
+    "owner": "zyf0717",
+    "url": "https://github.com/zyf0717/lwbgt"
+  },
+  "runtime": {
+    "compatibility": "CPython >=3.10",
+    "resolution": "runtime-resolved"
+  }
+}

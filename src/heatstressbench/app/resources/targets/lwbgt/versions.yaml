@@ -1,0 +1,13 @@
+schema_version: 3
+default: 0.4.0
+versions:
+  0.4.0:
+    revision:
+      version: 0.4.0
+    acquisition:
+      source_url: https://files.pythonhosted.org/packages/0d/c6/579a6fa491eacfbb4aefddce75a323491a45aa70b5981418b82283a7d575/lwbgt-0.4.0.tar.gz
+      source_sha256: 9da8dbf3980234a502b315dce407e4ed165cb64885d27c032155864e10bffc0a
+    adapter_profile: lwbgt-0.4.0-batch-v1
+    tested:
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, performance]

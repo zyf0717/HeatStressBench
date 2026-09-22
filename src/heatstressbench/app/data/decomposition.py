@@ -217,6 +217,10 @@ PHYSICAL_STRESS_LEVELS = {
 }
 
 TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
+    "heatmetrics": {
+        "pressure_hpa": {"policy": "swept"},
+        "direct_fraction": {"policy": "swept"},
+    },
     "heatstress": {
         "pressure_hpa": {"policy": "fixed", "value": "1010"},
         "direct_fraction": {"policy": "fixed", "value": "0.8"},
@@ -250,6 +254,10 @@ TARGET_POLICIES: dict[str, dict[str, dict[str, str]]] = {
         "direct_fraction": {"policy": "transformed"},
     },
     "kwodzicki-pywbgt": {
+        "pressure_hpa": {"policy": "swept"},
+        "direct_fraction": {"policy": "derived", "value": "0.8"},
+    },
+    "lwbgt": {
         "pressure_hpa": {"policy": "swept"},
         "direct_fraction": {"policy": "derived", "value": "0.8"},
     },

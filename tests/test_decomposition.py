@@ -32,7 +32,7 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     assert summary.omitted_cases == 578
     assert (
         summary.manifest_sha256
-        == "393895c5f16303dea646384646d4ac82a76f8b8bbeb8a44ab4264586c642690c"
+        == "fab56dbd88cc4e3cf4617939050121f635f3972992c8e86b2b14a8bf1b7fb570"
     )
     assert summary.schema_id == "hsb-wbgt-decomposition-sweep-v2"
     assert summary.recipe_id == "decomposition-sweep-v2"
@@ -40,7 +40,7 @@ def test_decomposition_bundle_known_answer(tmp_path: Path) -> None:
     manifest = json.loads((root / MANIFEST_FILENAME).read_text())
     assert manifest["artifacts"] == {
         "design-cases.csv": "7dce0ba6c5ac74c92651363bacb237c7c9520a7c11bad7e58100866c0803d6d2",
-        "design.json": "92655e9cdca8e2af26fd0c712a463123eef261eab8bced3c26ed49d12c95bae4",
+        "design.json": "803de487e5069448eb1b575891e77284e210b6f54f78027c215b7b43931a738a",
         "row-digests.csv": "aebfb5a08d0756f39e14020cb9678d36b5ada391f52211713b297a75707e64b4",
         "workload.csv": "8acce04551960279b5f11fca416747d046e8c3ceeaff94df73b3e4c8bd8e07fb",
     }

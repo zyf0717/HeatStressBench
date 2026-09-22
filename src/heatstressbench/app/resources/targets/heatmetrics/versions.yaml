@@ -1,0 +1,13 @@
+schema_version: 3
+default: v1.0
+versions:
+  v1.0:
+    revision:
+      version: "1.0"
+    acquisition:
+      source_url: https://ndownloader.figshare.com/files/36838296
+      source_sha256: 30f40f8e836f8eda921f41f157bfdf18051b124ac9f51b85b3ef772a435c6437
+    adapter_profile: heatmetrics-1.0-wbgt-v2
+    tested:
+      datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
+      purposes: [comparison, decomposition, performance]

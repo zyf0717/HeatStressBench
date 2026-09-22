@@ -11,7 +11,14 @@ if TYPE_CHECKING:
 
 CONFIGURABLE_WIND_TARGETS = frozenset({"heatstress", "heatstress-r", "meteor"})
 CONFIGURABLE_WIND_TERRAIN_TARGETS = frozenset(
-    {"argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt"}
+    {
+        "argonne-liljegren-c",
+        "heatmetrics",
+        "heatstress-jl",
+        "kwodzicki-pywbgt",
+        "lwbgt",
+        "mdljts-wbgt",
+    }
 )
 
 

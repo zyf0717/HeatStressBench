@@ -21,6 +21,10 @@ _REALISTIC_GOLDENS = {
     ): "fa4e96a6bdb90b2d3c4f9904af2692cf4b4561516842f5c57507f1ba6fc862aa",
     (
         "nasa-power",
+        "heatmetrics",
+    ): "a9a7f34e35cdbe0a051717218a3c6cc2fed0e3f733ee4fdf5adb45b3ad43edaf",
+    (
+        "nasa-power",
         "heatstress-jl",
     ): "a3c298d25525e0b2b2e228836c2460c71eddd27069e629076d01eb36207e267d",
     (
@@ -43,8 +47,13 @@ _REALISTIC_GOLDENS = {
         "nasa-power",
         "kwodzicki-pywbgt",
     ): "1efe4279dd5d88ad310769e06c3f4a8f34229218d4f6aba5f9f622a532b2ced5",
+    (
+        "nasa-power",
+        "lwbgt",
+    ): "c53fefb9e9eb21c1f12d14d3b255e8309c21f318ca2511cb9e36b40c171fe01f",
     ("era5", "heatstress"): "cc43323e953fcc600a7b84827f44c7245ae70195de3bc67525a79a73dd4ba5ff",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
+    ("era5", "heatmetrics"): "a3e4b9854da4054b839ea546f8cb2a1f69e888be213c480acec2642e36707bb6",
     ("era5", "heatstress-jl"): "ea269071c888f7e609445a752d1d0612a7d8a1ab352b57810a10930e5011257b",
     (
         "era5",
@@ -60,6 +69,7 @@ _REALISTIC_GOLDENS = {
         "era5",
         "kwodzicki-pywbgt",
     ): "b87a1621808c3888d1204fbc41db2e2f6530afd341d46b8dddd0bd5b83a89e22",
+    ("era5", "lwbgt"): "816dcb36b8cabff3373d2526f446c5dff51202e9ba4f6a4ef20b707e4ca449e5",
 }
 _GOLDEN_FIELDS = (
     "controls",
@@ -102,11 +112,13 @@ def test_realistic_resolution_preserves_effective_semantics(variant: str, target
 
 def test_era5_solar_geometry_transport_matches_target_native_contract() -> None:
     for target in (
+        "heatmetrics",
         "heatstress-r",
         "heatstress-jl",
         "argonne-liljegren-c",
         "mdljts-wbgt",
         "kong-huber-pywbgt",
+        "lwbgt",
         "thermofeel",
     ):
         control = resolve_target_configuration(
@@ -249,7 +261,15 @@ def test_argonne_liljegren_c_native_vertical_temperature_assumption_is_explicit(
 
 
 @pytest.mark.parametrize(
-    "target", ("argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt")
+    "target",
+    (
+        "argonne-liljegren-c",
+        "heatmetrics",
+        "heatstress-jl",
+        "kwodzicki-pywbgt",
+        "lwbgt",
+        "mdljts-wbgt",
+    ),
 )
 @pytest.mark.parametrize("variant", ("generated", "decomposition", "nasa-power", "era5"))
 def test_selectable_wind_terrain_is_resolved_and_identity_bound(target: str, variant: str) -> None:

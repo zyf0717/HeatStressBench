@@ -1,0 +1,83 @@
+{
+  "controls": {
+    "averaging_period_minutes": {
+      "mapping": "lwbgt.Input.averaging_minutes",
+      "mode": "fixed",
+      "value": "0"
+    },
+    "direct_fraction_policy": {
+      "mapping": "serialized field verified and ignored; lwbgt derives direct fraction",
+      "mode": "fixed",
+      "value": "verified-ignored-target-derived"
+    },
+    "gmt_offset_hours": {
+      "mapping": "lwbgt.Input.gmt_offset_hours",
+      "mode": "fixed",
+      "value": "0"
+    },
+    "pressure_hpa": {
+      "mapping": "lwbgt.Input.pressure_hpa",
+      "mode": "configurable",
+      "value": "1010"
+    },
+    "timestamp_policy": {
+      "mapping": "UTC calendar fields",
+      "mode": "configurable",
+      "value": "utc-instant"
+    },
+    "vertical_temperature_difference_c": {
+      "mapping": "lwbgt.Input.vertical_temperature_difference_c",
+      "mode": "configurable",
+      "value": "-0.052"
+    },
+    "wind_measurement_height_m": {
+      "mapping": "lwbgt.Input.wind_height_m",
+      "mode": "configurable",
+      "value": "10"
+    },
+    "workers": {
+      "mapping": "native serial batch entry point",
+      "mode": "fixed",
+      "value": "1"
+    }
+  },
+  "execution": {"projection": "base"},
+  "format_version": 1,
+  "implementation_observations": {
+    "arithmetic": "single-precision target outputs through a double-precision FFI input ABI",
+    "component_calls": "one public lwbgt.calculate_batch call returns WBGT, Tg, and Tnwb",
+    "direct_fraction": "derived internally by the target",
+    "failure_sentinel": "-9999 component values are mapped to non-convergent transport status",
+    "lineage": "optimized derivative preserving the Argonne Liljegren v1.1 scalar behavior"
+  },
+  "input": {
+    "batching": "one native serial batch call per cycle",
+    "fields": [
+      "air_temperature_c",
+      "dew_point_c",
+      "wind_speed_m_s",
+      "solar_radiation_w_m2",
+      "timestamp_utc",
+      "longitude_deg_east",
+      "latitude_deg_north",
+      "pressure_hpa"
+    ],
+    "ignored_transport_fields": ["direct_fraction"],
+    "timestamp_precision": "UTC minute"
+  },
+  "mapping_revision": "lwbgt-0.4.0-batch-v1",
+  "operation_id": "liljegren-outdoor-wbgt-v1",
+  "target_commit": "5af2be7b7e370405b2fb7c1005e192f814246902",
+  "target_id": "lwbgt",
+  "wind_terrain": {
+    "default": "auto",
+    "values": ["urban", "rural", "auto"],
+    "auto": {
+      "dataset": "era5",
+      "source": "GURS_2020.tif",
+      "resampling": "mode",
+      "tie_break": "urban",
+      "empty_cell": "rural"
+    }
+  }
+}

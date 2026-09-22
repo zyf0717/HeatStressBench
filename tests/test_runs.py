@@ -829,7 +829,15 @@ def test_user_config_run_writes_immutable_reproducible_bundle(tmp_path: Path, mo
     assert manifest["execution"]["wind_terrain"] == {
         target: "urban"
         for target in TARGETS
-        if target in {"argonne-liljegren-c", "heatstress-jl", "kwodzicki-pywbgt", "mdljts-wbgt"}
+        if target
+        in {
+            "argonne-liljegren-c",
+            "heatmetrics",
+            "heatstress-jl",
+            "kwodzicki-pywbgt",
+            "lwbgt",
+            "mdljts-wbgt",
+        }
     }
     assert manifest["reproduction"] == {
         "dataset": "bundled",
@@ -1113,10 +1121,10 @@ def test_image_resolution_reports_cached_targets(tmp_path: Path, capsys, monkeyp
 
     first = config.enabled_targets[0]
     progress = capsys.readouterr().err
-    assert len(images) == 9
-    assert f"[images 1/9] {first.id} {first.requested_version}: cached" in progress
+    assert len(images) == 11
+    assert f"[images 1/11] {first.id} {first.requested_version}: cached" in progress
     assert "building" not in progress
-    assert progress.endswith("Images ready: 9/9\n")
+    assert progress.endswith("Images ready: 11/11\n")
 
 
 def test_r_source_identity_falls_back_to_cran_archive(monkeypatch) -> None:

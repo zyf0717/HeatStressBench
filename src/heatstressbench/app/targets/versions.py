@@ -75,13 +75,17 @@ def portable_source_identity(recipe: dict[str, Any]) -> dict[str, str]:
             "git_tree_sha1": required(revision, "git_tree_sha1", SHA1),
             "kind": "julia-git-tree",
         }
-    if mode in {"pypi-exact-version", "r-cran-exact-version-verify-source"}:
+    if mode in {
+        "pypi-exact-version",
+        "r-cran-exact-version-verify-source",
+        "r-source-archive-exact-version",
+    }:
         result = {
             "kind": "source-distribution",
             "sha256": required(acquisition, "source_sha256", SHA256),
         }
         source_url = acquisition.get("source_url")
-        if mode == "pypi-exact-version" and (
+        if mode in {"pypi-exact-version", "r-source-archive-exact-version"} and (
             not isinstance(source_url, str)
             or not source_url.startswith("https://")
             or any(character in source_url for character in ("'", '"', "\n", "\r"))

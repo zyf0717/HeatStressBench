@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python: 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)](pyproject.toml)
 
-HeatStressBench is a local application for executing and comparing nine outdoor
+HeatStressBench is a local application for executing and comparing eleven outdoor
 Wet Bulb Globe Temperature (WBGT) implementations. It resolves data, target
 versions, target-effective scientific controls, images, execution, verification,
 and optional pairwise analysis from one strict YAML file.
@@ -64,7 +64,7 @@ uv run hsb doctor .hsb/configs/run.yaml
 In a terminal, `hsb init` first asks where to write the configuration (default
 `.hsb/configs/run.yaml`), guides you through purpose, dataset, and any required
 source or date fields, then asks for the run output root (default `.hsb/runs`). It
-generates provider-valid wind-terrain controls, all nine default target versions,
+generates provider-valid wind-terrain controls, all eleven default target versions,
 WBGT, and compatible analysis settings. For unattended use, provide the selections
 explicitly; omitted config and output paths retain those defaults:
 
