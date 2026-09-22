@@ -8,7 +8,7 @@ ARG TARGET_SOURCE_URL
 LABEL org.opencontainers.image.title="HeatStressBench heatmetrics target"
 LABEL org.opencontainers.image.version="${TARGET_VERSION}"
 
-COPY check-composition.R /opt/check-composition.R
+COPY adapter.R check-composition.R /opt/
 RUN Rscript \
       -e "url <- '${TARGET_SOURCE_URL}'" \
       -e 'download.file(url, "/tmp/target.tar.gz", mode="wb", quiet=TRUE)' \
@@ -23,7 +23,7 @@ RUN Rscript \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod -R a-w /usr/local/lib/R/site-library
 
-COPY adapter.R runner.R adapter-dispatch.sh /opt/
+COPY runner.R adapter-dispatch.sh /opt/
 RUN chmod 0555 /opt/adapter.R /opt/runner.R /opt/adapter-dispatch.sh /opt/check-composition.R \
     && chmod a-w /opt
 

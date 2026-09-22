@@ -101,7 +101,7 @@ to obtain all three retained values:
 | HeatStressR | `wbgt.Liljegren` result | One vector call per cycle | Direct result |
 | HeatStress.jl | Target component result | One vector call per cycle | Direct result |
 | Argonne C | Target component ABI | One native component call per row | Direct result |
-| heatmetrics 1.0 | Public `heatmetrics::Tglobe`/`heatmetrics::Twb` | One call to each component per row and cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
+| heatmetrics 1.0 | Public `heatmetrics::Tglobe`/`heatmetrics::Twb` | Bounded windows with one call to each component per row and cycle | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | mdljts/wbgt 1.2 | Public `wbgt::wbgt` result | One vector call per cycle | Direct result |
 | thermofeel 2.3.0 | Version-pinned `thermofeel.liljegren` component solvers | One Tg and one Tnwb solve per invocation | Exact `0.1*Ta + 0.2*Tg + 0.7*Tnwb` composition |
 | Kwodzicki pywbgt | Public `pywbgt.wbgt` tuple | One vector call per invocation | Direct result |

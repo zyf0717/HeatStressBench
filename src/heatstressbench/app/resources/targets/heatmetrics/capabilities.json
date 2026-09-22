@@ -53,6 +53,7 @@
   "format_version": 1,
   "implementation_observations": {
     "authoritative_wbgt": "exact-target-defined-component-composition",
+    "component_execution": "comparison and decomposition use bounded windows, public vector humidity preparation, and a chunk error boundary with scalar fallback; decomposition reuses exact-key scalar solar-geometry results",
     "component_calls": "one public Tglobe and one public Twb call per row and cycle",
     "convergence": "0.02 C with MAX_ITER=100",
     "direct_fraction": "canonical row value supplied to the target",
@@ -60,7 +61,7 @@
     "timestamp": "target hourly integrated cosine centered on the supplied UTC instant"
   },
   "input": {
-    "batching": "scalar public calls in canonical row order",
+    "batching": "performance uses scalar public wbgt calls; comparison and decomposition use 49,152-row windows with scalar public component calls in canonical row order",
     "fields": [
       "air_temperature_c",
       "dew_point_c",
@@ -74,7 +75,7 @@
     ],
     "timestamp_precision": "UTC minute"
   },
-  "mapping_revision": "heatmetrics-1.0-wbgt-v1",
+  "mapping_revision": "heatmetrics-1.0-wbgt-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_id": "heatmetrics",
   "wind_terrain": {

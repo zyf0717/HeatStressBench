@@ -1,5 +1,7 @@
 TARGET_ID <- "heatmetrics"
 
+COMPONENT_CHUNK_ROWS <- 49152L
+
 heatmetrics_fail <- function(message) fail(message)
 
 heatmetrics_auto_terrain <- function(content) {
@@ -69,25 +71,60 @@ heatmetrics_read <- function(path, native_use, automatic) {
   list(input = input, timestamps = timestamps)
 }
 
-heatmetrics_prepare_rows <- function(workload, native_use, terrain, config_text) {
-  input <- workload$input
+heatmetrics_cached_cosine <- function(input, year, month, day, hour) {
+  calculate <- function(rows) unname(mapply(
+    heatmetrics::calc_cza_int, input$latitude_deg_north[rows],
+    input$longitude_deg_east[rows], year[rows], month[rows], day[rows], hour[rows]
+  ))
+  key <- paste(
+    year, month, day, sprintf("%a", hour),
+    sprintf("%a", input$latitude_deg_north),
+    sprintf("%a", input$longitude_deg_east),
+    sep = "\034"
+  )
+  representative <- !duplicated(key)
+  unique_key <- key[representative]
+  calculate(which(representative))[match(key, unique_key)]
+}
+
+heatmetrics_prepare_rows <- function(
+  workload,
+  native_use,
+  terrain,
+  config_text,
+  ordinals = seq_len(nrow(workload$input)),
+  vectorized_public_humidity = FALSE,
+  cache_geometry = FALSE
+) {
+  input <- workload$input[ordinals, , drop = FALSE]
+  timestamps <- workload$timestamps[ordinals]
   n <- nrow(input)
-  year <- as.integer(format(workload$timestamps, "%Y", tz = "UTC"))
-  month <- as.integer(format(workload$timestamps, "%m", tz = "UTC"))
-  day <- as.integer(format(workload$timestamps, "%d", tz = "UTC"))
-  hour <- as.integer(format(workload$timestamps, "%H", tz = "UTC")) +
-    as.integer(format(workload$timestamps, "%M", tz = "UTC")) / 60
-  humidity <- 100 * mapply(
-    heatmetrics::esat, input$dew_point_c + 273.15, 0, input$pressure_hpa
-  ) / mapply(heatmetrics::esat, input$air_temperature_c + 273.15, 0, input$pressure_hpa)
+  year <- as.integer(format(timestamps, "%Y", tz = "UTC"))
+  month <- as.integer(format(timestamps, "%m", tz = "UTC"))
+  day <- as.integer(format(timestamps, "%d", tz = "UTC"))
+  hour <- as.integer(format(timestamps, "%H", tz = "UTC")) +
+    as.integer(format(timestamps, "%M", tz = "UTC")) / 60
+  if (vectorized_public_humidity) {
+    humidity <- 100 * heatmetrics::esat(
+      input$dew_point_c + 273.15, 0, input$pressure_hpa
+    ) / heatmetrics::esat(input$air_temperature_c + 273.15, 0, input$pressure_hpa)
+  } else {
+    humidity <- 100 * mapply(
+      heatmetrics::esat, input$dew_point_c + 273.15, 0, input$pressure_hpa
+    ) / mapply(heatmetrics::esat, input$air_temperature_c + 273.15, 0, input$pressure_hpa)
+  }
   if (any(!is.finite(humidity)) || any(humidity < -1e-9 | humidity > 100 + 1e-9)) {
     heatmetrics_fail("derived relative humidity differs")
   }
   humidity <- pmin(100, pmax(0, humidity))
-  cosine <- mapply(
-    heatmetrics::calc_cza_int, input$latitude_deg_north, input$longitude_deg_east,
-    year, month, day, hour
-  )
+  cosine <- if (cache_geometry) {
+    heatmetrics_cached_cosine(input, year, month, day, hour)
+  } else {
+    mapply(
+      heatmetrics::calc_cza_int, input$latitude_deg_north, input$longitude_deg_east,
+      year, month, day, hour
+    )
+  }
   urban <- if (is.na(terrain)) as.integer(input$urban) else rep.int(terrain, n)
   zspeed <- rep(if (native_use) {
     heatmetrics_native_number(config_text, "wind_measurement_height_m")
@@ -157,45 +194,101 @@ heatmetrics_call <- function(rows, direct) {
   list(globe = globe, wet = wet, wbgt = wbgt, errors = errors)
 }
 
+heatmetrics_component_kernel <- compiler::cmpfun(function(rows) {
+  n <- nrow(rows$input)
+  air <- rows$input$air_temperature_c
+  pressure <- rows$input$pressure_hpa
+  direct <- rows$input$direct_fraction
+  humidity <- rows$humidity
+  wind <- rows$effective_wind
+  solar <- rows$adjusted_solar
+  cosine <- rows$cosine
+  globe_solver <- heatmetrics::Tglobe
+  wet_solver <- heatmetrics::Twb
+  globe <- wet <- rep(NA_real_, n)
+  for (i in seq_len(n)) {
+    air_k <- air[[i]] + 273.15
+    globe[[i]] <- globe_solver(
+      air_k, humidity[[i]] / 100, pressure[[i]], wind[[i]], solar[[i]],
+      direct[[i]], cosine[[i]]
+    )
+    wet[[i]] <- wet_solver(
+      air_k, humidity[[i]] / 100, pressure[[i]], wind[[i]], solar[[i]],
+      direct[[i]], cosine[[i]]
+    )
+  }
+  list(
+    globe = globe,
+    wet = wet,
+    wbgt = 0.1 * air + 0.2 * globe + 0.7 * wet,
+    errors = rep(FALSE, n)
+  )
+})
+
+heatmetrics_component_call <- function(rows) {
+  result <- tryCatch(heatmetrics_component_kernel(rows), error = function(error) NULL)
+  if (is.null(result)) heatmetrics_call(rows, FALSE) else result
+}
+
+heatmetrics_component_evidence <- function(rows, first_ordinal) {
+  function(ordinal, wet) {
+    position <- ordinal - first_ordinal + 1L
+    input <- rows$input
+    air_vapour <- rows$humidity[[position]] / 100 * heatmetrics::esat(
+      input$air_temperature_c[[position]] + 273.15, 0, input$pressure_hpa[[position]]
+    )
+    c(
+      rows$humidity[[position]], air_vapour, rows$cosine[[position]],
+      rows$adjusted_solar[[position]], input$direct_fraction[[position]],
+      rows$effective_wind[[position]], input$pressure_hpa[[position]],
+      heatmetrics::emis_atm(input$air_temperature_c[[position]] + 273.15,
+                            rows$humidity[[position]] / 100,
+                            input$pressure_hpa[[position]]),
+      if (is.na(wet)) NA_real_ else heatmetrics::esat(
+        wet + 273.15, 0, input$pressure_hpa[[position]]
+      )
+    )
+  }
+}
+
 prepare <- function(input_path, config_path, config_text, native_use, purpose) {
   suppressPackageStartupMessages(library(heatmetrics))
   terrain <- heatmetrics_terrain(config_text)
   workload <- heatmetrics_read(input_path, native_use, is.na(terrain))
-  rows <- heatmetrics_prepare_rows(workload, native_use, terrain, config_text)
+  performance_rows <- if (purpose == "performance") {
+    heatmetrics_prepare_rows(workload, native_use, terrain, config_text)
+  } else NULL
   performance <- function() {
+    if (is.null(performance_rows)) heatmetrics_fail("performance route differs")
     started <- proc.time()[["elapsed"]]
-    result <- heatmetrics_call(rows, TRUE)
+    result <- heatmetrics_call(performance_rows, TRUE)
     duration <- (proc.time()[["elapsed"]] - started) * 1e9
     list(wbgt = component(result$wbgt, result$errors), duration = duration)
   }
   components <- function(emit) {
-    result <- heatmetrics_call(rows, FALSE)
-    evidence <- if (purpose == "decomposition") function(ordinal, wet) {
-      input <- rows$input
-      air_vapour <- rows$humidity[[ordinal]] / 100 * heatmetrics::esat(
-        input$air_temperature_c[[ordinal]] + 273.15, 0, input$pressure_hpa[[ordinal]]
+    for (start in seq.int(1L, nrow(workload$input), by = COMPONENT_CHUNK_ROWS)) {
+      ordinals <- seq.int(start, min(start + COMPONENT_CHUNK_ROWS - 1L,
+                                     nrow(workload$input)))
+      rows <- heatmetrics_prepare_rows(
+        workload, native_use, terrain, config_text, ordinals,
+        vectorized_public_humidity = TRUE,
+        cache_geometry = purpose == "decomposition"
       )
-      c(
-        rows$humidity[[ordinal]], air_vapour, rows$cosine[[ordinal]],
-        rows$adjusted_solar[[ordinal]], input$direct_fraction[[ordinal]],
-        rows$effective_wind[[ordinal]], input$pressure_hpa[[ordinal]],
-        heatmetrics::emis_atm(input$air_temperature_c[[ordinal]] + 273.15,
-                              rows$humidity[[ordinal]] / 100, input$pressure_hpa[[ordinal]]),
-        if (is.na(wet)) NA_real_ else heatmetrics::esat(
-          wet + 273.15, 0, input$pressure_hpa[[ordinal]]
-        )
+      result <- heatmetrics_component_call(rows)
+      evidence <- if (purpose == "decomposition") {
+        heatmetrics_component_evidence(rows, start)
+      } else NULL
+      emit(
+        ordinals,
+        component_result(result$globe, result$wet, result$wbgt,
+                         errors = result$errors, evidence = evidence)
       )
-    } else NULL
-    emit(
-      seq_len(nrow(rows$input)),
-      component_result(result$globe, result$wet, result$wbgt,
-                       errors = result$errors, evidence = evidence)
-    )
+    }
   }
   metadata <- sprintf(
     '"runtime":"R %s","runtime_package_version":"%s","target_version":"1.0"',
     getRversion(), as.character(utils::packageVersion("heatmetrics"))
   )
-  list(row_ids = rows$input$row_id, performance = performance,
+  list(row_ids = workload$input$row_id, performance = performance,
        components = components, metadata = metadata)
 }

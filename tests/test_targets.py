@@ -476,6 +476,28 @@ def test_heatstress_decomposition_layers_evidence_on_component_kernel() -> None:
     assert "wbgt.Liljegren(" not in source.split("\n  components <- function", 1)[1]
 
 
+def test_heatmetrics_nonperformance_purposes_use_bounded_component_kernel() -> None:
+    resources = Path(targets.__file__).parents[1] / "resources"
+    root = resources / "targets/heatmetrics"
+    source = (root / "adapters/adapter.R").read_text()
+    check = (root / "adapters/check-composition.R").read_text()
+
+    assert "COMPONENT_CHUNK_ROWS <- 49152L" in source
+    assert "by = COMPONENT_CHUNK_ROWS" in source
+    assert "heatmetrics_component_call(rows)" in source
+    assert "heatmetrics_component_evidence(rows, start)" in source
+    assert "vectorized_public_humidity = TRUE" in source
+    assert 'cache_geometry = purpose == "decomposition"' in source
+    assert "representative <- !duplicated(key)" in source
+    assert "result <- tryCatch(heatmetrics_component_kernel(rows)" in source
+    assert "if (is.null(result)) heatmetrics_call(rows, FALSE) else result" in source
+    assert 'if (purpose == "performance") {' in source
+    assert "heatmetrics_call(performance_rows, TRUE)" in source
+    assert "identical(vector_esat, scalar_esat)" in check
+    assert "identical(uncached_cosine, cached_cosine)" in check
+    assert "identical(scalar_components, window_components)" in check
+
+
 def test_target_images_enforce_component_composition_equivalence() -> None:
     root = Path(targets.__file__).parents[1] / "resources/targets"
     meteor_check = (root / "meteor/adapters/check-composition.R").read_text()
