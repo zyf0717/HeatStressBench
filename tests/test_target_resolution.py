@@ -14,7 +14,7 @@ _REALISTIC_GOLDENS = {
     (
         "nasa-power",
         "heatstress",
-    ): "653e86d2ef7c55503be3649bc9e2507719d36bf1cd3face1875ee903dbbcd8ab",
+    ): "573c3a288685519c108de0c05a836611857eeb4203d85792e4141ca592362244",
     (
         "nasa-power",
         "heatstress-r",
@@ -51,7 +51,7 @@ _REALISTIC_GOLDENS = {
         "nasa-power",
         "lwbgt",
     ): "8e7da0184b9d8ed5717bbe75d553f136e16bf9f43a0dbe0ce690c80f01696268",
-    ("era5", "heatstress"): "cc43323e953fcc600a7b84827f44c7245ae70195de3bc67525a79a73dd4ba5ff",
+    ("era5", "heatstress"): "9cc0ef8fee6ff200bedf5b88dedcc443c49837943048fc6afcbf693e2d96c0c0",
     ("era5", "heatstress-r"): "90d04b6af40e547b8ba4b5f69c285d25cad971024640cf9e082c87f004c2d900",
     ("era5", "heatmetrics"): "93720521ed27593e5b05c0d33cdb2b3ce3a1a7eb0923c6e305a37dedbea51596",
     ("era5", "heatstress-jl"): "5e3ce0bf39f7254d816efc8f4b2914806d20508d8f145c9c43a0cc8aedf0d9b9",

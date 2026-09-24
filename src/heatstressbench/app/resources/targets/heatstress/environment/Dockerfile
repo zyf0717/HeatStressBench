@@ -5,13 +5,13 @@ ARG TARGET_COMMIT
 LABEL org.opencontainers.image.title="HeatStressBench HeatStress target"
 LABEL org.opencontainers.image.revision="${TARGET_COMMIT}"
 
-COPY adapter.R check-component-kernel.R runner.R adapter-dispatch.sh /opt/
+COPY adapter.R check-public-results.R runner.R adapter-dispatch.sh /opt/
 COPY target-source/ /build/target-source/
 
 RUN Rscript -e \
     'install.packages(c("assertthat", "magrittr"), repos=getOption("repos"), dependencies=NA)' \
     && R CMD INSTALL /build/target-source \
-    && Rscript --vanilla /opt/check-component-kernel.R \
+    && Rscript --vanilla /opt/check-public-results.R \
     && rm -rf /build/target-source \
     && useradd --no-create-home --uid 65532 --shell /usr/sbin/nologin hsb \
     && chmod 0555 /opt/adapter-dispatch.sh /opt/runner.R \

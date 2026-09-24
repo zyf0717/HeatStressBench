@@ -42,13 +42,14 @@ Python support includes Kong-Huber's Python 3.8 runtime.
 
 ## Behavior to preserve
 
-- Performance uses the qualified upstream WBGT entry point. Component paths retain
+- Performance uses the qualified upstream WBGT entry point. HeatStress uses its
+  returned WBGT and components for all purposes; other component paths retain
   their exact composition, precision, call counts and failure classifications.
 - Performance executes each cycle. Python components execute once per invocation
   and repeat serialization; R/Julia/C components execute each cycle. This is an
   explicit compatibility constraint, not a new benchmark policy.
-- Timed boundaries exclude parsing and serialization. HeatStress retains timed
-  batch calls and scalar fallback. Its component path retains 49,152-row blocks;
+- Timed boundaries exclude parsing and serialization. HeatStress uses the same
+  bounded batch calls and scalar fallback for all purposes in 49,152-row blocks;
   R output uses 50,000-row chunks; Kong retains its existing partition/block bound.
 - Native versus canonical settings remain explicit in each target. Do not share
   humidity, timestamp, solar, wind or pressure calculations merely because their

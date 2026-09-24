@@ -97,7 +97,7 @@ to obtain all three retained values:
 
 | Target | Component provenance | Native-call strategy | Authoritative WBGT |
 | --- | --- | --- | --- |
-| HeatStress | Exported `fTg`/`fTnwb` | Scalar component solves in bounded windows | Exact `0.7*Tnwb + 0.2*Tg + 0.1*Ta` composition |
+| HeatStress | Public `wbgt.Liljegren` result | Exact-location batches of at most 24 rows in bounded windows | Direct result (`data`, `Tg`, `Tnwb`) |
 | HeatStressR | `wbgt.Liljegren` result | One vector call per cycle | Direct result |
 | HeatStress.jl | Target component result | One vector call per cycle | Direct result |
 | Argonne C | Target component ABI | One native component call per row | Direct result |
