@@ -243,6 +243,16 @@ Thermofeel and Kong-Huber PyWBGT retain their
 native urban conversion. HeatStress, HeatStressR, and meteor retain the host-side
 urban conversion and do not accept `wind_terrain`.
 
+The six configurable-terrain Liljegren targets use
+`vertical_temperature_difference_c: 1` for realistic workloads whose source dataset
+does not provide a vertical temperature profile. This is a nominal positive
+upper-minus-lower value representing a nocturnal near-surface inversion, not an
+observed or estimated inversion strength. The SRDT stability classifier consumes only
+its sign and only at night. The sign assumption is grounded in documented nocturnal
+stable-boundary-layer and near-surface-inversion behavior ([Sun et al.,
+2015](https://doi.org/10.1002/2015RG000487); [Kaiser et al.,
+2020](https://doi.org/10.1175/JAS-D-19-0287.1)).
+
 See [terrain data details](data.md#automatic-era5-wind-terrain) for raster
 acquisition, caching, and GDAL requirements.
 

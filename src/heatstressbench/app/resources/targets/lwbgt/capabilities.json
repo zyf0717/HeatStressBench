@@ -28,7 +28,7 @@
     "vertical_temperature_difference_c": {
       "mapping": "lwbgt.Input.vertical_temperature_difference_c",
       "mode": "configurable",
-      "value": "-0.052"
+      "value": "1"
     },
     "wind_measurement_height_m": {
       "mapping": "lwbgt.Input.wind_height_m",
@@ -65,7 +65,7 @@
     "ignored_transport_fields": ["direct_fraction"],
     "timestamp_precision": "UTC minute"
   },
-  "mapping_revision": "lwbgt-0.4.0-batch-v1",
+  "mapping_revision": "lwbgt-0.4.0-batch-v2",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_commit": "5af2be7b7e370405b2fb7c1005e192f814246902",
   "target_id": "lwbgt",

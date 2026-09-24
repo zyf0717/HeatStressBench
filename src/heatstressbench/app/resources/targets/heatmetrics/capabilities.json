@@ -37,7 +37,7 @@
     "vertical_temperature_difference_c": {
       "mapping": "heatmetrics::wbgt dT",
       "mode": "configurable",
-      "value": "-0.052"
+      "value": "1"
     },
     "wind_measurement_height_m": {
       "mapping": "heatmetrics::wbgt zspeed",
@@ -75,7 +75,7 @@
     ],
     "timestamp_precision": "UTC minute"
   },
-  "mapping_revision": "heatmetrics-1.0-wbgt-v2",
+  "mapping_revision": "heatmetrics-1.0-wbgt-v3",
   "operation_id": "liljegren-outdoor-wbgt-v1",
   "target_id": "heatmetrics",
   "wind_terrain": {

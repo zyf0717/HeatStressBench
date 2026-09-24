@@ -5,7 +5,7 @@ versions:
     revision:
       version: 0.5.0
       git_tree_sha1: 236117208d7d393ab4aff4a2b3bf6a6f553d0ecc
-    adapter_profile: heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v3
+    adapter_profile: heatstress-jl-v0.5.0-wbgt-liljegren-clearness-v4
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]
@@ -13,7 +13,7 @@ versions:
     revision:
       version: 0.4.0
       git_tree_sha1: d8673dbaf86b8034bbc24481137551149415ee60
-    adapter_profile: heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v3
+    adapter_profile: heatstress-jl-v0.4.0-wbgt-liljegren-clearness-v4
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]
@@ -21,7 +21,7 @@ versions:
     revision:
       version: 0.3.2
       git_tree_sha1: f51acba6de48ea930865b21a0af5e3f8846ca344
-    adapter_profile: heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v3
+    adapter_profile: heatstress-jl-v0.3.2-wbgt-liljegren-clearness-v4
     tested:
       datasets: [generator-n, decomposition-sweep, csv, nasa-power, era5-global]
       purposes: [comparison, decomposition, performance]

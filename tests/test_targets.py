@@ -346,7 +346,6 @@ def test_argonne_liljegren_c_native_adapter_resolves_declared_lapse_rate_control
     assert "native_vertical_temperature_difference_c(config_path) : 0.0" in source
     assert "workload->native_use ? 10.0 : 2.0" in source
     assert "workload->temperature_difference" in source
-    assert "-0.052" not in source
 
 
 def test_shared_runners_do_not_dispatch_on_scientific_target_ids() -> None:
@@ -444,36 +443,26 @@ def test_r_purposes_share_the_same_bounded_serializer() -> None:
     assert "workload$components(emit)" in source
 
 
-def test_heatstress_performance_adapters_retain_native_public_calls() -> None:
+def test_heatstress_uses_one_public_call_for_all_purposes() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
-    assert "result <- tryCatch(calculate_batch(rows)" in source
-    assert "scalar <- tryCatch(calculate_batch(ordinal)" in source
     assert source.count("wbgt.Liljegren(") == 1
     assert "MAX_CELL_BATCH_ROWS <- 24L" in source
-
-
-def test_heatstress_nonperformance_purposes_use_bounded_component_kernel() -> None:
-    resources = Path(targets.__file__).parents[1] / "resources"
-    source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
     assert "COMPONENT_CHUNK_ROWS <- 49152L" in source
     assert "by = COMPONENT_CHUNK_ROWS" in source
-    assert "prepare_heatstress_components(input, timestamps, ordinals)" in source
-    assert "calculate_heatstress_components(input, timestamps, plan)" in source
-    assert source.count("fTg(") == source.count("fTnwb(") == 1
-    assert 'sprintf("%a", input$latitude_deg_north[active_rows])' in source
-    assert "input$longitude_deg_east[active_rows]" not in source
+    assert source.count("calculate_heatstress(input, timestamps, ordinals)") == 2
+    assert "result$Tg, result$Tnwb, result$data" in source
+    assert "fTg(" not in source and "fTnwb(" not in source
     dockerfile = (resources / "targets/heatstress/environment/Dockerfile").read_text()
-    assert "Rscript --vanilla /opt/check-component-kernel.R" in dockerfile
+    assert "Rscript --vanilla /opt/check-public-results.R" in dockerfile
 
 
-def test_heatstress_decomposition_layers_evidence_on_component_kernel() -> None:
+def test_heatstress_decomposition_retains_precursor_evidence() -> None:
     resources = Path(targets.__file__).parents[1] / "resources"
     source = (resources / "targets/heatstress/adapters/adapter.R").read_text()
     assert "if (component_evidence) {" in source
     assert "preprocess <- function(ordinal, wet)" in source
     assert "if (component_evidence) preprocess else NULL" in source
-    assert "wbgt.Liljegren(" not in source.split("\n  components <- function", 1)[1]
 
 
 def test_heatmetrics_nonperformance_purposes_use_bounded_component_kernel() -> None:

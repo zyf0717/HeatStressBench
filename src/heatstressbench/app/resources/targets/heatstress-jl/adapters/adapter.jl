@@ -125,7 +125,7 @@ function prepare(input_path, config_text, purpose)
             wind_height_m=10.0,
             wind_height_policy=LiljegrenStabilityPowerLaw(),
             terrain=terrain,
-            vertical_temperature_difference_c=-1.0,
+            vertical_temperature_difference_c=1.0,
             config=config,
             threaded=false,
         )
