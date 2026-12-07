@@ -12,6 +12,10 @@ and optional pairwise analysis from one strict YAML file.
 It does not certify implementations, define a normative WBGT equation, or imply
 that agreement establishes correctness.
 
+EarthArXiv preprint ([10.31223/X50V5X](https://doi.org/10.31223/X50V5X)) —
+*Not all WBGTs are equal: Global inconsistencies among Liljegren implementations
+and their impact on heat-safety thresholds*
+
 ## Installation
 
 HeatStressBench supports CPython 3.11 through 3.14. Target execution also requires
